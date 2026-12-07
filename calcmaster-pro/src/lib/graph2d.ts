@@ -398,13 +398,15 @@ export function buildScene(
           if (mx <= width) gridLines.push({ x1: mx, y1: 0, x2: mx, y2: height, major: false });
         }
       }
-      if (options.labels) {
+      if (options.labels && Math.abs(x) > xStep * 1e-6) {
         const axisY = Math.min(height - 2, Math.max(14, sy(0)));
+        // Keep edge labels inside the canvas instead of clipping them.
+        const align: "left" | "center" | "right" = px < 16 ? "left" : px > width - 16 ? "right" : "center";
         labels.push({
-          x: px,
+          x: px < 16 ? 3 : px > width - 16 ? width - 3 : px,
           y: axisY + (sy(0) > height - 20 ? -6 : 14),
           text: tickLabel(x, xStep),
-          align: "center",
+          align,
           baseline: "middle"
         });
       }
@@ -420,11 +422,11 @@ export function buildScene(
           if (my >= 0) gridLines.push({ x1: 0, y1: my, x2: width, y2: my, major: false });
         }
       }
-      if (options.labels) {
+      if (options.labels && Math.abs(y) > yStep * 1e-6) {
         const axisX = Math.min(width - 4, Math.max(38, sx(0)));
         labels.push({
           x: axisX - 6,
-          y: py,
+          y: Math.min(height - 8, Math.max(9, py)),
           text: tickLabel(y, yStep),
           align: "right",
           baseline: "middle"
