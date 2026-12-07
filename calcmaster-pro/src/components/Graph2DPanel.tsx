@@ -96,6 +96,9 @@ export function Graph2DPanel({
   const [status, setStatus] = useState("");
   const [showIntersections, setShowIntersections] = useState(true);
   const [panning, setPanning] = useState(false);
+  // The rendered scene lives in state (not only a ref) so the legend, notices
+  // and readout describe the frame on screen instead of the previous one.
+  const [scene, setScene] = useState<Scene | null>(null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -160,9 +163,10 @@ export function Graph2DPanel({
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const scene = buildScene(view, size, layers, options, angleMode, phase, intersections);
-    sceneRef.current = scene;
-    drawScene(ctx, scene);
+    const built = buildScene(view, size, layers, options, angleMode, phase, intersections);
+    sceneRef.current = built;
+    setScene(built);
+    drawScene(ctx, built);
   }, [view, size, layers, options, angleMode, phase, intersections]);
 
   // Wheel zoom needs a non-passive listener to prevent page scrolling.
@@ -281,8 +285,8 @@ export function Graph2DPanel({
     }
   };
 
-  const errors = sceneRef.current?.errors ?? {};
-  const notices = sceneRef.current?.notices ?? {};
+  const errors = scene?.errors ?? {};
+  const notices = scene?.notices ?? {};
 
   return (
     <div className="graph">
@@ -614,7 +618,7 @@ export function Graph2DPanel({
               <>
                 <span>x {readout.x.toFixed(4)}</span>
                 <span>y {readout.y.toFixed(4)}</span>
-                <span className="muted">Δx {sceneRef.current?.xStep.toPrecision(2)}</span>
+                <span className="muted">Δx {scene?.xStep.toPrecision(2)}</span>
               </>
             ) : (
               <span className="muted">
@@ -626,7 +630,7 @@ export function Graph2DPanel({
 
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="legend">
-            {(sceneRef.current?.legend ?? []).map((item, index) => (
+            {(scene?.legend ?? []).map((item, index) => (
               <span className="legend-item" key={`${item.label}-${index}`}>
                 <span className="legend-line" style={{ background: item.color }} />
                 {item.label}
