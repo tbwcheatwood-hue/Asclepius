@@ -67,7 +67,10 @@ export interface Scene {
   dots: { x: number; y: number; color: string; r: number }[];
   crosses: { x: number; y: number }[];
   legend: { label: string; color: string }[];
+  /** Layers that could not be parsed at all. */
   errors: Record<string, string>;
+  /** Layers that parsed but draw nothing in the current window. */
+  notices: Record<string, string>;
   xStep: number;
   yStep: number;
 }
@@ -143,6 +146,14 @@ function sampleFunctions(layer: GraphLayer, view: Viewport, angleMode: AngleMode
   const span = view.xMax - view.xMin;
   const guard = Math.max(Math.abs(view.yMin), Math.abs(view.yMax), 1) * 1e5;
 
+  // A continuous function cannot jump from above the window to below it between
+  // two adjacent samples: that segment straddles a pole. Without this, tan(x)
+  // and 1/x were joined by a false vertical line across the canvas.
+  const top = Math.max(view.yMin, view.yMax);
+  const bottom = Math.min(view.yMin, view.yMax);
+  const isAsymptoteJump = (a: Pt, b: Pt): boolean =>
+    (a.y > top && b.y < bottom) || (a.y < bottom && b.y > top);
+
   const build = (compute: (x: number) => number, color: string, dash: boolean): Polyline[] => {
     const sections: Polyline[] = [];
     let pts: Pt[] = [];
@@ -157,6 +168,7 @@ function sampleFunctions(layer: GraphLayer, view: Viewport, angleMode: AngleMode
         flush();
         continue;
       }
+      if (pts.length > 0 && isAsymptoteJump(pts[pts.length - 1], { x, y })) flush();
       pts.push({ x, y });
     }
     flush();
@@ -385,6 +397,7 @@ export function buildScene(
   const gridLines: Scene["gridLines"] = [];
   const labels: Scene["labels"] = [];
   const errors: Record<string, string> = {};
+  const notices: Record<string, string> = {};
 
   if (options.grid || options.labels) {
     const x0 = Math.ceil(view.xMin / xStep) * xStep;
@@ -477,7 +490,8 @@ export function buildScene(
             : sampleImplicit(layer, view, angleMode);
 
     if (sections.length === 0) {
-      errors[layer.id] = "No visible points in this window — try adjusting the range.";
+      // Not a parse error: the curve is valid but lies outside the window.
+      notices[layer.id] = `${layer.f} has no drawable points in this window.`;
       continue;
     }
     for (const section of sections) {
@@ -508,6 +522,7 @@ export function buildScene(
     crosses: intersections.map((p) => ({ x: sx(p.x), y: sy(p.y) })),
     legend,
     errors,
+    notices,
     xStep,
     yStep
   };

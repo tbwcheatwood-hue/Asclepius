@@ -1168,3 +1168,32 @@ textarea {
     white-space: nowrap;
   }
 }
+
+/* Panel-level error boundary: a crashed panel, not a blank window. */
+.panel-error {
+  margin: 24px;
+  max-width: 640px;
+  padding: 20px 22px;
+  border: 1px solid rgba(255, 122, 122, 0.35);
+  border-radius: 14px;
+  background: rgba(255, 122, 122, 0.06);
+}
+
+.panel-error h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  letter-spacing: 0.01em;
+}
+
+.panel-error-detail {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 9px;
+  background: var(--panel-3);
+  border: 1px solid var(--line);
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}

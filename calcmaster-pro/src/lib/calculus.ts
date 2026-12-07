@@ -50,7 +50,7 @@ export function derivative(
   };
   const steps = [1e-3, 5e-4, 2.5e-4, 1.25e-4].map((k) => k * scale);
   const raw = steps.map(g);
-  if (raw.some((v) => Number.isNaN(v))) {
+  if (raw.some((v) => !Number.isFinite(v))) {
     return {
       value: NaN,
       display: "undefined",
@@ -61,9 +61,8 @@ export function derivative(
     };
   }
   // Richardson: (4·D(h/2) − D(h)) / 3 cancels the leading O(h²) error.
-  let estimate = raw[3];
   const refined = [0, 1, 2].map((i) => (4 * raw[i + 1] - raw[i]) / 3);
-  estimate = refined[2];
+  const estimate = refined[2];
   const spread = Math.abs(refined[2] - refined[1]);
   const scaleOut = Math.max(1, Math.abs(estimate));
   return {
@@ -110,6 +109,9 @@ function adaptiveSimpson(
     const m = (x0 + x1) / 2;
     const left = simpson(f, x0, m, 2);
     const right = simpson(f, m, x1, 2);
+    // An undefined subinterval cannot be refined into a finite answer; stop
+    // immediately instead of splitting it 2^45 times.
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return NaN;
     const delta = left + right - whole;
     if (depth <= 0 || Math.abs(delta) <= 15 * eps) {
       return left + right + delta / 15;
@@ -138,9 +140,16 @@ export function integrate(
     [lower, upper] = [upper, lower];
     flipped = true;
   }
+  // Undefined samples are counted, not silently coerced to 0: m mapping NaN
+  // to 0 would turn ∫ln(x) on [-1,1] into a plausible but meaningless number.
+  let undefinedSamples = 0;
   const f = (x: number) => {
     const v = f0({ x });
-    return Number.isNaN(v) ? 0 : v;
+    if (!Number.isFinite(v)) {
+      undefinedSamples += 1;
+      return NaN;
+    }
+    return v;
   };
   if (lower === upper) {
     return {
@@ -151,6 +160,18 @@ export function integrate(
     };
   }
   const { value, panels } = adaptiveSimpson(f, lower, upper, 1e-10);
+  if (undefinedSamples > 0 || !Number.isFinite(value)) {
+    return {
+      value: NaN,
+      display: "undefined",
+      method: "Adaptive Simpson quadrature",
+      checks: [
+        `${undefinedSamples.toLocaleString()} sampled points had no finite value inside this interval.`
+      ],
+      error:
+        "The integrand is undefined or singular inside this interval (1/x at 0, ln(x) at x ≤ 0 and similar poles). No numeric value is reported — split the interval at the singularity or move the bounds."
+    };
+  }
   // Independent check: composite trapezoid with a fixed fine grid.
   const N = 20000;
   const h = (upper - lower) / N;
@@ -193,18 +214,32 @@ export function limit(
   const lLast = left[left.length - 1];
   const notes: string[] = [];
 
+  // A pole is detected by growth, not by a fixed 1e10 cut-off: 1/x near 0 only
+  // reaches ~1e9 at ε = 10⁻⁹, and was previously reported as "does not exist"
+  // with no mention of the divergence.
   const diverging = (seq: number[]) => {
     const last = seq[seq.length - 1];
-    return Number.isFinite(last) && Math.abs(last) > 1e10;
+    const previous = seq[seq.length - 2];
+    if (!Number.isFinite(last)) return true;
+    const magnitude = Math.abs(last);
+    return magnitude > 1e8 || (magnitude > 1e3 && magnitude > Math.abs(previous) * 5);
   };
 
-  if (diverging(right) || diverging(left)) {
-    const sign = (diverging(right) ? rLast : lLast) > 0 ? "∞" : "−∞";
+  const rightDiverges = diverging(right);
+  const leftDiverges = diverging(left);
+  if (rightDiverges || leftDiverges) {
+    const bothSides = rightDiverges && leftDiverges;
+    const sameDirection = Math.sign(rLast) === Math.sign(lLast);
+    const unbounded = bothSides && !sameDirection;
     return {
-      value: (diverging(right) ? rLast : lLast) > 0 ? Infinity : -Infinity,
-      display: sign,
-      method: "One-sided numeric probe at 10⁻²…10⁻⁹",
-      checks: ["The values grow without bound, so no finite limit exists."],
+      value: unbounded ? NaN : Math.sign(rLast) * Infinity,
+      display: unbounded ? "does not exist (±∞)" : Math.sign(rLast) > 0 ? "∞" : "−∞",
+      method: "Numeric probe at ε = 10⁻² … 10⁻⁹",
+      checks: [
+        unbounded
+          ? "The left probe runs to −∞ while the right probe runs to +∞, so the two-sided limit does not exist."
+          : "The probe grows without bound, so no finite limit exists."
+      ],
       left: lLast,
       right: rLast
     };
@@ -247,7 +282,10 @@ export function taylor(
   const f = buildFn(expression, angleMode);
   const scalar = (x: number) => f({ x });
   const coeffs: number[] = [];
-  for (let n = 0; n <= order; n++) coeffs.push(nthDerivative(scalar, x0, n));
+  // nthDerivative returns f⁽ⁿ⁾(x₀); the Taylor coefficient is f⁽ⁿ⁾(x₀)/n!.
+  for (let n = 0; n <= order; n++) {
+    coeffs.push(nthDerivative(scalar, x0, n) / factorialLocal(n));
+  }
   const terms: string[] = [];
   coeffs.forEach((c, n) => {
     if (!Number.isFinite(c) || Math.abs(c) < 1e-14) return;
@@ -270,13 +308,14 @@ function nthDerivative(f: (x: number) => number, x0: number, n: number): number 
   const h = 1e-2 * Math.max(1, Math.abs(x0));
   if (n === 1) return (f(x0 + h) - f(x0 - h)) / (2 * h);
   if (n === 2) return (f(x0 + h) - 2 * f(x0) + f(x0 - h)) / (h * h);
-  // Higher orders: repeated central differences via the binomial stencil.
+  // Higher orders: binomial stencil for the nth derivative itself (no n! here —
+  // the caller divides by n! to get the Taylor coefficient).
   let sum = 0;
   for (let k = 0; k <= n; k++) {
     const sign = k % 2 === 0 ? 1 : -1;
     sum += sign * binomial(n, k) * f(x0 + (n / 2 - k) * h);
   }
-  return (sum / Math.pow(h, n)) / factorialLocal(n);
+  return sum / Math.pow(h, n);
 }
 
 function binomial(n: number, k: number): number {

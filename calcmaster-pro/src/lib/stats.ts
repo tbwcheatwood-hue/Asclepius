@@ -162,13 +162,19 @@ export function binomialSummary(n: number, p: number, k: number): BinomialSummar
 
 function binomPmf(n: number, p: number, k: number): number {
   if (k < 0 || k > n || !Number.isInteger(k)) return 0;
+  // p = 0 and p = 1 are valid inputs but make k·ln(p) or (n−k)·ln(1−p) a
+  // 0·(−∞) NaN, so the whole probability came back NaN.
+  if (p === 0) return k === 0 ? 1 : 0;
+  if (p === 1) return k === n ? 1 : 0;
   let logCoeff = 0;
   for (let i = 1; i <= k; i++) logCoeff += Math.log(n - k + i) - Math.log(i);
   return Math.exp(logCoeff + k * Math.log(p) + (n - k) * Math.log(1 - p));
 }
 
 export function poissonPmf(lambda: number, k: number): number {
-  if (lambda <= 0 || k < 0 || !Number.isInteger(k)) return 0;
+  // λ = 0 is the degenerate distribution at 0, where P(0) = 1.
+  if (lambda === 0) return k === 0 ? 1 : 0;
+  if (lambda < 0 || k < 0 || !Number.isInteger(k)) return 0;
   let logFact = 0;
   for (let i = 2; i <= k; i++) logFact += Math.log(i);
   return Math.exp(-lambda + k * Math.log(lambda) - logFact);

@@ -32,7 +32,7 @@ import {
   tan,
   tanh
 } from "./complex";
-import { factorial, gcd, lcm, nCr, nPr } from "./special";
+import { erf, factorial, gamma, gcd, lcm, nCr, nPr } from "./special";
 
 export type AngleMode = "deg" | "rad";
 
@@ -239,6 +239,10 @@ const TWO_ARG = new Set([
 
 const VARIADIC = new Set(["min", "max"]);
 
+/** A pathological expression should fail with a message, not a frozen UI. */
+const MAX_PARSE_DEPTH = 256;
+const MAX_TOKENS = 4000;
+
 export class Parser {
   private tokens: Token[];
   private pos = 0;
@@ -269,8 +273,44 @@ export class Parser {
     return t;
   }
 
+  /** Rejects pathological input before any recursion starts. */
+  private assertBounded(): void {
+    let depth = 0;
+    let deepest = 0;
+    let insideBars = false;
+    for (const token of this.tokens) {
+      if (token.type === "lparen") {
+        depth += 1;
+        deepest = Math.max(deepest, depth);
+      } else if (token.type === "rparen") {
+        depth = Math.max(0, depth - 1);
+      } else if (token.type === "bar") {
+        // |x| opens on the first bar and closes on the second.
+        if (insideBars) depth = Math.max(0, depth - 1);
+        else {
+          depth += 1;
+          deepest = Math.max(deepest, depth);
+        }
+        insideBars = !insideBars;
+      }
+    }
+    if (deepest > MAX_PARSE_DEPTH) {
+      throw new ExprError(
+        `Expression nests too deeply (maximum ${MAX_PARSE_DEPTH} levels).`,
+        0
+      );
+    }
+    if (this.tokens.length > MAX_TOKENS) {
+      throw new ExprError(
+        `Expression is too long: ${this.tokens.length} tokens, the limit is ${MAX_TOKENS}.`,
+        0
+      );
+    }
+  }
+
   parse(): Node {
     if (this.tokens.length === 0) throw new ExprError("Empty expression", 0);
+    this.assertBounded();
     const node = this.parseAdditive();
     const rest = this.peek();
     if (rest) throw new ExprError(`Unexpected "${rest.value}"`, rest.start);
@@ -539,8 +579,10 @@ class Evaluator {
         const v = this.evaluate(node.arg);
         if (node.op === "!") {
           if (v.im !== 0) throw new ExprError("Factorial of a complex number is not supported", node.start);
-          if (!Number.isInteger(v.re) && v.re < 0) {
-            this.warnings.push("Factorial of a negative integer is a pole of the gamma function.");
+          if (Number.isInteger(v.re) && v.re < 0) {
+            this.warnings.push(
+              "Factorial of a negative integer is a pole of the gamma function, so the value is undefined."
+            );
           }
           return this.record(node, cx(factorial(v.re)));
         }
@@ -799,13 +841,13 @@ class Evaluator {
         if (z.im !== 0) {
           throw new ExprError("gamma is only defined for real arguments here", node.start);
         }
-        out = cx(gammaReal(z.re));
+        out = cx(gamma(z.re));
         break;
       case "fact":
         out = cx(factorial(z.re));
         break;
       case "erf":
-        out = cx(erfReal(z.re));
+        out = cx(erf(z.re));
         break;
       default:
         throw new ExprError(`Unknown function "${name}"`, node.start);
@@ -814,33 +856,9 @@ class Evaluator {
   }
 }
 
-// Local wrappers avoid a circular import for two rarely used functions.
-function gammaReal(x: number): number {
-  if (Number.isInteger(x) && x <= 0) return NaN;
-  if (x < 0.5) return Math.PI / (Math.sin(Math.PI * x) * gammaReal(1 - x));
-  let sum = 0.99999999999980993;
-  const c = [
-    676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
-    12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7
-  ];
-  const z = x - 1;
-  for (let i = 0; i < c.length; i++) sum += c[i] / (z + i + 1);
-  const t = z + 7.5;
-  return Math.exp(0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(sum));
-}
-
-function erfReal(x: number): number {
-  // Abramowitz & Stegun 7.1.26 — 1.5e-7 absolute accuracy, adequate for display.
-  const s = x < 0 ? -1 : 1;
-  const a = Math.abs(x);
-  const t = 1 / (1 + 0.3275911 * a);
-  const y =
-    1 -
-    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
-      t *
-      Math.exp(-a * a);
-  return s * y;
-}
+// gamma and erf live in ./special, which uses the Lanczos series and a
+// continued fraction (≈1e-15) rather than the A&S approximation that used to be
+// duplicated here (≈1e-7, so erf(1) disagreed with itself across panels).
 
 export function evaluate(
   input: string,

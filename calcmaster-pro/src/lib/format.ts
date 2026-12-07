@@ -65,10 +65,9 @@ export function describeValue(z: Cx, opts: DisplayOptions = DEFAULT_DISPLAY): Va
   const scientific =
     z.im === 0
       ? formatNumber(z.re, { ...opts, notation: "scientific" })
-      : `${formatNumber(z.re, { ...opts, notation: "scientific" })} + ${formatNumber(z.im, {
-          ...opts,
-          notation: "scientific"
-        })}i`;
+      : `${formatNumber(z.re, { ...opts, notation: "scientific" })} ${
+          z.im < 0 ? "−" : "+"
+        } ${formatNumber(Math.abs(z.im), { ...opts, notation: "scientific" })}i`;
 
   let fraction: string | null = null;
   let exact: string | null = null;

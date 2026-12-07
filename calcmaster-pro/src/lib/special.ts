@@ -56,6 +56,9 @@ export function lcm(a: number, b: number): number {
 /** Binomial coefficient, computed multiplicatively to stay exact for integers. */
 export function nCr(n: number, r: number): number {
   if (r < 0 || n < 0) return NaN;
+  // Choosing more than n items from n is 0, not 1: k = min(r, n - r) is negative
+  // for r > n and the loop used to return an empty product of 1.
+  if (Number.isInteger(n) && Number.isInteger(r) && r > n) return 0;
   if (!Number.isInteger(n) || !Number.isInteger(r)) {
     return Math.exp(lnGamma(n + 1) - lnGamma(r + 1) - lnGamma(n - r + 1));
   }
@@ -67,7 +70,9 @@ export function nCr(n: number, r: number): number {
 }
 
 export function nPr(n: number, r: number): number {
-  if (r < 0 || !Number.isInteger(r)) return gamma(n + 1) / gamma(n - r + 1);
+  if (r < 0 || n < 0) return NaN;
+  if (Number.isInteger(n) && Number.isInteger(r) && r > n) return 0;
+  if (!Number.isInteger(r)) return gamma(n + 1) / gamma(n - r + 1);
   let acc = 1;
   for (let i = 0; i < r; i++) acc *= n - i;
   return acc;

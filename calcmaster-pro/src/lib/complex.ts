@@ -26,6 +26,9 @@ export const mul = (a: Cx, b: Cx): Cx => ({
 
 export const div = (a: Cx, b: Cx): Cx => {
   const d = b.re * b.re + b.im * b.im;
+  // Dividing by 0 + 0i has no value; a signed Infinity that depends on the
+  // numerator would look like a result, so report it as undefined instead.
+  if (d === 0) return { re: NaN, im: NaN };
   return { re: (a.re * b.re + a.im * b.im) / d, im: (a.im * b.re - a.re * b.im) / d };
 };
 
@@ -42,7 +45,7 @@ export const ln = (a: Cx): Cx => ({ re: Math.log(abs(a)), im: arg(a) });
 
 export const sqrt = (a: Cx): Cx => {
   if (a.im === 0) {
-    if (a.re >= 0) return { re: Math.sqrt(a.re), im: 0 };
+    if (a.re >= 0) return { re: a.re === 0 ? 0 : Math.sqrt(a.re), im: 0 };
     return { re: 0, im: Math.sqrt(-a.re) };
   }
   const r = abs(a);

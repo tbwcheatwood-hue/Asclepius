@@ -1,6 +1,6 @@
 // 2D graphing workspace: layers, viewport interaction, intersections, export.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { AngleMode } from "../lib/expr";
 import type { DisplayOptions } from "../lib/format";
@@ -57,6 +57,20 @@ function makeLayer(kind: LayerKind, colorIndex: number): GraphLayer {
 
 const DEFAULT_VIEW: Viewport = { xMin: -10, xMax: 10, yMin: -6, yMax: 6 };
 
+// Zooming far enough in drives the span to 0 (and 1/span to Infinity); zooming
+// out past these bounds makes tick generation meaningless. Reject both.
+const MIN_SPAN = 1e-9;
+const MAX_SPAN = 1e12;
+
+function clampView(view: Viewport): Viewport | null {
+  const spanX = view.xMax - view.xMin;
+  const spanY = view.yMax - view.yMin;
+  if (!Number.isFinite(spanX) || !Number.isFinite(spanY)) return null;
+  if (spanX < MIN_SPAN || spanY < MIN_SPAN) return null;
+  if (spanX > MAX_SPAN || spanY > MAX_SPAN) return null;
+  return view;
+}
+
 export function Graph2DPanel({
   angleMode,
   display
@@ -81,15 +95,22 @@ export function Graph2DPanel({
   const [phase, setPhase] = useState(1);
   const [status, setStatus] = useState("");
   const [showIntersections, setShowIntersections] = useState(true);
+  const [panning, setPanning] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<Scene | null>(null);
   const dragRef = useRef<{ x: number; y: number; view: Viewport } | null>(null);
+  const pendingViewRef = useRef<Viewport | null>(null);
+  const panFrameRef = useRef<number | null>(null);
 
+  // Intersection hunting evaluates every pair of curves at 1600 samples. Defer
+  // it so a drag or a wheel zoom redraws the curves immediately and the crosses
+  // catch up a frame later, instead of every pointer event blocking the frame.
+  const deferredView = useDeferredValue(view);
   const intersections = useMemo(
-    () => (showIntersections ? findIntersections(layers, view, angleMode) : []),
-    [layers, view, angleMode, showIntersections]
+    () => (showIntersections ? findIntersections(layers, deferredView, angleMode) : []),
+    [layers, deferredView, angleMode, showIntersections]
   );
 
   // Canvas sizing follows the panel, so the graph is crisp at any window size.
@@ -105,6 +126,13 @@ export function Graph2DPanel({
     observer.observe(wrap);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(
+    () => () => {
+      if (panFrameRef.current !== null) cancelAnimationFrame(panFrameRef.current);
+    },
+    []
+  );
 
   // Animation drives parametric/polar curves over their parameter range.
   useEffect(() => {
@@ -150,12 +178,13 @@ export function Graph2DPanel({
       setView((current) => {
         const xAnchor = current.xMin + fx * (current.xMax - current.xMin);
         const yAnchor = current.yMin + fy * (current.yMax - current.yMin);
-        return {
+        const next = {
           xMin: xAnchor - (xAnchor - current.xMin) * factor,
           xMax: xAnchor + (current.xMax - xAnchor) * factor,
           yMin: yAnchor - (yAnchor - current.yMin) * factor,
           yMax: yAnchor + (current.yMax - yAnchor) * factor
         };
+        return clampView(next) ?? current;
       });
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -176,14 +205,15 @@ export function Graph2DPanel({
       const cy = (current.yMin + current.yMax) / 2;
       const halfX = ((current.xMax - current.xMin) / 2) * factor;
       const halfY = ((current.yMax - current.yMin) / 2) * factor;
-      return { xMin: cx - halfX, xMax: cx + halfX, yMin: cy - halfY, yMax: cy + halfY };
+      const next = { xMin: cx - halfX, xMax: cx + halfX, yMin: cy - halfY, yMax: cy + halfY };
+      return clampView(next) ?? current;
     });
   };
 
   const updateViewField = (key: keyof Viewport, raw: string) => {
     const value = Number(raw);
     if (!Number.isFinite(value)) return;
-    setView((current) => ({ ...current, [key]: value }));
+    setView((current) => clampView({ ...current, [key]: value }) ?? current);
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -193,6 +223,7 @@ export function Graph2DPanel({
       // Pointer capture is optional: dragging still works without it.
     }
     dragRef.current = { x: event.clientX, y: event.clientY, view };
+    setPanning(true);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -209,16 +240,28 @@ export function Graph2DPanel({
     if (!drag) return;
     const dx = ((event.clientX - drag.x) / rect.width) * (drag.view.xMax - drag.view.xMin);
     const dy = ((event.clientY - drag.y) / rect.height) * (drag.view.yMax - drag.view.yMin);
-    setView({
+    // Coalesce to one state update per animation frame: pointermove fires far
+    // more often than the screen refreshes, and each update resamples every
+    // layer.
+    pendingViewRef.current = {
       xMin: drag.view.xMin - dx,
       xMax: drag.view.xMax - dx,
       yMin: drag.view.yMin + dy,
       yMax: drag.view.yMax + dy
-    });
+    };
+    if (panFrameRef.current === null) {
+      panFrameRef.current = requestAnimationFrame(() => {
+        panFrameRef.current = null;
+        const pending = pendingViewRef.current;
+        pendingViewRef.current = null;
+        if (pending) setView((current) => clampView(pending) ?? current);
+      });
+    }
   };
 
   const endDrag = () => {
     dragRef.current = null;
+    setPanning(false);
   };
 
   const doExport = async (kind: "png" | "svg" | "pdf") => {
@@ -239,6 +282,7 @@ export function Graph2DPanel({
   };
 
   const errors = sceneRef.current?.errors ?? {};
+  const notices = sceneRef.current?.notices ?? {};
 
   return (
     <div className="graph">
@@ -555,7 +599,7 @@ export function Graph2DPanel({
         <div className="graph-canvas-wrap" ref={wrapRef}>
           <canvas
             ref={canvasRef}
-            className={`graph-canvas ${dragRef.current ? "is-panning" : ""}`}
+            className={`graph-canvas ${panning ? "is-panning" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={endDrag}
@@ -614,6 +658,10 @@ export function Graph2DPanel({
           <Note tone="warn">
             Some layers could not be plotted: {Object.values(errors).join(" · ")}
           </Note>
+        )}
+
+        {Object.keys(notices).length > 0 && (
+          <Note tone="info">{Object.values(notices).join(" · ")}</Note>
         )}
       </div>
     </div>

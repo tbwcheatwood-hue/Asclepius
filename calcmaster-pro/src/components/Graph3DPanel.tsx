@@ -44,6 +44,15 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<Scene3D | null>(null);
   const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null);
+  const pendingViewRef = useRef<{ yaw: number; pitch: number } | null>(null);
+  const rotateFrameRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (rotateFrameRef.current !== null) cancelAnimationFrame(rotateFrameRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     setSettings((current) => ({ ...current, angleMode }));
@@ -110,11 +119,20 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
     if (!drag) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
-    setSettings((current) => ({
-      ...current,
+    // Rotating rebuilds every quad; do it once per animation frame rather than
+    // once per pointer event.
+    pendingViewRef.current = {
       yaw: drag.yaw + dx * 0.008,
       pitch: Math.min(1.4, Math.max(0.05, drag.pitch + dy * 0.006))
-    }));
+    };
+    if (rotateFrameRef.current === null) {
+      rotateFrameRef.current = requestAnimationFrame(() => {
+        rotateFrameRef.current = null;
+        const pending = pendingViewRef.current;
+        pendingViewRef.current = null;
+        if (pending) setSettings((current) => ({ ...current, ...pending }));
+      });
+    }
   };
 
   const doExport = async (kind: "png" | "svg" | "pdf") => {

@@ -110,7 +110,11 @@ export function buildScene3D(size: Size3D, settings: SurfaceSettings): Scene3D {
     return { ...base, error: "No finite values in this window — widen the x/y range." };
   }
   if (Math.abs(zMax - zMin) < 1e-12) {
-    zMax = zMin + 1;
+    // A constant surface (z = 4) has no vertical extent to normalise against;
+    // pad symmetrically so the plane sits in the middle of the box instead of
+    // being pinned to the bottom by a one-sided +1.
+    zMin -= 0.5;
+    zMax += 0.5;
   }
 
   const cx = width / 2;

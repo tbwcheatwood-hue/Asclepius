@@ -219,6 +219,9 @@ export function truthTable(source: string): TruthTable {
 
 export type SetValue = string;
 
+const compareValues = (a: SetValue, b: SetValue, numeric: boolean): number =>
+  numeric ? Number(a) - Number(b) : a.localeCompare(b, undefined, { numeric: true });
+
 export function parseSet(text: string): SetValue[] {
   const cleaned = text.replace(/[{}[\]()]/g, " ");
   const parts = cleaned
@@ -227,9 +230,7 @@ export function parseSet(text: string): SetValue[] {
     .filter((s) => s.length > 0);
   const unique = [...new Set(parts)];
   const numeric = unique.every((p) => Number.isFinite(Number(p)));
-  return unique.sort((a, b) =>
-    numeric ? Number(a) - Number(b) : a.localeCompare(b, undefined, { numeric: true })
-  );
+  return unique.sort((a, b) => compareValues(a, b, numeric));
 }
 
 export interface SetOps {
@@ -248,16 +249,21 @@ export interface SetOps {
 export function setOperations(a: SetValue[], b: SetValue[]): SetOps {
   const setA = new Set(a);
   const setB = new Set(b);
-  const union = [...new Set([...a, ...b])].sort();
-  const intersection = a.filter((x) => setB.has(x));
-  const difference = a.filter((x) => !setB.has(x));
+  // Results used to be sorted with the default lexicographic order, so a union
+  // of {2, 10} came back as {10, 2} while the inputs were shown numerically.
+  const numeric = [...a, ...b].every((value) => Number.isFinite(Number(value)));
+  const sortValues = (values: SetValue[]) =>
+    [...values].sort((x, y) => compareValues(x, y, numeric));
+  const union = sortValues([...new Set([...a, ...b])]);
+  const intersection = sortValues(a.filter((x) => setB.has(x)));
+  const difference = sortValues(a.filter((x) => !setB.has(x)));
   const symmetric = union.filter((x) => setA.has(x) !== setB.has(x));
   return {
     a,
     b,
     union,
-    intersection: intersection.sort(),
-    difference: difference.sort(),
+    intersection,
+    difference,
     symmetric,
     aSubsetB: a.every((x) => setB.has(x)),
     bSubsetA: b.every((x) => setA.has(x)),

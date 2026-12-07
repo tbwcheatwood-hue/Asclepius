@@ -53,7 +53,12 @@ export async function saveFile(
       await invoke("save_file_base64", { path, data: base64 });
       return "saved";
     } catch (error) {
-      console.warn("Native save failed, falling back to a download:", error);
+      // In the packaged app a "download" lands somewhere the user did not pick
+      // (or nowhere at all in the webview), so report the failure instead of
+      // pretending the export worked.
+      throw new Error(
+        `Could not save ${filename}: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 

@@ -6,6 +6,7 @@ import { CalculusPanel } from "./components/CalculusPanel";
 import { ComplexPanel } from "./components/ComplexPanel";
 import { Graph2DPanel } from "./components/Graph2DPanel";
 import { Graph3DPanel } from "./components/Graph3DPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LogicPanel } from "./components/LogicPanel";
 import { MatrixPanel } from "./components/MatrixPanel";
 import { StatsPanel } from "./components/StatsPanel";
@@ -168,7 +169,9 @@ export function App() {
         </nav>
 
         <main className="workspace">
-          {tab === "calculator" && (
+          {/* Keyed by tab so switching sections clears a crashed panel. */}
+          <ErrorBoundary key={tab} label={activeTab.label}>
+            {tab === "calculator" && (
             <Calculator
               angleMode={angleMode}
               display={display}
@@ -189,7 +192,8 @@ export function App() {
           {tab === "stats" && <StatsPanel display={display} />}
           {tab === "complex" && <ComplexPanel angleMode={angleMode} display={display} />}
           {tab === "units" && <UnitsPanel display={display} />}
-          {tab === "logic" && <LogicPanel />}
+            {tab === "logic" && <LogicPanel />}
+          </ErrorBoundary>
         </main>
       </div>
 

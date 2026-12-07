@@ -15,11 +15,43 @@ export function shape(m: Matrix): { rows: number; cols: number } {
   return { rows: m.length, cols: m[0]?.length ?? 0 };
 }
 
+function maxAbs(a: Matrix): number {
+  let largest = 0;
+  for (const row of a) {
+    for (const value of row) {
+      if (Number.isFinite(value)) largest = Math.max(largest, Math.abs(value));
+    }
+  }
+  return largest;
+}
+
+/**
+ * Pivot tolerance relative to the entries. A fixed 1e-14 threshold declares any
+ * matrix scaled below 1e-14 singular, so diag(1e-15, 1e-15) returned det 0 and
+ * rank 0 even though it is perfectly invertible.
+ */
+function pivotTolerance(a: Matrix): number {
+  const n = Math.max(1, a.length);
+  return maxAbs(a) * Number.EPSILON * n * 32;
+}
+
+function requireSameShape(a: Matrix, b: Matrix, operation: string): void {
+  const left = shape(a);
+  const right = shape(b);
+  if (left.rows !== right.rows || left.cols !== right.cols) {
+    throw new Error(
+      `${operation} needs matrices of the same size; got ${left.rows}×${left.cols} and ${right.rows}×${right.cols}.`
+    );
+  }
+}
+
 export function addM(a: Matrix, b: Matrix): Matrix {
+  requireSameShape(a, b, "Addition");
   return a.map((row, i) => row.map((v, j) => v + b[i][j]));
 }
 
 export function subM(a: Matrix, b: Matrix): Matrix {
+  requireSameShape(a, b, "Subtraction");
   return a.map((row, i) => row.map((v, j) => v - b[i][j]));
 }
 
@@ -28,14 +60,18 @@ export function scaleM(a: Matrix, k: number): Matrix {
 }
 
 export function mulM(a: Matrix, b: Matrix): Matrix {
-  const { rows } = shape(a);
-  const inner = shape(a).cols;
-  const cols = shape(b).cols;
-  const out = zeroMatrix(rows, cols);
-  for (let i = 0; i < rows; i++) {
-    for (let j = 0; j < cols; j++) {
+  const left = shape(a);
+  const right = shape(b);
+  if (left.cols !== right.rows) {
+    throw new Error(
+      `Cannot multiply a ${left.rows}×${left.cols} matrix by a ${right.rows}×${right.cols} matrix: A's columns must equal B's rows.`
+    );
+  }
+  const out = zeroMatrix(left.rows, right.cols);
+  for (let i = 0; i < left.rows; i++) {
+    for (let j = 0; j < right.cols; j++) {
       let sum = 0;
-      for (let k = 0; k < inner; k++) sum += a[i][k] * b[k][j];
+      for (let k = 0; k < left.cols; k++) sum += a[i][k] * b[k][j];
       out[i][j] = sum;
     }
   }
@@ -58,14 +94,16 @@ export function determinant(a: Matrix): number {
   const n = a.length;
   if (n === 0) return 0;
   if (a.some((row) => row.length !== n)) return NaN;
+  if (maxAbs(a) === 0) return 0;
   const m = a.map((row) => row.slice());
+  const tolerance = pivotTolerance(a);
   let det = 1;
   for (let col = 0; col < n; col++) {
     let pivot = col;
     for (let r = col + 1; r < n; r++) {
       if (Math.abs(m[r][col]) > Math.abs(m[pivot][col])) pivot = r;
     }
-    if (Math.abs(m[pivot][col]) < 1e-14) return 0;
+    if (Math.abs(m[pivot][col]) <= tolerance) return 0;
     if (pivot !== col) {
       [m[pivot], m[col]] = [m[col], m[pivot]];
       det = -det;
@@ -84,12 +122,13 @@ export function inverse(a: Matrix): Matrix | null {
   const n = a.length;
   if (n === 0 || a.some((row) => row.length !== n)) return null;
   const m = a.map((row, i) => [...row, ...identity(n)[i]]);
+  const tolerance = pivotTolerance(a);
   for (let col = 0; col < n; col++) {
     let pivot = col;
     for (let r = col + 1; r < n; r++) {
       if (Math.abs(m[r][col]) > Math.abs(m[pivot][col])) pivot = r;
     }
-    if (Math.abs(m[pivot][col]) < 1e-12) return null;
+    if (Math.abs(m[pivot][col]) <= tolerance) return null;
     [m[pivot], m[col]] = [m[col], m[pivot]];
     const p = m[col][col];
     for (let c = 0; c < 2 * n; c++) m[col][c] /= p;
@@ -100,20 +139,24 @@ export function inverse(a: Matrix): Matrix | null {
       for (let c = 0; c < 2 * n; c++) m[r][c] -= f * m[col][c];
     }
   }
-  return m.map((row) => row.slice(n));
+  const inverted = m.map((row) => row.slice(n));
+  // Overflow (an inverse beyond the double range) is not a usable answer.
+  if (!inverted.every((row) => row.every((value) => Number.isFinite(value)))) return null;
+  return inverted;
 }
 
 export function rank(a: Matrix): number {
   const m = a.map((row) => row.slice());
   const rows = m.length;
   const cols = m[0]?.length ?? 0;
+  const tolerance = pivotTolerance(a);
   let r = 0;
   for (let col = 0; col < cols && r < rows; col++) {
     let pivot = r;
     for (let i = r + 1; i < rows; i++) {
       if (Math.abs(m[i][col]) > Math.abs(m[pivot][col])) pivot = i;
     }
-    if (Math.abs(m[pivot][col]) < 1e-10) continue;
+    if (Math.abs(m[pivot][col]) <= tolerance) continue;
     [m[pivot], m[r]] = [m[r], m[pivot]];
     const p = m[r][col];
     for (let c = col; c < cols; c++) m[r][c] /= p;
@@ -168,7 +211,8 @@ function polyMul(a: number[], b: number[]): number[] {
 /** Durand–Kerner root finder for a monic polynomial given highest-first coefficients. */
 export function polyRoots(coeffs: number[]): Cx[] {
   let c = coeffs.slice();
-  while (c.length > 1 && Math.abs(c[0]) < 1e-14) c = c.slice(1);
+  const leading = Math.max(...c.map((value) => Math.abs(value)), 0);
+  while (c.length > 1 && Math.abs(c[0]) <= 1e-14 * leading) c = c.slice(1);
   const n = c.length - 1;
   if (n < 1) return [];
   const monic = c.map((v) => v / c[0]);
@@ -232,6 +276,10 @@ function nullVector(a: Matrix, lambda: Cx): Cx[] {
     row.map((v, j) => (i === j ? sub(cx(v), lambda) : cx(v)))
   );
 
+  // Tolerances follow the scale of A: an eigenvector of a matrix with entries
+  // around 1e-12 needs the same relative slack as one with entries around 1.
+  const scale = maxAbs(a) || 1;
+  const tolerance = Math.max(Number.MIN_VALUE, scale * 1e-10);
   let row = 0;
   const pivots: number[] = [];
   for (let col = 0; col < n && row < n; col++) {
@@ -239,14 +287,14 @@ function nullVector(a: Matrix, lambda: Cx): Cx[] {
     for (let i = row + 1; i < n; i++) {
       if (cabs(m[i][col]) > cabs(m[best][col])) best = i;
     }
-    if (cabs(m[best][col]) < 1e-10) continue;
+    if (cabs(m[best][col]) <= tolerance) continue;
     [m[row], m[best]] = [m[best], m[row]];
     const p = m[row][col];
     for (let c = col; c < n; c++) m[row][c] = div(m[row][c], p);
     for (let i = 0; i < n; i++) {
       if (i === row) continue;
       const f = m[i][col];
-      if (cabs(f) < 1e-14) continue;
+      if (cabs(f) <= tolerance * 1e-4) continue;
       for (let c = col; c < n; c++) m[i][c] = sub(m[i][c], mul(f, m[row][c]));
     }
     pivots.push(col);
