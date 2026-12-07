@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Copper EQ">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B1F25"/>
+      <stop offset="1" stop-color="#0E1013"/>
+    </linearGradient>
+    <linearGradient id="copper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E5A05C"/>
+      <stop offset="1" stop-color="#C8813F"/>
+    </linearGradient>
+    <linearGradient id="track" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2C323A"/>
+      <stop offset="1" stop-color="#22272E"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="6" y="6" width="244" height="244" rx="54" fill="url(#plate)" stroke="#2C323A" stroke-width="2"/>
+
+  <g fill="url(#track)">
+    <rect x="49" y="58" width="6" height="140" rx="3"/>
+    <rect x="87" y="58" width="6" height="140" rx="3"/>
+    <rect x="125" y="58" width="6" height="140" rx="3"/>
+    <rect x="163" y="58" width="6" height="140" rx="3"/>
+    <rect x="201" y="58" width="6" height="140" rx="3"/>
+  </g>
+
+  <g fill="none" stroke="#7E5228" stroke-width="2" opacity="0.55">
+    <path d="M52 174 H90 Q108 174 108 128 Q108 78 128 78 Q148 78 148 118 Q148 158 166 158 H204"/>
+  </g>
+
+  <g fill="url(#copper)">
+    <circle cx="52" cy="174" r="16"/>
+    <circle cx="90" cy="128" r="16"/>
+    <circle cx="128" cy="78" r="16"/>
+    <circle cx="166" cy="158" r="16"/>
+    <circle cx="204" cy="112" r="16"/>
+  </g>
+
+  <g fill="#0E1013" opacity="0.35">
+    <rect x="48.5" y="172" width="7" height="4" rx="2"/>
+    <rect x="86.5" y="126" width="7" height="4" rx="2"/>
+    <rect x="124.5" y="76" width="7" height="4" rx="2"/>
+    <rect x="162.5" y="156" width="7" height="4" rx="2"/>
+    <rect x="200.5" y="110" width="7" height="4" rx="2"/>
+  </g>
+
+  <rect x="40" y="206" width="176" height="2" rx="1" fill="#2C323A"/>
+</svg>

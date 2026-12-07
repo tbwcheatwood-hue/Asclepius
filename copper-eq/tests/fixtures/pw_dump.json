@@ -1,0 +1,72 @@
+[
+  {"id": 30, "type": "PipeWire:Interface:Client", "info": {"props": {"application.name": "test"}}},
+  {
+    "id": 41,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "state": "running",
+      "max-input-ports": 65,
+      "max-output-ports": 0,
+      "params": {"Props": [{"params": ["volume", 1.0, "mute", false]}]},
+      "props": {
+        "node.name": "copper_eq.sink",
+        "node.description": "Copper EQ Sink",
+        "media.class": "Audio/Sink",
+        "priority.session": 1100
+      }
+    }
+  },
+  {
+    "id": 37,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "state": "suspended",
+      "max-input-ports": 0,
+      "max-output-ports": 65,
+      "props": {
+        "node.name": "alsa_output.pci-0000_70_00.1.hdmi-stereo",
+        "node.description": "Radeon High Definition Audio Controller Digital Stereo (HDMI)",
+        "media.class": "Audio/Sink",
+        "priority.session": 696,
+        "api.alsa.card.name": "HDA ATI HDMI"
+      }
+    }
+  },
+  {
+    "id": 44,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "state": "idle",
+      "props": {
+        "node.name": "bluez_output.AC_80_0A_11_22_33.1",
+        "node.description": "WH-1000XM5",
+        "media.class": "Audio/Sink",
+        "api.bluez5.profile": "a2dp-sink",
+        "priority.session": 900
+      }
+    }
+  },
+  {
+    "id": 51,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "props": {
+        "node.name": "alsa_input.usb-mic",
+        "node.description": "USB Microphone",
+        "media.class": "Audio/Source"
+      }
+    }
+  },
+  {
+    "id": 55,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "props": {
+        "node.name": "eq.playback",
+        "media.class": "Stream/Output/Audio"
+      }
+    }
+  },
+  {"id": 60, "type": "PipeWire:Interface:Node", "info": {}},
+  {"id": 61, "type": "PipeWire:Interface:Node", "info": {"props": null, "params": null}}
+]

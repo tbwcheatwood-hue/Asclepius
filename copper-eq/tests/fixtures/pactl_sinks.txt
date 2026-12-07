@@ -1,0 +1,47 @@
+Sink #63
+	State: SUSPENDED
+	Name: alsa_output.usb-Generic_USB_Audio-00.analog-stereo
+	Description: USB Audio Analog Stereo
+	Driver: PipeWire
+	Sample Specification: s32le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Owner Module: 4294967295
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	balance 0.00
+	Base Volume: 65536 / 100% / 0.00 dB
+	Monitor Source: alsa_output.usb-Generic_USB_Audio-00.analog-stereo.monitor
+	Latency: 0 usec, configured 0 usec
+	Flags: HARDWARE HW_MUTE_CTRL HW_VOLUME_CTRL DECIBEL_VOLUME LATENCY SET_FORMATS
+	Properties:
+		alsa.card = "2"
+		alsa.card_name = "USB Audio"
+		device.api = "alsa"
+		media.class = "Audio/Sink"
+		node.name = "alsa_output.usb-Generic_USB_Audio-00.analog-stereo"
+		node.description = "USB Audio Analog Stereo"
+		device.icon_name = "audio-card-analog"
+	Formats:
+		pcm
+
+Sink #64
+	State: RUNNING
+	Name: copper_eq.sink
+	Description: Copper EQ Sink
+	Driver: PipeWire
+	Sample Specification: float32le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Owner Module: 4294967295
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+	balance 0.00
+	Base Volume: 65536 / 100% / 0.00 dB
+	Monitor Source: copper_eq.sink.monitor
+	Latency: 0 usec, configured 0 usec
+	Flags: DECIBEL_VOLUME LATENCY
+	Properties:
+		media.class = "Audio/Sink"
+		node.name = "copper_eq.sink"
+		node.virtual = "true"
+	Formats:
+		pcm

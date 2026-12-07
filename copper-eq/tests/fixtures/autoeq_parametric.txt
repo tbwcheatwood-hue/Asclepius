@@ -1,0 +1,10 @@
+# AutoEQ profile: Sennheiser HD 600
+# Measured on a GRAS 43AG-7
+Preamp: -6.2 dB
+Filter 1: ON LSC Fc 105 Hz Gain 6.1 dB Q 0.70
+Filter 2: ON PK Fc 210 Hz Gain 5.9 dB Q 2.10
+Filter 3: ON PK Fc 710 Hz Gain -1.0 dB Q 0.60
+Filter 4: ON PK Fc 1600 Hz Gain 2.3 dB Q 2.70
+Filter 5: ON PK Fc 3100 Hz Gain -3.4 dB Q 3.10
+Filter 6: ON HSC Fc 10000 Hz Gain -1.8 dB Q 0.70
+Filter 7: OFF PK Fc 4000 Hz Gain 12.0 dB Q 1.00

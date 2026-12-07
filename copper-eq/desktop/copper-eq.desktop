@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Copper EQ
+GenericName=System Equalizer
+Comment=Parametric and graphic equalizer for PipeWire
+Exec=copper-eq
+Icon=copper-eq
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=equalizer;eq;audio;pipewire;parametric;graphic;spectrum;
+StartupNotify=true
+StartupWMClass=copper-eq

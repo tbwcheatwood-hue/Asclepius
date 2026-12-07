@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------------------
+# Copper EQ - fallback filter-chain daemon (systemd --user)
+#
+# Most distributions ship /usr/lib/systemd/user/filter-chain.service, which runs
+# `pipewire -c filter-chain.conf` and loads every fragment in
+# ~/.config/pipewire/filter-chain.conf.d/.  Install this unit only when that
+# distribution unit is missing; the installer checks for it automatically.
+#
+# The equalizer's fragment (eq-sink.conf) is written by the application itself.
+# `pipewire -c filter-chain.conf` runs a client process that connects to the
+# main PipeWire daemon, which is why it needs pipewire.service to be active.
+# ---------------------------------------------------------------------------
+[Unit]
+Description=Copper EQ filter-chain
+Documentation=https://docs.pipewire.org/page_module_filter_chain.html
+After=pipewire.service pipewire.socket
+PartOf=pipewire.service
+Wants=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pipewire -c filter-chain.conf
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+
+[Install]
+WantedBy=default.target
