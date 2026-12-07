@@ -23,6 +23,12 @@ export interface SurfaceSettings {
   pitch: number;
   zoom: number;
   wireframe: boolean;
+  /** Cap the mesh while the user is dragging so orbiting stays at 60 FPS. */
+  lod?: number;
+  /** Project the height field onto the base plane as a heat map. */
+  projection?: "none" | "contour";
+  slice?: "none" | "x" | "y" | "z";
+  sliceAt?: number;
 }
 
 export interface Quad3D {
@@ -30,6 +36,7 @@ export interface Quad3D {
   depth: number;
   fill: string;
   stroke: string;
+  kind?: "surface" | "contour" | "slice";
 }
 
 export interface Scene3D {
@@ -40,6 +47,11 @@ export interface Scene3D {
   labels: { x: number; y: number; text: string }[];
   zMin: number;
   zMax: number;
+  /** Mesh resolution actually used for this frame (after any LOD cap). */
+  resolution: number;
+  grid?: { x: number[]; y: number[]; z: number[][] };
+  projection?: "none" | "contour";
+  slice?: { axis: "x" | "y" | "z"; value: number; points: { x: number; y: number }[] } | null;
   error?: string;
 }
 
@@ -63,7 +75,10 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export function buildScene3D(size: Size3D, settings: SurfaceSettings): Scene3D {
   const width = Math.max(160, size.width);
   const height = Math.max(160, size.height);
-  const n = clamp(Math.round(settings.resolution), 8, 90);
+  const requested = clamp(Math.round(settings.resolution), 8, 90);
+  const n = settings.lod
+    ? clamp(Math.min(requested, Math.round(settings.lod)), 8, requested)
+    : requested;
   const base: Scene3D = {
     width,
     height,
@@ -71,7 +86,8 @@ export function buildScene3D(size: Size3D, settings: SurfaceSettings): Scene3D {
     axes: [],
     labels: [],
     zMin: 0,
-    zMax: 0
+    zMax: 0,
+    resolution: n
   };
 
   let fn: (vars: Record<string, number>) => { re: number; im: number };
@@ -82,14 +98,16 @@ export function buildScene3D(size: Size3D, settings: SurfaceSettings): Scene3D {
   }
 
   const zValues: number[][] = [];
+  const xs = Array.from({ length: n + 1 }, (_, i) => settings.xMin + ((settings.xMax - settings.xMin) * i) / n);
+  const ys = Array.from({ length: n + 1 }, (_, j) => settings.yMin + ((settings.yMax - settings.yMin) * j) / n);
   let zMin = Infinity;
   let zMax = -Infinity;
 
   for (let j = 0; j <= n; j++) {
     const row: number[] = [];
-    const y = settings.yMin + ((settings.yMax - settings.yMin) * j) / n;
+    const y = ys[j];
     for (let i = 0; i <= n; i++) {
-      const x = settings.xMin + ((settings.xMax - settings.xMin) * i) / n;
+      const x = xs[i];
       let z = NaN;
       try {
         const value = fn({ x, y });
@@ -193,6 +211,83 @@ export function buildScene3D(size: Size3D, settings: SurfaceSettings): Scene3D {
     }
   }
 
+  // Optional heat-map projection of the same height field on the base plane.
+  const projection = settings.projection === "contour" ? "contour" : "none";
+  const baseZ = -0.78;
+  if (projection === "contour") {
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const z00 = zValues[j][i];
+        const z10 = zValues[j][i + 1];
+        const z11 = zValues[j + 1][i + 1];
+        const z01 = zValues[j + 1][i];
+        if (![z00, z10, z11, z01].every(Number.isFinite)) continue;
+        const zAvg = (z00 + z10 + z11 + z01) / 4;
+        const t = clamp((zAvg - zMin) / (zMax - zMin), 0, 1);
+        const hue = (196 - 156 * t).toFixed(0);
+        const p00 = project(normX(i), normY(j), baseZ);
+        const p10 = project(normX(i + 1), normY(j), baseZ);
+        const p11 = project(normX(i + 1), normY(j + 1), baseZ);
+        const p01 = project(normX(i), normY(j + 1), baseZ);
+        quads.push({
+          points: [p00, p10, p11, p01],
+          depth: (p00.depth + p10.depth + p11.depth + p01.depth) / 4,
+          fill: `hsla(${hue}, 72%, 46%, 0.85)`,
+          stroke: "rgba(4, 8, 14, 0.25)",
+          kind: "contour"
+        });
+      }
+    }
+  }
+
+  // Optional translucent slice plane through the volume.
+  const sliceAxis = settings.slice && settings.slice !== "none" ? settings.slice : null;
+  let slice: Scene3D["slice"] = null;
+  let sliceLabel: { x: number; y: number; text: string } | null = null;
+  if (sliceAxis) {
+    const rawValue = Number.isFinite(settings.sliceAt ?? NaN) ? (settings.sliceAt as number) : 0;
+    const boxHit = 1.12;
+    const lowZ = -0.78;
+    const highZ = 0.78;
+    let points: { x: number; y: number }[];
+    if (sliceAxis === "x") {
+      const nx = clamp(((rawValue - settings.xMin) / (settings.xMax - settings.xMin)) * 2 - 1, -1, 1);
+      points = [
+        project(nx, -boxHit, lowZ),
+        project(nx, boxHit, lowZ),
+        project(nx, boxHit, highZ),
+        project(nx, -boxHit, highZ)
+      ];
+      sliceLabel = { x: points[0].x + 12, y: points[0].y - 6, text: `x = ${rawValue.toPrecision(4)}` };
+    } else if (sliceAxis === "y") {
+      const ny = clamp(((rawValue - settings.yMin) / (settings.yMax - settings.yMin)) * 2 - 1, -1, 1);
+      points = [
+        project(-boxHit, ny, lowZ),
+        project(boxHit, ny, lowZ),
+        project(boxHit, ny, highZ),
+        project(-boxHit, ny, highZ)
+      ];
+      sliceLabel = { x: points[0].x + 12, y: points[0].y - 6, text: `y = ${rawValue.toPrecision(4)}` };
+    } else {
+      const nz = clamp(normZ(rawValue), lowZ, highZ);
+      points = [
+        project(-boxHit, -boxHit, nz),
+        project(boxHit, -boxHit, nz),
+        project(boxHit, boxHit, nz),
+        project(-boxHit, boxHit, nz)
+      ];
+      sliceLabel = { x: points[0].x + 12, y: points[0].y - 6, text: `z = ${rawValue.toPrecision(4)}` };
+    }
+    quads.push({
+      points,
+      depth: points.reduce((sum, p) => sum + (p as { depth?: number }).depth!, 0) / points.length,
+      fill: "rgba(78, 216, 195, 0.16)",
+      stroke: "rgba(78, 216, 195, 0.7)",
+      kind: "slice"
+    });
+    slice = { axis: sliceAxis, value: rawValue, points };
+  }
+
   quads.sort((a, b) => a.depth - b.depth);
 
   const box = 1.12;
@@ -234,14 +329,33 @@ export function buildScene3D(size: Size3D, settings: SurfaceSettings): Scene3D {
     { x: corners["0,1,lo"].x - 10, y: corners["0,1,lo"].y + 12, text: "y" },
     { x: corners["0,0,hi"].x - 12, y: corners["0,0,hi"].y - 8, text: "z" }
   ];
+  if (sliceLabel) labels.push(sliceLabel);
 
-  return { width, height, quads, axes, labels, zMin, zMax };
+  return {
+    width,
+    height,
+    quads,
+    axes,
+    labels,
+    zMin,
+    zMax,
+    resolution: n,
+    grid: { x: xs, y: ys, z: zValues },
+    projection,
+    slice
+  };
 }
 
-export function drawScene3D(ctx: CanvasRenderingContext2D, scene: Scene3D): void {
+export function drawScene3D(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene3D,
+  options: { transparent?: boolean } = {}
+): void {
   ctx.save();
-  ctx.fillStyle = BACKGROUND;
-  ctx.fillRect(0, 0, scene.width, scene.height);
+  if (!options.transparent) {
+    ctx.fillStyle = BACKGROUND;
+    ctx.fillRect(0, 0, scene.width, scene.height);
+  }
 
   ctx.strokeStyle = AXIS;
   ctx.lineWidth = 1;
@@ -305,19 +419,48 @@ export function scene3DToSvg(scene: Scene3D, title = "CalcMaster Pro surface"): 
   return parts.join("\n");
 }
 
-export function renderScene3DToCanvas(scene: Scene3D, scale = 2): HTMLCanvasElement {
+export function renderScene3DToCanvas(
+  scene: Scene3D,
+  scale = 2,
+  options: { transparent?: boolean } = {}
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(scene.width * scale);
   canvas.height = Math.round(scene.height * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D is unavailable");
   ctx.scale(scale, scale);
-  drawScene3D(ctx, scene);
+  drawScene3D(ctx, scene, options);
   return canvas;
 }
 
-export async function exportScene3DPng(scene: Scene3D, filename = "calcmaster-surface.png"): Promise<string> {
-  const canvas = renderScene3DToCanvas(scene, 2);
+/** Sampled surface as CSV, one x,y,z triple per row (undefined points skipped). */
+export function scene3DToCsv(scene: Scene3D): string {
+  const grid = scene.grid;
+  if (!grid) return "x,y,z";
+  const lines: string[] = ["x,y,z"];
+  grid.y.forEach((y, j) => {
+    grid.x.forEach((x, i) => {
+      const z = grid.z[j]?.[i];
+      if (Number.isFinite(z)) lines.push(`${x},${y},${z}`);
+    });
+  });
+  return lines.join("\n");
+}
+
+export async function exportScene3DCsv(
+  scene: Scene3D,
+  filename = "calcmaster-surface.csv"
+): Promise<string> {
+  return saveFile(filename, scene3DToCsv(scene));
+}
+
+export async function exportScene3DPng(
+  scene: Scene3D,
+  filename = "calcmaster-surface.png",
+  options: { transparent?: boolean } = {}
+): Promise<string> {
+  const canvas = renderScene3DToCanvas(scene, 2, options);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("PNG encoding failed");
   return saveFile(filename, blob);

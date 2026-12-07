@@ -312,6 +312,227 @@ function nullVector(a: Matrix, lambda: Cx): Cx[] {
   return v.map((z) => cx(z.re / norm, z.im / norm));
 }
 
+export interface LuResult {
+  L: Matrix;
+  U: Matrix;
+  P: Matrix;
+  permutation: number[];
+  singular: boolean;
+  pivotSign: number;
+}
+
+/** LU decomposition with partial pivoting: P·A = L·U. */
+export function luDecompose(a: Matrix): LuResult {
+  const n = a.length;
+  if (n === 0) throw new Error("LU decomposition needs at least a 1×1 matrix.");
+  if (a.some((row) => row.length !== n)) {
+    throw new Error(`LU decomposition needs a square matrix; got ${n}×${a[0]?.length ?? 0}.`);
+  }
+
+  const U = a.map((row) => row.slice());
+  const L = identity(n);
+  const P = identity(n);
+  const permutation = [...Array(n).keys()];
+  const tolerance = pivotTolerance(a);
+  let singular = maxAbs(a) === 0;
+  let pivotSign = 1;
+
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(U[r][col]) > Math.abs(U[pivot][col])) pivot = r;
+    }
+    if (Math.abs(U[pivot][col]) <= tolerance) {
+      singular = true;
+      continue;
+    }
+    if (pivot !== col) {
+      [U[pivot], U[col]] = [U[col], U[pivot]];
+      [P[pivot], P[col]] = [P[col], P[pivot]];
+      [permutation[pivot], permutation[col]] = [permutation[col], permutation[pivot]];
+      for (let c = 0; c < col; c++) {
+        [L[pivot][c], L[col][c]] = [L[col][c], L[pivot][c]];
+      }
+      pivotSign = -pivotSign;
+    }
+    for (let r = col + 1; r < n; r++) {
+      const factor = U[r][col] / U[col][col];
+      L[r][col] = factor;
+      for (let c = col; c < n; c++) U[r][c] -= factor * U[col][c];
+    }
+  }
+
+  return { L, U, P, permutation, singular, pivotSign };
+}
+
+export interface QrResult {
+  Q: Matrix;
+  R: Matrix;
+}
+
+/** QR decomposition by modified Gram–Schmidt (square or tall matrices). */
+export function qrDecompose(a: Matrix): QrResult {
+  const { rows, cols } = shape(a);
+  if (cols === 0) throw new Error("QR decomposition needs a non-empty matrix.");
+  if (rows < cols) {
+    throw new Error(`QR decomposition needs rows ≥ columns; got ${rows}×${cols}.`);
+  }
+
+  const Q = zeroMatrix(rows, cols);
+  const R = zeroMatrix(cols, cols);
+  const tolerance = Math.max(pivotTolerance(a), Number.MIN_VALUE);
+
+  for (let j = 0; j < cols; j++) {
+    const v = Array.from({ length: rows }, (_, i) => a[i][j]);
+    for (let k = 0; k < j; k++) {
+      let dot = 0;
+      for (let i = 0; i < rows; i++) dot += Q[i][k] * a[i][j];
+      R[k][j] = dot;
+      for (let i = 0; i < rows; i++) v[i] -= dot * Q[i][k];
+    }
+    const norm = Math.hypot(...v);
+    if (norm <= tolerance) {
+      // A dependent column contributes nothing new to the basis; R[j][j] = 0
+      // records the rank deficiency instead of normalising a zero vector.
+      R[j][j] = 0;
+      continue;
+    }
+    R[j][j] = norm;
+    for (let i = 0; i < rows; i++) Q[i][j] = v[i] / norm;
+  }
+
+  return { Q, R };
+}
+
+/** Integer matrix powers by exponentiation by squaring. */
+export function matrixPower(a: Matrix, n: number): Matrix | null {
+  const size = shape(a);
+  if (size.rows === 0) throw new Error("Matrix powers need at least a 1×1 matrix.");
+  if (size.rows !== size.cols) {
+    throw new Error(`Matrix powers need a square matrix; got ${size.rows}×${size.cols}.`);
+  }
+  if (!Number.isInteger(n)) throw new Error("The exponent of a matrix power must be an integer.");
+
+  if (n < 0) {
+    const inverted = inverse(a);
+    if (!inverted) return null;
+    return matrixPower(inverted, -n);
+  }
+
+  let result = identity(size.rows);
+  let base = a.map((row) => row.slice());
+  let exponent = n;
+  while (exponent > 0) {
+    if (exponent % 2 === 1) result = mulM(result, base);
+    base = mulM(base, base);
+    exponent = Math.floor(exponent / 2);
+  }
+  return result;
+}
+
+export interface QrEigenResult {
+  values: Cx[];
+  converged: boolean;
+  iterations: number;
+  note: string;
+}
+
+const QR_EIGEN_MAX_ITERATIONS = 500;
+
+function eigenvalues2x2(a: number, b: number, c: number, d: number): Cx[] {
+  const tr = a + d;
+  const det = a * d - b * c;
+  const disc = tr * tr - 4 * det;
+  if (disc >= 0) {
+    const root = Math.sqrt(disc);
+    return [cx((tr + root) / 2), cx((tr - root) / 2)];
+  }
+  const root = Math.sqrt(-disc);
+  return [cx(tr / 2, root / 2), cx(tr / 2, -root / 2)];
+}
+
+/**
+ * Real eigenvalues by shifted QR iteration with deflation. Complex conjugate
+ * pairs are recovered from the trailing 2×2 block; if the iteration does not
+ * converge inside the guard, the characteristic polynomial is used instead and
+ * `converged` reports false.
+ */
+export function qrEigen(a: Matrix): QrEigenResult {
+  const n = a.length;
+  if (n === 0) throw new Error("Eigenvalues need at least a 1×1 matrix.");
+  if (a.some((row) => row.length !== n)) {
+    throw new Error(`Eigenvalues need a square matrix; got ${n}×${a[0]?.length ?? 0}.`);
+  }
+  if (n === 1) {
+    return { values: [cx(a[0][0])], converged: true, iterations: 0, note: "1×1 matrix: the single entry is the eigenvalue." };
+  }
+
+  const tolerance = (maxAbs(a) || 1) * 1e-12;
+  let h = a.map((row) => row.slice());
+  const values: Cx[] = [];
+  let active = n;
+  let iterations = 0;
+  let converged = true;
+
+  while (active > 0) {
+    if (active === 1) {
+      values.push(cx(h[0][0]));
+      break;
+    }
+    if (active === 2) {
+      // The active block is decoupled from the deflated rows, so its eigenvalues
+      // are those of the original matrix (trace/determinant also covers a
+      // complex pair, which real QR steps never deflate).
+      values.push(...eigenvalues2x2(h[0][0], h[0][1], h[1][0], h[1][1]));
+      break;
+    }
+    if (Math.abs(h[active - 1][active - 2]) <= tolerance) {
+      values.push(cx(h[active - 1][active - 1]));
+      active -= 1;
+      h = h.slice(0, active).map((row) => row.slice(0, active));
+      continue;
+    }
+    if (iterations >= QR_EIGEN_MAX_ITERATIONS) {
+      converged = false;
+      break;
+    }
+
+    const a11 = h[active - 2][active - 2];
+    const a12 = h[active - 2][active - 1];
+    const a21 = h[active - 1][active - 2];
+    const a22 = h[active - 1][active - 1];
+    const tr = a11 + a22;
+    const det = a11 * a22 - a12 * a21;
+    const disc = (tr * tr) / 4 - det;
+    // Wilkinson-style shift on the trailing 2×2 (real part for complex pairs).
+    const sqrtDisc = disc >= 0 ? Math.sqrt(disc) : 0;
+    const shift = disc >= 0 ? tr / 2 + (tr >= 0 ? 1 : -1) * sqrtDisc : tr / 2;
+    const shifted = h.map((row, i) => row.map((v, j) => (i === j ? v - shift : v)));
+    const { Q, R } = qrDecompose(shifted);
+    h = mulM(R, Q).map((row, i) => row.map((v, j) => (i === j ? v + shift : v)));
+    iterations += 1;
+  }
+
+  if (!converged) {
+    values.length = 0;
+    values.push(...polyRoots(charPoly(a)));
+  }
+
+  const clean = values.map((z) => ({
+    re: Math.abs(z.re) < 1e-10 ? 0 : z.re,
+    im: Math.abs(z.im) < 1e-10 ? 0 : z.im
+  }));
+
+  return {
+    values: clean,
+    converged,
+    iterations,
+    note: converged
+      ? `Shifted QR iteration converged in ${iterations} iteration${iterations === 1 ? "" : "s"} with deflation.`
+      : `QR iteration did not converge in ${QR_EIGEN_MAX_ITERATIONS} iterations; the eigenvalues shown come from the characteristic polynomial.`
+  };
+}
+
 export function formatMatrix(m: Matrix, digits = 4): string {
   return m
     .map((row) =>

@@ -9,7 +9,11 @@ import {
   formatComplexRow,
   formatMatrix,
   inverse,
+  luDecompose,
+  matrixPower,
   mulM,
+  qrDecompose,
+  qrEigen,
   rank,
   subM,
   trace,
@@ -50,6 +54,7 @@ export function MatrixPanel() {
   const [dim, setDim] = useState(3);
   const [a, setA] = useState<string[][]>(seedA(3));
   const [b, setB] = useState<string[][]>(seedB(3));
+  const [power, setPower] = useState("2");
   const [output, setOutput] = useState<Output | null>(null);
 
   const resize = (n: number) => {
@@ -268,6 +273,93 @@ export function MatrixPanel() {
             }
           >
             eigenvalues
+          </button>
+        </div>
+
+        <div className="row" style={{ marginTop: 10 }}>
+          <Field label="A^n">
+            <input
+              className="input"
+              style={{ width: 84 }}
+              value={power}
+              onChange={(e) => setPower(e.target.value)}
+              spellCheck={false}
+              aria-label="Matrix power exponent"
+            />
+          </Field>
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              compute("A^n", (A) => {
+                const exponent = Number(power.trim());
+                if (!Number.isInteger(exponent)) {
+                  throw new Error("Enter an integer exponent; negative exponents invert A first.");
+                }
+                const result = matrixPower(A, exponent);
+                if (!result) throw new Error("A is singular, so a negative power does not exist.");
+                return {
+                  title: `A^${exponent}`,
+                  body: formatMatrix(result),
+                  note: "Exponentiation by squaring; n = 0 returns the identity."
+                };
+              })
+            }
+          >
+            A^n
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              compute("LU", (A) => {
+                const result = luDecompose(A);
+                return {
+                  title: "LU decomposition",
+                  body: `L =\n${formatMatrix(result.L)}\n\nU =\n${formatMatrix(result.U)}\n\nP =\n${formatMatrix(result.P)}`,
+                  note: result.singular
+                    ? "A is singular: U has a zero pivot, so the factorisation is not unique."
+                    : `P·A = L·U with partial pivoting; row order ${result.permutation
+                        .map((row) => row + 1)
+                        .join(" ")}.`
+                };
+              })
+            }
+          >
+            LU
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              compute("QR", (A) => {
+                const result = qrDecompose(A);
+                return {
+                  title: "QR decomposition",
+                  body: `Q =\n${formatMatrix(result.Q)}\n\nR =\n${formatMatrix(result.R)}`,
+                  note: "Modified Gram–Schmidt: Q has orthonormal columns, R is upper triangular."
+                };
+              })
+            }
+          >
+            QR
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              compute("eigen (QR)", (A) => {
+                const result = qrEigen(A);
+                const lines = result.values.map((lambda, index) =>
+                  lambda.im === 0
+                    ? `λ${index + 1} = ${Number(lambda.re.toPrecision(10))}`
+                    : `λ${index + 1} = ${formatComplexRow([lambda]).trim()}`
+                );
+                return {
+                  title: "eigen (QR)",
+                  body: lines.join("\n"),
+                  note: result.note
+                };
+              })
+            }
+          >
+            eigen (QR)
           </button>
         </div>
       </Card>

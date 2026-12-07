@@ -33,8 +33,11 @@ import {
   tanh
 } from "./complex";
 import { erf, factorial, gamma, gcd, lcm, nCr, nPr } from "./special";
+import { evaluateHighPrecision, HPUnsupported } from "./decimal";
+import { getWorkspace } from "./workspace";
+import type { PrecisionMode, UserFunction } from "./workspace";
 
-export type AngleMode = "deg" | "rad";
+export type AngleMode = "deg" | "rad" | "grad";
 
 export interface Step {
   text: string;
@@ -168,8 +171,8 @@ function tokenize(src: string): Token[] {
 // AST
 // ---------------------------------------------------------------------------
 
-type Node =
-  | { kind: "num"; value: Cx; start: number; end: number }
+export type Node =
+  | { kind: "num"; value: Cx; text?: string; start: number; end: number }
   | { kind: "var"; name: string; start: number; end: number }
   | { kind: "unary"; op: string; arg: Node; start: number; end: number }
   | { kind: "postfix"; op: string; arg: Node; start: number; end: number }
@@ -247,11 +250,14 @@ export class Parser {
   private tokens: Token[];
   private pos = 0;
   private src: string;
+  /** Custom function name → parameter count, from the shared workspace. */
+  private userFunctions: Record<string, number>;
   foundFunctions = new Set<string>();
   foundVariables = new Set<string>();
 
-  constructor(src: string) {
+  constructor(src: string, userFunctions: Record<string, number> = {}) {
     this.src = src;
+    this.userFunctions = userFunctions;
     this.tokens = tokenize(src);
   }
 
@@ -437,7 +443,7 @@ export class Parser {
       this.next();
       const value = Number(t.value);
       if (Number.isNaN(value)) throw new ExprError(`Invalid number "${t.value}"`, t.start);
-      return { kind: "num", value: cx(value), start: t.start, end: t.end };
+      return { kind: "num", value: cx(value), text: t.value, start: t.start, end: t.end };
     }
 
     if (t.type === "ident") {
@@ -445,7 +451,13 @@ export class Parser {
       const name = t.value;
       const lower = name.toLowerCase();
       if (this.peek()?.type === "lparen") {
-        if (!ONE_ARG.has(name) && !TWO_ARG.has(name) && !VARIADIC.has(lower)) {
+        const userArity = this.userFunctions[name];
+        if (
+          userArity === undefined &&
+          !ONE_ARG.has(name) &&
+          !TWO_ARG.has(name) &&
+          !VARIADIC.has(lower)
+        ) {
           throw new ExprError(`Unknown function "${name}"`, t.start);
         }
         const allowsTwo = name === "log";
@@ -460,7 +472,14 @@ export class Parser {
         }
         const close = this.expect("rparen");
         this.foundFunctions.add(name);
-        if (VARIADIC.has(lower)) {
+        if (userArity !== undefined) {
+          if (args.length !== userArity) {
+            throw new ExprError(
+              `${name} takes ${userArity} argument${userArity === 1 ? "" : "s"}, got ${args.length}`,
+              t.start
+            );
+          }
+        } else if (VARIADIC.has(lower)) {
           if (args.length < 1) throw new ExprError(`${name} needs at least one argument`, t.start);
         } else if (allowsTwo && (args.length === 1 || args.length === 2)) {
           // ok: log(x) or log(base, x)
@@ -514,10 +533,30 @@ export interface EvalOptions {
   vars?: Record<string, number>;
   /** Set false for numeric routines (integration, root finding) to skip the step trace. */
   trace?: boolean;
+  /** Overrides the workspace precision for this evaluation. */
+  precision?: PrecisionMode;
+  /** Extra user functions on top of the shared workspace. */
+  functions?: UserFunction[];
+  /** Set false to evaluate without the shared symbols (tests, sandboxes). */
+  useWorkspace?: boolean;
 }
 
-const toDeg = (x: number) => (x * 180) / Math.PI;
-const toRad = (x: number) => (x * Math.PI) / 180;
+export const toDeg = (x: number) => (x * 180) / Math.PI;
+export const toRad = (x: number) => (x * Math.PI) / 180;
+
+/** Converts an angle in the active unit into radians. */
+export function angleToRadians(value: number, mode: AngleMode): number {
+  if (mode === "deg") return toRad(value);
+  if (mode === "grad") return (value * Math.PI) / 200;
+  return value;
+}
+
+/** Converts a radian value into the active display unit. */
+export function radiansToAngle(value: number, mode: AngleMode): number {
+  if (mode === "deg") return toDeg(value);
+  if (mode === "grad") return (value * 200) / Math.PI;
+  return value;
+}
 
 function fmtZ(z: Cx): string {
   if (z.im === 0) return String(z.re);
@@ -533,17 +572,21 @@ class Evaluator {
   private angleMode: AngleMode;
   private vars: Record<string, number>;
   private trace: boolean;
+  private userFunctions: Map<string, CompiledUserFunction>;
+  private callDepth = 0;
 
   constructor(
     src: string,
     angleMode: AngleMode,
     vars: Record<string, number>,
-    trace: boolean
+    trace: boolean,
+    userFunctions: Map<string, CompiledUserFunction> = new Map()
   ) {
     this.src = src;
     this.angleMode = angleMode;
     this.vars = vars;
     this.trace = trace;
+    this.userFunctions = userFunctions;
   }
 
   private record(node: Node, value: Cx): Cx {
@@ -556,8 +599,14 @@ class Evaluator {
   }
 
   private realTrigInput(z: Cx): Cx {
-    if (this.angleMode === "deg" && z.im === 0) return cx(toRad(z.re));
+    if (this.angleMode !== "rad" && z.im === 0) {
+      return cx(angleToRadians(z.re, this.angleMode));
+    }
     return z;
+  }
+
+  private fromRadians(value: number): number {
+    return radiansToAngle(value, this.angleMode);
   }
 
   evaluate(node: Node): Cx {
@@ -636,11 +685,42 @@ class Evaluator {
     return this.record(node, out);
   }
 
+  /** Evaluates f(x) = … with its parameters bound in a temporary scope. */
+  private callUserFunction(
+    fn: CompiledUserFunction,
+    args: Cx[],
+    node: Extract<Node, { kind: "call" }>
+  ): Cx {
+    if (this.callDepth >= MAX_USER_CALL_DEPTH) {
+      throw new ExprError(`Recursion limit reached in ${fn.name}(…)`, node.start);
+    }
+    const bindings: Record<string, number> = {};
+    for (let i = 0; i < fn.params.length; i += 1) {
+      const arg = args[i] ?? ZERO;
+      if (arg.im !== 0) {
+        throw new ExprError(`${fn.name} needs real arguments`, node.start);
+      }
+      bindings[fn.params[i]] = arg.re;
+    }
+    const saved = this.vars;
+    this.vars = { ...saved, ...bindings };
+    this.callDepth += 1;
+    try {
+      return this.evaluate(fn.ast);
+    } finally {
+      this.callDepth -= 1;
+      this.vars = saved;
+    }
+  }
+
   private call(node: Extract<Node, { kind: "call" }>): Cx {
     const args = node.args.map((a) => this.evaluate(a));
     const name = node.name;
     const lower = name.toLowerCase();
     let out: Cx;
+
+    const custom = this.userFunctions.get(name);
+    if (custom) return this.callUserFunction(custom, args, node);
 
     const complexCheck = (fn: string, z: Cx) => {
       if (z.im !== 0) {
@@ -702,7 +782,7 @@ class Evaluator {
           break;
         case "atan2": {
           const angle = Math.atan2(a.re, b.re);
-          out = cx(this.angleMode === "deg" ? toDeg(angle) : angle);
+          out = cx(this.fromRadians(angle));
           break;
         }
         case "hypot":
@@ -724,8 +804,8 @@ class Evaluator {
         break;
       case "tan":
         if (z.im === 0) {
-          const deg = this.angleMode === "deg" ? z.re : toDeg(z.re);
-          if (Math.abs(Math.cos(toRad(deg))) < 1e-15) {
+          const radians = angleToRadians(z.re, this.angleMode);
+          if (Math.abs(Math.cos(radians)) < 1e-15) {
             this.warnings.push("tan is undefined at odd multiples of 90° (a vertical asymptote).");
           }
         }
@@ -734,19 +814,19 @@ class Evaluator {
       case "asin": {
         out = asin(z);
         complexCheck(name, z);
-        if (this.angleMode === "deg" && out.im === 0) out = cx(toDeg(out.re));
+        if (this.angleMode !== "rad" && out.im === 0) out = cx(this.fromRadians(out.re));
         break;
       }
       case "acos": {
         out = acos(z);
         complexCheck(name, z);
-        if (this.angleMode === "deg" && out.im === 0) out = cx(toDeg(out.re));
+        if (this.angleMode !== "rad" && out.im === 0) out = cx(this.fromRadians(out.re));
         break;
       }
       case "atan": {
         out = atan(z);
         complexCheck(name, z);
-        if (this.angleMode === "deg" && out.im === 0) out = cx(toDeg(out.re));
+        if (this.angleMode !== "rad" && out.im === 0) out = cx(this.fromRadians(out.re));
         break;
       }
       case "sinh":
@@ -807,7 +887,7 @@ class Evaluator {
         break;
       case "arg": {
         const a = arg(z);
-        out = cx(this.angleMode === "deg" ? toDeg(a) : a);
+        out = cx(this.fromRadians(a));
         break;
       }
       case "conj":
@@ -860,14 +940,53 @@ class Evaluator {
 // continued fraction (≈1e-15) rather than the A&S approximation that used to be
 // duplicated here (≈1e-7, so erf(1) disagreed with itself across panels).
 
+export interface CompiledUserFunction {
+  name: string;
+  params: string[];
+  ast: Node;
+}
+
+/** A self-recursive definition is an error the user can see, not a hang. */
+const MAX_USER_CALL_DEPTH = 64;
+
+/**
+ * Parses every custom function body once. Bodies that do not parse are 
+ * reported to the caller instead of being dropped silently.
+ */
+export function compileUserFunctions(functions: UserFunction[]): {
+  table: Map<string, CompiledUserFunction>;
+  errors: string[];
+} {
+  const arities: Record<string, number> = {};
+  for (const fn of functions) arities[fn.name] = fn.params.length;
+  const table = new Map<string, CompiledUserFunction>();
+  const errors: string[] = [];
+  for (const fn of functions) {
+    try {
+      const ast = new Parser(fn.body, arities).parse();
+      table.set(fn.name, { name: fn.name, params: fn.params, ast });
+    } catch (error) {
+      errors.push(
+        `${fn.name}(${fn.params.join(", ")}): ${error instanceof Error ? error.message : "the body is not valid"}`
+      );
+    }
+  }
+  return { table, errors };
+}
+
 export function evaluate(
   input: string,
   options: EvalOptions = {}
 ): EvalResult {
-  const angleMode = options.angleMode ?? "rad";
-  const vars = options.vars ?? {};
+  const workspace = options.useWorkspace === false ? null : getWorkspace();
+  const angleMode = options.angleMode ?? workspace?.angleMode ?? "rad";
+  const precision = options.precision ?? workspace?.precision ?? "f64";
+  const vars = { ...(workspace?.variables ?? {}), ...(options.vars ?? {}) };
+  const functions = options.functions ?? workspace?.functions ?? [];
   const normalised = normalize(input);
-  const parser = new Parser(normalised);
+  const arities: Record<string, number> = {};
+  for (const fn of functions) arities[fn.name] = fn.params.length;
+  const parser = new Parser(normalised, arities);
   const result: EvalResult = {
     ok: false,
     input,
@@ -877,17 +996,38 @@ export function evaluate(
     functions: [],
     variables: []
   };
+  const compiledFns = compileUserFunctions(functions);
   try {
     const ast = parser.parse();
-    const evaluator = new Evaluator(normalised, angleMode, vars, options.trace !== false);
+    let exact: number | null = null;
+    if (precision === "high") {
+      try {
+        const high = evaluateHighPrecision(ast, {
+          vars,
+          angleMode,
+          functions: compiledFns.table
+        });
+        exact = high.value;
+        result.warnings.push(...high.warnings);
+      } catch (error) {
+        if (!(error instanceof HPUnsupported)) throw error;
+        result.warnings.push(
+          `High-precision mode could not evaluate this expression (${error.message}); using binary64.`
+        );
+      }
+    }
+    const evaluator = new Evaluator(normalised, angleMode, vars, options.trace !== false, compiledFns.table);
     const value = evaluator.evaluate(ast);
     const dust = 1e-12 * Math.max(1, cabs(value));
     result.value = {
       re: Math.abs(value.re) < dust && !Number.isInteger(value.re) ? 0 : value.re,
       im: Math.abs(value.im) < dust ? 0 : value.im
     };
+    if (exact !== null) {
+      result.value = { re: exact, im: 0 };
+    }
     result.steps = evaluator.steps;
-    result.warnings = dedupe(evaluator.warnings);
+    result.warnings = dedupe([...result.warnings, ...evaluator.warnings, ...compiledFns.errors]);
     result.functions = [...parser.foundFunctions].sort();
     result.variables = [...parser.foundVariables].sort();
     result.ok = !Number.isNaN(result.value.re) || !Number.isNaN(result.value.im);
@@ -912,16 +1052,30 @@ export function evaluate(
  */
 export function compile(
   input: string,
-  angleMode: AngleMode = "rad"
+  angleMode: AngleMode = "rad",
+  symbols?: { variables?: Record<string, number>; functions?: UserFunction[] }
 ): (vars: Record<string, number>) => Cx {
+  const workspace = symbols ? null : getWorkspace();
+  const variables = symbols?.variables ?? workspace?.variables ?? {};
+  const functions = symbols?.functions ?? workspace?.functions ?? [];
   const normalised = normalize(input);
-  const parser = new Parser(normalised);
+  const arities: Record<string, number> = {};
+  for (const fn of functions) arities[fn.name] = fn.params.length;
+  const parser = new Parser(normalised, arities);
   const ast = parser.parse();
+  const compiledFns = compileUserFunctions(functions);
   return (vars: Record<string, number>): Cx => {
-    const evaluator = new Evaluator(normalised, angleMode, vars, false);
+    const evaluator = new Evaluator(
+      normalised,
+      angleMode,
+      { ...variables, ...vars },
+      false,
+      compiledFns.table
+    );
     try {
       return evaluator.evaluate(ast);
     } catch {
+      // Undefined points are gaps in the curve; the caller samples thousands.
       return { re: NaN, im: NaN };
     }
   };

@@ -8,6 +8,7 @@ import {
   SurfaceSettings,
   buildScene3D,
   drawScene3D,
+  exportScene3DCsv,
   exportScene3DPdf,
   exportScene3DPng,
   exportScene3DSvg
@@ -34,11 +35,16 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
     yaw: -0.65,
     pitch: 0.52,
     zoom: 1,
-    wireframe: false
+    wireframe: false,
+    projection: "none",
+    slice: "none",
+    sliceAt: 0
   });
   const [size, setSize] = useState({ width: 760, height: 460 });
   const [status, setStatus] = useState("");
   const [scene, setScene] = useState<Scene3D | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [transparent, setTransparent] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -79,11 +85,14 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const built = buildScene3D(size, settings);
+    // While the pointer is down, cap the mesh: rotation stays at 60 FPS and the
+    // full-resolution surface is rebuilt as soon as the drag ends.
+    const effective = dragging ? { ...settings, lod: Math.min(settings.resolution, 28) } : settings;
+    const built = buildScene3D(size, effective);
     sceneRef.current = built;
     setScene(built);
     drawScene3D(ctx, built);
-  }, [size, settings]);
+  }, [size, settings, dragging]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -112,6 +121,12 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
       yaw: settings.yaw,
       pitch: settings.pitch
     };
+    setDragging(true);
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+    setDragging(false);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -135,14 +150,16 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
     }
   };
 
-  const doExport = async (kind: "png" | "svg" | "pdf") => {
+  const doExport = async (kind: "png" | "svg" | "pdf" | "csv") => {
     const current = sceneRef.current;
     if (!current) return;
     setStatus("Exporting…");
     try {
       const result =
         kind === "png"
-          ? await exportScene3DPng(current)
+          ? await exportScene3DPng(current, undefined, { transparent })
+          : kind === "csv"
+          ? await exportScene3DCsv(current)
           : kind === "svg"
           ? await exportScene3DSvg(current)
           : await exportScene3DPdf(current);
@@ -236,6 +253,38 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
               <span>z min</span>
               <span>z max</span>
             </div>
+            <label className="field">
+              <span className="field-label">Projection</span>
+              <select
+                className="select"
+                value={settings.projection ?? "none"}
+                onChange={(e) => update({ projection: e.target.value as "none" | "contour" })}
+              >
+                <option value="none">surface only</option>
+                <option value="contour">contour heat map</option>
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Slice plane</span>
+              <select
+                className="select"
+                value={settings.slice ?? "none"}
+                onChange={(e) => update({ slice: e.target.value as SurfaceSettings["slice"] })}
+              >
+                <option value="none">off</option>
+                <option value="x">x = constant</option>
+                <option value="y">y = constant</option>
+                <option value="z">z = constant</option>
+              </select>
+            </label>
+            <Field label="slice at">
+              <input
+                className="input"
+                value={settings.sliceAt ?? 0}
+                disabled={(settings.slice ?? "none") === "none"}
+                onChange={(e) => update({ sliceAt: Number(e.target.value) })}
+              />
+            </Field>
           </div>
         </Card>
       </div>
@@ -246,6 +295,7 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
             z ∈ [{scene ? scene.zMin.toPrecision(4) : "—"}, {scene ? scene.zMax.toPrecision(4) : "—"}]
           </span>
           <span className="chip">rot {((settings.yaw * 180) / Math.PI).toFixed(0)}°</span>
+          <span className="chip">mesh {scene ? `${scene.resolution}²` : "—"}</span>
           <div className="spacer" />
           <button
             className="btn btn-sm"
@@ -265,6 +315,17 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
             <button className="btn btn-sm" onClick={() => doExport("pdf")}>
               PDF
             </button>
+            <button className="btn btn-sm" onClick={() => doExport("csv")}>
+              CSV
+            </button>
+            <label className="row small muted" title="Transparent PNG background">
+              <input
+                type="checkbox"
+                checked={transparent}
+                onChange={(e) => setTransparent(e.target.checked)}
+              />
+              alpha
+            </label>
           </div>
         </div>
 
@@ -274,8 +335,8 @@ export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
             className="graph-canvas"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={() => (dragRef.current = null)}
-            onPointerLeave={() => (dragRef.current = null)}
+            onPointerUp={endDrag}
+            onPointerLeave={endDrag}
             onDoubleClick={() => update({ yaw: -0.65, pitch: 0.52, zoom: 1 })}
           />
           <div className="graph-readout">
