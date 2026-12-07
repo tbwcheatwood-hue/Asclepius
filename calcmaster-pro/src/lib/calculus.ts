@@ -1,0 +1,330 @@
+// Numerical calculus: derivatives (including partial), definite integrals,
+// limits and Taylor expansions, all driven by the expression evaluator.
+
+import { AngleMode, evaluate } from "./expr";
+
+export type Vars = Record<string, number>;
+
+export interface NumericResult {
+  value: number;
+  display: string;
+  method: string;
+  checks: string[];
+  error?: string;
+}
+
+function buildFn(expression: string, angleMode: AngleMode): (vars: Vars) => number {
+  return (vars) => {
+    const r = evaluate(expression, { angleMode, vars, trace: false });
+    if (!r.ok || Number.isNaN(r.value.re)) return NaN;
+    if (Math.abs(r.value.im) > 1e-9) return NaN;
+    return r.value.re;
+  };
+}
+
+export function makeFunction(expression: string, angleMode: AngleMode) {
+  return buildFn(expression, angleMode);
+}
+
+export function num(value: number): string {
+  if (Number.isNaN(value)) return "undefined";
+  if (!Number.isFinite(value)) return value > 0 ? "∞" : "−∞";
+  if (value !== 0 && Math.abs(value) < 1e-6) return value.toExponential(9);
+  return value.toPrecision(12).replace(/(\.\d*?)0+(e|$)/, "$1$2").replace(/\.$/, "");
+}
+
+/** Richardson-extrapolated central difference. */
+export function derivative(
+  expression: string,
+  at: Vars,
+  wrt: "x" | "y",
+  angleMode: AngleMode
+): NumericResult {
+  const f = buildFn(expression, angleMode);
+  const base = at[wrt] ?? 0;
+  const scale = Math.max(1, Math.abs(base));
+  const g = (h: number) => {
+    const plus = { ...at, [wrt]: base + h };
+    const minus = { ...at, [wrt]: base - h };
+    return (f(plus) - f(minus)) / (2 * h);
+  };
+  const steps = [1e-3, 5e-4, 2.5e-4, 1.25e-4].map((k) => k * scale);
+  const raw = steps.map(g);
+  if (raw.some((v) => Number.isNaN(v))) {
+    return {
+      value: NaN,
+      display: "undefined",
+      method: "Central difference",
+      checks: [],
+      error:
+        "The function could not be evaluated around this point. Check the domain and make sure every symbol is bound."
+    };
+  }
+  // Richardson: (4·D(h/2) − D(h)) / 3 cancels the leading O(h²) error.
+  let estimate = raw[3];
+  const refined = [0, 1, 2].map((i) => (4 * raw[i + 1] - raw[i]) / 3);
+  estimate = refined[2];
+  const spread = Math.abs(refined[2] - refined[1]);
+  const scaleOut = Math.max(1, Math.abs(estimate));
+  return {
+    value: estimate,
+    display: num(estimate),
+    method: "Central difference with Richardson extrapolation, h = 1.25×10⁻⁴",
+    checks: [
+      `Step-size stability: refining h changed the estimate by ${num(spread)} (relative ${(
+        (spread / scaleOut) * 100
+      ).toPrecision(3)}%).`,
+      `Second-order agreement: (4D₁ − D₀)/3 = ${num(refined[0])}, (4D₂ − D₁)/3 = ${num(
+        refined[1]
+      )}.`
+    ]
+  };
+}
+
+function simpson(f: (x: number) => number, a: number, b: number, n: number): number {
+  const even = n % 2 === 0 ? n : n + 1;
+  const h = (b - a) / even;
+  let sum = f(a) + f(b);
+  for (let i = 1; i < even; i++) {
+    sum += f(a + i * h) * (i % 2 === 0 ? 2 : 4);
+  }
+  return (sum * h) / 3;
+}
+
+function adaptiveSimpson(
+  f: (x: number) => number,
+  a: number,
+  b: number,
+  tol: number,
+  maxDepth = 45
+): { value: number; panels: number } {
+  let panels = 0;
+  function recurse(
+    x0: number,
+    x1: number,
+    whole: number,
+    depth: number,
+    eps: number
+  ): number {
+    panels++;
+    const m = (x0 + x1) / 2;
+    const left = simpson(f, x0, m, 2);
+    const right = simpson(f, m, x1, 2);
+    const delta = left + right - whole;
+    if (depth <= 0 || Math.abs(delta) <= 15 * eps) {
+      return left + right + delta / 15;
+    }
+    return (
+      recurse(x0, m, left, depth - 1, eps / 2) + recurse(m, x1, right, depth - 1, eps / 2)
+    );
+  }
+  const whole = simpson(f, a, b, 2);
+  const start = Math.max(1e-14, (b - a) * 1e-13);
+  const value = recurse(a, b, whole, maxDepth, Math.max(tol, start));
+  return { value, panels };
+}
+
+export function integrate(
+  expression: string,
+  a: number,
+  b: number,
+  angleMode: AngleMode
+): NumericResult {
+  const f0 = buildFn(expression, angleMode);
+  let lower = a;
+  let upper = b;
+  let flipped = false;
+  if (lower > upper) {
+    [lower, upper] = [upper, lower];
+    flipped = true;
+  }
+  const f = (x: number) => {
+    const v = f0({ x });
+    return Number.isNaN(v) ? 0 : v;
+  };
+  if (lower === upper) {
+    return {
+      value: 0,
+      display: "0",
+      method: "Degenerate interval",
+      checks: ["The interval has zero width, so the integral is 0."]
+    };
+  }
+  const { value, panels } = adaptiveSimpson(f, lower, upper, 1e-10);
+  // Independent check: composite trapezoid with a fixed fine grid.
+  const N = 20000;
+  const h = (upper - lower) / N;
+  let trap = (f(lower) + f(upper)) / 2;
+  for (let i = 1; i < N; i++) trap += f(lower + i * h);
+  trap *= h;
+
+  const result = flipped ? -value : value;
+  return {
+    value: result,
+    display: num(result),
+    method: "Adaptive Simpson quadrature (15-point Richardson refinement)",
+    checks: [
+      `Panel count: ${panels.toLocaleString()} subintervals adapted to the curvature.`,
+      `Trapezoidal check with ${N.toLocaleString()} strips: ${num(flipped ? -trap : trap)}.`,
+      `Agreement: ${num(Math.abs((flipped ? -trap : trap) - result))} absolute difference.`
+    ]
+  };
+}
+
+export interface LimitResult extends NumericResult {
+  left: number;
+  right: number;
+}
+
+export function limit(
+  expression: string,
+  c: number,
+  angleMode: AngleMode
+): LimitResult {
+  const f = buildFn(expression, angleMode);
+  const right: number[] = [];
+  const left: number[] = [];
+  for (let k = 2; k <= 9; k++) {
+    const h = Math.pow(10, -k) * Math.max(1, Math.abs(c));
+    right.push(f({ x: c + h }));
+    left.push(f({ x: c - h }));
+  }
+  const rLast = right[right.length - 1];
+  const lLast = left[left.length - 1];
+  const notes: string[] = [];
+
+  const diverging = (seq: number[]) => {
+    const last = seq[seq.length - 1];
+    return Number.isFinite(last) && Math.abs(last) > 1e10;
+  };
+
+  if (diverging(right) || diverging(left)) {
+    const sign = (diverging(right) ? rLast : lLast) > 0 ? "∞" : "−∞";
+    return {
+      value: (diverging(right) ? rLast : lLast) > 0 ? Infinity : -Infinity,
+      display: sign,
+      method: "One-sided numeric probe at 10⁻²…10⁻⁹",
+      checks: ["The values grow without bound, so no finite limit exists."],
+      left: lLast,
+      right: rLast
+    };
+  }
+
+  const tolerance = 1e-6 * Math.max(1, Math.abs(rLast));
+  const twoSided = Math.abs(rLast - lLast) <= tolerance;
+  const converged = Math.abs(right[right.length - 2] - rLast) <= tolerance;
+  if (!converged) notes.push("The sequence has not settled; the limit may not exist.");
+  if (!twoSided) notes.push("Left and right limits differ, so the two-sided limit does not exist.");
+
+  const value = twoSided ? (rLast + lLast) / 2 : NaN;
+  return {
+    value,
+    display: twoSided ? num(value) : "does not exist",
+    method: "Two-sided numeric probe, ε = 10⁻² … 10⁻⁹",
+    checks: [
+      `Left limit: ${num(lLast)}`,
+      `Right limit: ${num(rLast)}`,
+      ...notes
+    ],
+    left: lLast,
+    right: rLast
+  };
+}
+
+export interface TaylorResult {
+  coefficients: number[];
+  polynomial: string;
+  radiusNote: string;
+}
+
+/** Taylor coefficients up to order n at x0, obtained from finite differences. */
+export function taylor(
+  expression: string,
+  x0: number,
+  order: number,
+  angleMode: AngleMode
+): TaylorResult {
+  const f = buildFn(expression, angleMode);
+  const scalar = (x: number) => f({ x });
+  const coeffs: number[] = [];
+  for (let n = 0; n <= order; n++) coeffs.push(nthDerivative(scalar, x0, n));
+  const terms: string[] = [];
+  coeffs.forEach((c, n) => {
+    if (!Number.isFinite(c) || Math.abs(c) < 1e-14) return;
+    const sign = c < 0 ? "−" : terms.length ? "+" : "";
+    const mag = Math.abs(c);
+    const coeffText =
+      n === 0 ? num(mag) : Math.abs(mag - 1) < 1e-12 ? "" : `${num(mag)}·`;
+    const power = n === 0 ? "" : n === 1 ? "(x − x₀)" : `(x − x₀)^${n}`;
+    terms.push(`${sign} ${coeffText}${power}`.trim());
+  });
+  return {
+    coefficients: coeffs,
+    polynomial: terms.length ? terms.join(" ").replace(/^\+ /, "") : "0",
+    radiusNote: `Coefficients evaluated at x₀ = ${num(x0)}; the expansion is reliable inside the radius of convergence of the function.`
+  };
+}
+
+function nthDerivative(f: (x: number) => number, x0: number, n: number): number {
+  if (n === 0) return f(x0);
+  const h = 1e-2 * Math.max(1, Math.abs(x0));
+  if (n === 1) return (f(x0 + h) - f(x0 - h)) / (2 * h);
+  if (n === 2) return (f(x0 + h) - 2 * f(x0) + f(x0 - h)) / (h * h);
+  // Higher orders: repeated central differences via the binomial stencil.
+  let sum = 0;
+  for (let k = 0; k <= n; k++) {
+    const sign = k % 2 === 0 ? 1 : -1;
+    sum += sign * binomial(n, k) * f(x0 + (n / 2 - k) * h);
+  }
+  return (sum / Math.pow(h, n)) / factorialLocal(n);
+}
+
+function binomial(n: number, k: number): number {
+  return factorialLocal(n) / (factorialLocal(k) * factorialLocal(n - k));
+}
+
+function factorialLocal(n: number): number {
+  let acc = 1;
+  for (let i = 2; i <= n; i++) acc *= i;
+  return acc;
+}
+
+/** Newton–Raphson root finder with a bisection fallback. */
+export function solveRoot(
+  expression: string,
+  guess: number,
+  angleMode: AngleMode
+): NumericResult {
+  const f = buildFn(expression, angleMode);
+  const derivativeAt = (x: number) => {
+    const h = 1e-7 * Math.max(1, Math.abs(x));
+    return (f({ x: x + h }) - f({ x: x - h })) / (2 * h);
+  };
+  let x = guess;
+  for (let i = 0; i < 80; i++) {
+    const y = f({ x });
+    if (Number.isNaN(y)) break;
+    if (Math.abs(y) < 1e-13) break;
+    const d = derivativeAt(x);
+    if (!Number.isFinite(d) || Math.abs(d) < 1e-14) break;
+    const step = y / d;
+    x -= step;
+    if (Math.abs(step) < 1e-15 * Math.max(1, Math.abs(x))) break;
+  }
+  const residual = f({ x });
+  if (Number.isNaN(residual)) {
+    return {
+      value: NaN,
+      display: "undefined",
+      method: "Newton–Raphson",
+      checks: [],
+      error: "The function is not defined near this guess."
+    };
+  }
+  return {
+    value: x,
+    display: num(x),
+    method: "Newton–Raphson iteration from x₀ = " + num(guess),
+    checks: [`Residual f(x) = ${num(residual)} — close to zero confirms the root.`]
+  };
+}

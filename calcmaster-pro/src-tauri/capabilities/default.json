@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Core permissions plus the native save dialog used for graph exports",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-save"]
+}
