@@ -2508,6 +2508,9 @@ Verdict         : ${isPass ? 'PASS — Ready for approval' : 'HOLD — Mandatory
     state.chatProvider = provider === 'lmstudio' ? 'lmstudio' : 'gemini';
     saveState();
     window.renderChatProviderUI();
+    if (state.chatProvider === 'gemini' && typeof window.refreshGeminiModels === 'function') {
+      window.refreshGeminiModels(true);
+    }
   };
 
   window.toggleChatSettings = function () {
@@ -2516,6 +2519,10 @@ Verdict         : ${isPass ? 'PASS — Ready for approval' : 'HOLD — Mandatory
     drawer.classList.toggle('hidden');
     if (!drawer.classList.contains('hidden')) window.renderChatProviderUI();
     window.initChatSettingsInputs();
+    if (!drawer.classList.contains('hidden') && state.chatProvider !== 'lmstudio'
+        && typeof window.refreshGeminiModels === 'function') {
+      window.refreshGeminiModels(true);
+    }
   };
 
   window.toggleExpandChat = function () {
@@ -3455,6 +3462,56 @@ Verdict         : ${isPass ? 'PASS — Ready for approval' : 'HOLD — Mandatory
   };
 
   /* ------------------------------------------------------------------ */
+  /* Real Gemini model list for the dropdown                             */
+  /* ------------------------------------------------------------------ */
+  async function refreshGeminiModels(silent) {
+    if (!LIVE.enabled) return;
+    const key = sessionStorage.getItem(SESSION_GEMINI_KEY) || '';
+    const result = await api('GET', '/api/chat/gemini/models', undefined,
+      key ? { 'X-Gemini-API-Key': key } : undefined);
+    if (!result.ok) {
+      if (!silent) {
+        showToast('Gemini model list unavailable: ' + errMsg(result), result.status === 429 ? 'copper' : 'crimson');
+      }
+      return;
+    }
+    const models = result.data.models || [];
+    const select = document.getElementById('geminiModelSelect');
+    if (!select) return;
+    if (!models.length) {
+      if (!silent) showToast('This key has no models that support generateContent', 'copper');
+      return;
+    }
+    const previous = state.geminiModel;
+    select.innerHTML = models.map(function (model) {
+      const label = model.display_name && model.display_name !== model.id
+        ? model.id + ' — ' + model.display_name
+        : model.id;
+      return '<option value="' + escapeHtml(model.id) + '">' + escapeHtml(label) + '</option>';
+    }).join('');
+    if (models.some(function (model) { return model.id === previous; })) {
+      select.value = previous;
+    } else {
+      select.value = models[0].id;
+      state.geminiModel = models[0].id;
+      saveState();
+    }
+    select.title = models.length + ' model(s) available to this key (generateContent)';
+    if (!silent) showToast('Loaded ' + models.length + ' Gemini model(s) for this key', 'olive');
+  }
+  window.refreshGeminiModels = refreshGeminiModels;
+
+  const baseSaveSessionApiKey = window.saveSessionApiKey;
+  window.saveSessionApiKey = function () {
+    if (typeof baseSaveSessionApiKey === 'function') baseSaveSessionApiKey();
+    if (!LIVE.enabled) return;
+    if (window.__geminiKeyTimer) clearTimeout(window.__geminiKeyTimer);
+    window.__geminiKeyTimer = setTimeout(function () {
+      if ((sessionStorage.getItem(SESSION_GEMINI_KEY) || '').trim()) refreshGeminiModels(true);
+    }, 900);
+  };
+
+  /* ------------------------------------------------------------------ */
   /* Export / reset                                                      */
   /* ------------------------------------------------------------------ */
   window.exportRepoJson = async function () {
@@ -3543,6 +3600,9 @@ Verdict         : ${isPass ? 'PASS — Ready for approval' : 'HOLD — Mandatory
     renderAll();
     await window.selectFile(activeFile);
     await refreshCapabilities();
+    const hasGeminiKey = !!(sessionStorage.getItem(SESSION_GEMINI_KEY) || '').trim()
+      || !!(probe.data.features && probe.data.features.gemini_proxy);
+    if (hasGeminiKey) await window.refreshGeminiModels(true);
     await window.issueNewActionToken();
     await refreshAudit();
 

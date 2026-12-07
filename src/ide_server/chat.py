@@ -88,7 +88,7 @@ def _retry_after_seconds(headers: Any) -> int | None:
     return None
 
 
-def _gemini_http_error(response: Any, model: str) -> IdeError:
+def _gemini_http_error(response: Any, model: str | None = None) -> IdeError:
     """Translate a non-200 Gemini response into a concise, actionable error."""
     upstream = ""
     try:
@@ -103,9 +103,10 @@ def _gemini_http_error(response: Any, model: str) -> IdeError:
 
     status_code = int(getattr(response, "status_code", 502))
     code, status = _GEMINI_STATUS_MAP.get(status_code, ("GEMINI_UPSTREAM_ERROR", 502))
+    target = f" for model {model}" if model else ""
     if code == "GEMINI_QUOTA_EXCEEDED":
         message = (
-            f"Gemini quota or rate limit exceeded for model {model}. Check plan/billing and "
+            f"Gemini quota or rate limit exceeded{target}. Check plan/billing and "
             "per-model limits, wait for the quota window to reset, switch models, or use LM Studio."
         )
     elif code == "GEMINI_AUTH_ERROR":
@@ -114,9 +115,17 @@ def _gemini_http_error(response: Any, model: str) -> IdeError:
             "GEMINI_API_KEY or the session key."
         )
     elif code == "GEMINI_MODEL_NOT_FOUND":
-        message = f"Gemini model {model!r} was not found or is not available to this key."
+        message = (
+            f"Gemini model {model!r} was not found or is not available to this key."
+            if model
+            else "The Gemini model-listing endpoint was not found."
+        )
     elif code == "GEMINI_REQUEST_ERROR":
-        message = f"Gemini rejected the request for model {model}."
+        message = (
+            f"Gemini rejected the request for model {model}."
+            if model
+            else "Gemini rejected the model-listing request."
+        )
     else:
         message = f"Gemini API failed with HTTP {status_code}."
 
@@ -230,6 +239,20 @@ class ChatProxy:
             "untrusted_data": True,
         }
 
+    def _resolve_key(self, api_key: str | None) -> tuple[str, str]:
+        """Return (key, source); the environment key always wins over a session key."""
+        if self.settings.gemini_api_key:
+            return self.settings.gemini_api_key.strip(), "environment"
+        key = (api_key or "").strip()
+        if not key:
+            raise IdeError(
+                400,
+                "GEMINI_KEY_MISSING",
+                "No Gemini key available: set GEMINI_API_KEY in the server environment or "
+                "enter a session key in the UI.",
+            )
+        return key, "session-header"
+
     async def gemini(
         self,
         *,
@@ -238,19 +261,7 @@ class ChatProxy:
         system: str | None,
         api_key: str | None,
     ) -> dict[str, Any]:
-        if self.settings.gemini_api_key:
-            key = self.settings.gemini_api_key.strip()
-            key_source = "environment"
-        else:
-            key = (api_key or "").strip()
-            key_source = "session-header"
-        if not key:
-            raise IdeError(
-                400,
-                "GEMINI_KEY_MISSING",
-                "No Gemini key available: set GEMINI_API_KEY in the server environment or "
-                "enter a session key in the UI.",
-            )
+        key, key_source = self._resolve_key(api_key)
         clean_model = validate_model(model)
         clean_messages = sanitize_messages(messages)
         contents: list[dict[str, Any]] = []
@@ -305,5 +316,74 @@ class ChatProxy:
             "model": clean_model,
             "key_source": key_source,
             "text": text,
+            "untrusted_data": True,
+        }
+
+    async def gemini_models(self, *, api_key: str | None = None) -> dict[str, Any]:
+        """List the models this key can use for generateContent (paged, bounded)."""
+        key, key_source = self._resolve_key(api_key)
+        headers = {"Accept": "application/json", "x-goog-api-key": key}
+        listed: list[dict[str, Any]] = []
+        page_token: str | None = None
+
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            for _ in range(5):
+                params: dict[str, Any] = {"pageSize": 1000}
+                if page_token:
+                    params["pageToken"] = page_token
+                try:
+                    response = await client.get(GEMINI_ENDPOINT, headers=headers, params=params)
+                except httpx.HTTPError as exc:
+                    raise IdeError(
+                        502,
+                        "GEMINI_UNREACHABLE",
+                        f"Gemini model listing failed ({redact_text(str(exc))[:160]})",
+                    ) from exc
+                if response.status_code != 200:
+                    raise _gemini_http_error(response)
+                try:
+                    payload = response.json()
+                except ValueError as exc:
+                    raise IdeError(
+                        502, "GEMINI_ERROR", "Gemini returned malformed JSON"
+                    ) from exc
+                for item in payload.get("models") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_name = str(item.get("name") or "").strip()
+                    model_id = raw_name[7:] if raw_name.startswith("models/") else raw_name
+                    if not model_id:
+                        continue
+                    methods = [
+                        method
+                        for method in (item.get("supportedGenerationMethods") or [])
+                        if isinstance(method, str)
+                    ]
+                    listed.append(
+                        {
+                            "id": model_id,
+                            "name": raw_name,
+                            "display_name": item.get("displayName") or model_id,
+                            "description": str(item.get("description") or "")[:400],
+                            "methods": methods,
+                            "input_token_limit": item.get("inputTokenLimit"),
+                            "output_token_limit": item.get("outputTokenLimit"),
+                            "version": item.get("version"),
+                        }
+                    )
+                page_token = payload.get("nextPageToken")
+                if not page_token:
+                    break
+
+        usable = [model for model in listed if "generateContent" in model["methods"]]
+        usable.sort(key=lambda model: model["id"])
+        return {
+            "mode": "LIVE",
+            "simulated": False,
+            "provider": "gemini",
+            "key_source": key_source,
+            "count": len(usable),
+            "total_listed": len(listed),
+            "models": usable,
             "untrusted_data": True,
         }

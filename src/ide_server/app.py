@@ -728,6 +728,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             temperature=payload.temperature,
         )
 
+    @app.get("/api/chat/gemini/models")
+    async def gemini_models(
+        x_gemini_api_key: str | None = Header(None, alias="X-Gemini-API-Key"),
+    ) -> dict[str, Any]:
+        require_chat()
+        return await chat.gemini_models(api_key=x_gemini_api_key)
+
     @app.post("/api/chat/gemini")
     async def gemini_chat(
         payload: GeminiRequest,
