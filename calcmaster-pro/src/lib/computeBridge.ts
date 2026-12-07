@@ -1,20 +1,16 @@
-// Compute bridge: heavy numerical work leaves the UI thread. In the packaged
+// Compute bridge: heavy matrix work leaves the UI thread. In the packaged
 // Tauri app it runs in Rust on a blocking thread; in the browser (or whenever
 // the IPC layer is unavailable) it runs in a module Web Worker.
 //
-// Every request gets a monotonically increasing id. Starting a new request on a
-// channel (the task kind) rejects the older in-flight request with
-// ComputeStaleError, so a stale mesh can never overwrite a newer frame.
-
-export type ComputeAngleMode = "rad" | "deg" | "grad";
-
-export interface IntegrateTask {
-  kind: "integrate";
-  expression: string;
-  a: number;
-  b: number;
-  angleMode?: ComputeAngleMode;
-}
+// Matrix powers are the one task that is genuinely expensive here: a 16×16
+// matrix raised to 32 is ~130k multiplications, and it used to block the frame.
+// Surface meshes stay in the panel (the mesh is capped at 90² by design, a few
+// milliseconds) and integrals stay in the engine, which is what produces the
+// step trace the UI shows.
+//
+// Every request gets a monotonically increasing id. Starting a new request
+// rejects the older in-flight request with ComputeStaleError, so a slow result
+// can never overwrite a newer one.
 
 export interface MatrixPowerTask {
   kind: "matrixPower";
@@ -22,22 +18,9 @@ export interface MatrixPowerTask {
   exponent: number;
 }
 
-export interface Mesh3DTask {
-  kind: "mesh3d";
-  expression: string;
-  xMin: number;
-  xMax: number;
-  yMin: number;
-  yMax: number;
-  resolution: number;
-  angleMode?: ComputeAngleMode;
-}
+export type ComputeTask = MatrixPowerTask;
 
-export type ComputeTask = IntegrateTask | MatrixPowerTask | Mesh3DTask;
-
-type TaskKind = ComputeTask["kind"];
-
-export type ComputeValue = number | number[][];
+export type ComputeValue = number[][];
 
 export interface ComputeOptions {
   signal?: AbortSignal;
@@ -51,7 +34,7 @@ export interface ComputeRequest<T> {
   cancel: () => void;
 }
 
-/** A newer request on the same channel replaced this one. */
+/** A newer request replaced this one. */
 export class ComputeStaleError extends Error {
   readonly id: number;
 
@@ -86,7 +69,6 @@ interface WorkerReply {
 }
 
 interface PendingRequest {
-  kind: TaskKind;
   resolve: (value: ComputeValue) => void;
   reject: (error: Error) => void;
   onStale?: (id: number) => void;
@@ -161,24 +143,13 @@ function failAll(error: Error): void {
   worker = null;
 }
 
-function postToWorker(id: number, task: ComputeTask): void {
-  ensureWorker().postMessage({ id, task });
-}
-
 // ---------------------------------------------------------------------------
 // Tauri transport
 // ---------------------------------------------------------------------------
 
 async function runInTauri(task: ComputeTask): Promise<ComputeValue> {
   const { invoke } = await import("@tauri-apps/api/core");
-  switch (task.kind) {
-    case "integrate":
-      return invoke<number>("compute_integrate", { request: task });
-    case "matrixPower":
-      return invoke<number[][]>("compute_matrix_power", { request: task });
-    case "mesh3d":
-      return invoke<number[][]>("compute_mesh3d", { request: task });
-  }
+  return invoke<number[][]>("compute_matrix_power", { request: task });
 }
 
 // ---------------------------------------------------------------------------
@@ -186,45 +157,32 @@ async function runInTauri(task: ComputeTask): Promise<ComputeValue> {
 // ---------------------------------------------------------------------------
 
 export function runCompute(
-  task: IntegrateTask,
-  options?: ComputeOptions
-): ComputeRequest<number>;
-export function runCompute(
-  task: MatrixPowerTask,
-  options?: ComputeOptions
-): ComputeRequest<number[][]>;
-export function runCompute(
-  task: Mesh3DTask,
-  options?: ComputeOptions
-): ComputeRequest<number[][]>;
-export function runCompute<T>(task: ComputeTask, options: ComputeOptions = {}): ComputeRequest<T> {
+  task: ComputeTask,
+  options: ComputeOptions = {}
+): ComputeRequest<number[][]> {
   const id = nextRequestId++;
-  const { promise, resolve, reject } = deferred<T>();
+  const { promise, resolve, reject } = deferred<number[][]>();
 
-  // Supersede older work on the same channel before starting new work.
+  // Supersede older work: only the newest matrix power matters.
   for (const [olderId, entry] of pending) {
-    if (entry.kind !== task.kind) continue;
     pending.delete(olderId);
     entry.detach?.();
     entry.onStale?.(olderId);
     entry.reject(new ComputeStaleError(olderId));
-    if (worker) worker.postMessage({ type: "cancel", id: olderId });
   }
 
   const abortHandler = () => cancelCompute(id);
   const detachAbort = () => options.signal?.removeEventListener("abort", abortHandler);
   if (options.signal) {
     if (options.signal.aborted) {
-      const cancelled = new ComputeCancelledError(id);
-      reject(cancelled);
+      reject(new ComputeCancelledError(id));
       return { id, promise, cancel: () => undefined };
     }
     options.signal.addEventListener("abort", abortHandler, { once: true });
   }
 
   pending.set(id, {
-    kind: task.kind,
-    resolve: (value) => resolve(value as T),
+    resolve: (value) => resolve(value),
     reject,
     onStale: options.onStale,
     detach: detachAbort
@@ -236,12 +194,13 @@ export function runCompute<T>(task: ComputeTask, options: ComputeOptions = {}): 
         settle(id, await runInTauri(task));
         return;
       } catch {
+        // Plugin missing or IPC blocked in dev: fall back to the worker. The
+        // panel also falls back locally if both runtimes refuse this input.
         if (!pending.has(id)) return; // superseded or cancelled meanwhile
-        // Plugin missing or IPC blocked in dev: fall back to the worker.
       }
     }
     try {
-      postToWorker(id, task);
+      ensureWorker().postMessage({ id, task });
     } catch (error) {
       rejectRequest(id, error instanceof Error ? error : new Error(String(error)));
     }
@@ -259,9 +218,7 @@ export function cancelCompute(id: number): void {
     // Nothing is waiting on the worker any more: release it.
     worker?.terminate();
     worker = null;
-    return;
   }
-  worker?.postMessage({ type: "cancel", id });
 }
 
 /** Terminates the worker and rejects everything still in flight. */
