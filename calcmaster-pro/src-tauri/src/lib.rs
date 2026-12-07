@@ -10,6 +10,35 @@ const ALLOWED_EXTENSIONS: [&str; 5] = ["png", "svg", "pdf", "csv", "txt"];
 /// Writes exported graph bytes (base64 payload) to a path chosen in the native
 /// save dialog. Keeping the write in Rust avoids filesystem-scope juggling and
 /// keeps the path out of the webview beyond the dialog result.
+/// Largest workspace document the open dialog will read.
+const MAX_TEXT_BYTES: u64 = 5_000_000;
+
+fn has_allowed_read_extension(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".json") || lower.ends_with(".txt")
+}
+
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    if path.trim().is_empty() {
+        return Err("No file path was provided.".into());
+    }
+    if !has_allowed_read_extension(&path) {
+        return Err(format!(
+            "Refusing to read \"{path}\": workspaces must be .json or .txt."
+        ));
+    }
+    let metadata = std::fs::metadata(&path)
+        .map_err(|error| format!("Could not open {path}: {error}"))?;
+    if !metadata.is_file() {
+        return Err("That path is not a file.".into());
+    }
+    if metadata.len() > MAX_TEXT_BYTES {
+        return Err("That workspace is larger than 5 MB.".into());
+    }
+    std::fs::read_to_string(&path).map_err(|error| format!("Could not read {path}: {error}"))
+}
+
 #[tauri::command]
 fn save_file_base64(path: String, data: String) -> Result<(), String> {
     if path.trim().is_empty() {
@@ -701,6 +730,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             save_file_base64,
+            read_text_file,
             compute_integrate,
             compute_matrix_power,
             compute_mesh3d
@@ -721,6 +751,26 @@ mod tests {
         let read = std::fs::read(&path).expect("file should exist");
         assert!(read.starts_with(b"<svg"));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn text_workspace_round_trip() {
+        let path = std::env::temp_dir().join("calcmaster-workspace-round-trip.json");
+        std::fs::write(&path, b"{\"version\":2}").expect("write fixture");
+        let text = read_text_file(path.to_string_lossy().into_owned()).expect("read should succeed");
+        assert_eq!(text, "{\"version\":2}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn text_workspace_rejects_scripts_and_empty_paths() {
+        let script = std::env::temp_dir().join("calcmaster-read-fixture.sh");
+        std::fs::write(&script, b"#!/bin/sh\n").expect("write fixture");
+        assert!(read_text_file(script.to_string_lossy().into_owned()).is_err());
+        let _ = std::fs::remove_file(&script);
+        assert!(read_text_file("   ".to_string()).is_err());
+        let missing = std::env::temp_dir().join("calcmaster-missing-workspace.json");
+        assert!(read_text_file(missing.to_string_lossy().into_owned()).is_err());
     }
 
     #[test]

@@ -8,7 +8,8 @@ const MIME_BY_EXT: Record<string, string> = {
   svg: "image/svg+xml",
   pdf: "application/pdf",
   csv: "text/csv",
-  txt: "text/plain"
+  txt: "text/plain",
+  json: "application/json"
 };
 
 function extensionOf(filename: string): string {
@@ -71,4 +72,62 @@ export async function saveFile(
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return "downloaded";
+}
+
+const MAX_TEXT_BYTES = 5_000_000;
+
+/**
+ * Opens a text file: a native dialog plus a Rust read in the desktop build, a
+ * file input in the browser. Returns null when the user cancels.
+ */
+export async function openTextFile(options: {
+  extensions: string[];
+}): Promise<{ name: string; text: string } | null> {
+  if (isTauri()) {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const { invoke } = await import("@tauri-apps/api/core");
+    const path = await open({
+      multiple: false,
+      filters: [{ name: "CalcMaster workspace", extensions: options.extensions }]
+    });
+    if (!path || typeof path !== "string") return null;
+    const text = await invoke<string>("read_text_file", { path });
+    const name = path.split(/[\\/]/).pop() ?? "workspace.calcmaster.json";
+    return { name, text };
+  }
+
+  return new Promise<{ name: string; text: string } | null>((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = options.extensions.map((ext) => `.${ext}`).join(",");
+    input.style.display = "none";
+    const cleanup = () => input.remove();
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) {
+        cleanup();
+        resolve(null);
+        return;
+      }
+      if (file.size > MAX_TEXT_BYTES) {
+        cleanup();
+        reject(new Error(`That file is larger than ${MAX_TEXT_BYTES / 1_000_000} MB.`));
+        return;
+      }
+      file
+        .text()
+        .then((text) => {
+          cleanup();
+          resolve({ name: file.name, text });
+        })
+        .catch((error: unknown) => {
+          cleanup();
+          reject(error instanceof Error ? error : new Error("Could not read that file."));
+        });
+    });
+    // A cancelled picker fires no change event, so nothing resolves; the caller
+    // simply gets no result and the dialog stays inert.
+    document.body.appendChild(input);
+    input.click();
+  });
 }

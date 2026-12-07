@@ -1,6 +1,6 @@
 // 3D surface workspace for z = f(x, y).
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { AngleMode } from "../lib/expr";
 import {
@@ -13,6 +13,7 @@ import {
   exportScene3DPng,
   exportScene3DSvg
 } from "../lib/graph3d";
+import { loadGraph3D, saveGraph3D } from "../lib/panelState";
 import { Card, Field, Note } from "./ui";
 
 const PRESETS: { label: string; expr: string; range: number }[] = [
@@ -23,23 +24,41 @@ const PRESETS: { label: string; expr: string; range: number }[] = [
   { label: "Bowl", expr: "x^2 + y^2", range: 3 }
 ];
 
+const DEFAULT_SETTINGS: SurfaceSettings = {
+  expr: "sin(x) * cos(y)",
+  angleMode: "rad",
+  xMin: -5,
+  xMax: 5,
+  yMin: -5,
+  yMax: 5,
+  resolution: 48,
+  yaw: -0.65,
+  pitch: 0.52,
+  zoom: 1,
+  wireframe: false,
+  projection: "none",
+  slice: "none",
+  sliceAt: 0
+};
+
 export function Graph3DPanel({ angleMode }: { angleMode: AngleMode }) {
+  const stored = useMemo(loadGraph3D, []);
   const [settings, setSettings] = useState<SurfaceSettings>({
-    expr: "sin(x) * cos(y)",
+    ...DEFAULT_SETTINGS,
     angleMode,
-    xMin: -5,
-    xMax: 5,
-    yMin: -5,
-    yMax: 5,
-    resolution: 48,
-    yaw: -0.65,
-    pitch: 0.52,
-    zoom: 1,
-    wireframe: false,
-    projection: "none",
-    slice: "none",
-    sliceAt: 0
+    ...(stored ?? {})
   });
+
+  useEffect(() => {
+    saveGraph3D(settings);
+  }, [settings]);
+
+  // The shell owns the angle mode; keep the surface in step with it.
+  useEffect(() => {
+    setSettings((current) =>
+      current.angleMode === angleMode ? current : { ...current, angleMode }
+    );
+  }, [angleMode]);
   const [size, setSize] = useState({ width: 760, height: 460 });
   const [status, setStatus] = useState("");
   const [scene, setScene] = useState<Scene3D | null>(null);

@@ -6,6 +6,9 @@ import { AngleMode, EvalResult, evaluate } from "../lib/expr";
 import { DisplayOptions, describeValue, formatNumber } from "../lib/format";
 import type { HistoryEntry } from "../lib/history";
 import { Card, Note, Stat, Table } from "./ui";
+import { MathDisplay } from "./MathDisplay";
+import { defineSymbol, setVariable } from "../lib/workspace";
+import { useWorkspace } from "../lib/useWorkspace";
 
 interface Key {
   label: string;
@@ -56,6 +59,31 @@ const PAD_KEYS: Key[] = [
   { label: ")", insert: ")", tone: "op" }
 ];
 
+interface Definition {
+  kind: "variable" | "function";
+  name: string;
+  /** The expression to evaluate for a preview (the function body, or the value). */
+  body: string;
+  /** The whole line, as accepted by the workspace validator. */
+  source: string;
+}
+
+const FUNCTION_DEF = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*=\s*([\s\S]+)$/;
+const VARIABLE_DEF = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([\s\S]+)$/;
+
+/** Recognises `k = 5` and `f(x) = x^3 - 2*x` without touching ordinary maths. */
+function detectDefinition(source: string): Definition | null {
+  const fn = FUNCTION_DEF.exec(source);
+  if (fn) {
+    return { kind: "function", name: fn[1], body: fn[3].trim(), source: source.trim() };
+  }
+  const variable = VARIABLE_DEF.exec(source);
+  if (variable) {
+    return { kind: "variable", name: variable[1], body: variable[2].trim(), source: source.trim() };
+  }
+  return null;
+}
+
 export function Calculator({
   angleMode,
   display,
@@ -75,7 +103,9 @@ export function Calculator({
 }) {
   const [expression, setExpression] = useState("2*pi*5^2");
   const [copied, setCopied] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const workspace = useWorkspace();
 
   // Reuse an expression chosen from the history panel.
   useEffect(() => {
@@ -92,6 +122,48 @@ export function Calculator({
     [expression, angleMode, ans]
   );
   const forms = describeValue(result.value, display);
+
+  const definition = useMemo(() => detectDefinition(expression), [expression]);
+  const definitionValue = useMemo(
+    () => (definition ? evaluate(definition.body, { angleMode, vars: { ans } }) : null),
+    [definition, angleMode, ans]
+  );
+
+  useEffect(() => {
+    setSaveMessage(null);
+  }, [expression]);
+
+  const saveDefinition = () => {
+    if (!definition) return;
+    if (definition.kind === "function") {
+      const outcome = defineSymbol(definition.source);
+      setSaveMessage(
+        outcome.ok
+          ? { tone: "ok", text: `Saved ${outcome.name}(…) to the workspace.` }
+          : { tone: "danger", text: outcome.error }
+      );
+      return;
+    }
+    if (!definitionValue || !definitionValue.ok) {
+      setSaveMessage({ tone: "danger", text: definitionValue?.error ?? "The right-hand side is not valid." });
+      return;
+    }
+    if (definitionValue.value.im !== 0 || !Number.isFinite(definitionValue.value.re)) {
+      setSaveMessage({ tone: "danger", text: "A workspace variable must hold a finite real number." });
+      return;
+    }
+    if (!setVariable(definition.name, definitionValue.value.re)) {
+      setSaveMessage({
+        tone: "danger",
+        text: `“${definition.name}” cannot be used as a variable name (reserved or already a function).`
+      });
+      return;
+    }
+    setSaveMessage({
+      tone: "ok",
+      text: `Saved ${definition.name} = ${formatNumber(definitionValue.value.re, display)} to the workspace.`
+    });
+  };
 
   const insert = (text: string) => {
     const el = inputRef.current;
@@ -196,14 +268,47 @@ export function Calculator({
           />
           <div className="preview">
             <span className="preview-label">preview</span>
-            <span className={`preview-value ${result.ok ? "" : "is-error"}`}>
+            <span
+              className={`preview-value ${
+                definition ? (definitionValue?.ok ? "" : "is-error") : result.ok ? "" : "is-error"
+              }`}
+            >
               {expression.trim().length === 0
                 ? "—"
-                : result.ok
-                  ? forms.primary
-                  : (result.error ?? "undefined")}
+                : definition
+                  ? definitionValue?.ok
+                    ? formatNumber(definitionValue.value.re, display)
+                    : (definitionValue?.error ?? "undefined")
+                  : result.ok
+                    ? forms.primary
+                    : (result.error ?? "undefined")}
             </span>
           </div>
+
+          <div style={{ marginTop: 10 }}>
+            <MathDisplay source={expression} label="Typeset input" />
+          </div>
+
+          {definition ? (
+            <div className="row" style={{ marginTop: 10, gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button className="btn btn-sm btn-primary" type="button" onClick={saveDefinition}>
+                Save to workspace
+              </button>
+              <span className="small muted">
+                {definition.kind === "function"
+                  ? `defines ${definition.name}(…) for every panel`
+                  : `defines ${definition.name} for every panel`}
+              </span>
+              {saveMessage ? (
+                <span
+                  className="small"
+                  style={{ color: saveMessage.tone === "ok" ? "var(--ok)" : "var(--danger)" }}
+                >
+                  {saveMessage.text}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="keypad">
             {SCI_KEYS.map((key) => (
@@ -246,6 +351,12 @@ export function Calculator({
           {result.ok ? (
             <>
               <div className="result-hero">{forms.primary}</div>
+              <div style={{ marginTop: 10 }}>
+                <MathDisplay
+                  source={definition ? definition.source : `${expression} = ${forms.primary}`}
+                  label="Typeset result"
+                />
+              </div>
               <div className="result-forms">
                 <Stat label="Decimal" value={forms.decimal} />
                 <Stat label="Scientific" value={forms.scientific} />
@@ -254,8 +365,10 @@ export function Calculator({
                 {forms.polar ? <Stat label="Polar" value={forms.polar} /> : null}
                 <Stat
                   label="Angle mode"
-                  value={angleMode === "deg" ? "degrees" : "radians"}
-                  note={`${display.decimals} decimal places`}
+                  value={angleMode === "deg" ? "degrees" : angleMode === "grad" ? "gradians" : "radians"}
+                  note={`${display.decimals} decimal places · ${
+                    workspace.precision === "high" ? "high precision" : "binary64"
+                  }`}
                 />
               </div>
             </>
@@ -301,8 +414,19 @@ export function Calculator({
         <Card title="Input analysis">
           <div className="pill-row">
             <span className="chip">mode: {angleMode}</span>
-            <span className="chip">precision: {display.decimals} dp</span>
+            <span className="chip">precision: {workspace.precision === "high" ? "high" : "f64"}</span>
+            <span className="chip">display: {display.decimals} dp</span>
             <span className="chip">ans: {formatNumber(ans, display)}</span>
+            {Object.keys(workspace.variables).map((name) => (
+              <span className="chip" key={`ws-var-${name}`}>
+                ws {name} = {formatNumber(workspace.variables[name], display)}
+              </span>
+            ))}
+            {workspace.functions.map((fn) => (
+              <span className="chip" key={`ws-fn-${fn.name}`}>
+                ws {fn.name}({fn.params.join(", ")})
+              </span>
+            ))}
             {result.functions.map((fn) => (
               <span className="chip" key={fn}>
                 fn {fn}
@@ -317,9 +441,10 @@ export function Calculator({
           </div>
           <p className="small muted" style={{ marginBottom: 0 }}>
             Assumptions: trigonometric arguments are read in{" "}
-            {angleMode === "deg" ? "degrees" : "radians"}; <span className="mono">ans</span> holds the
-            previous real result; implicit multiplication is allowed (<span className="mono">2π</span>,{" "}
-            <span className="mono">3(4+1)</span>).
+            {angleMode === "deg" ? "degrees" : angleMode === "grad" ? "gradians" : "radians"};{" "}
+            <span className="mono">ans</span> holds the previous real result; workspace variables and
+            functions resolve automatically; implicit multiplication is allowed ({" "}
+            <span className="mono">2π</span>, <span className="mono">3(4+1)</span>).
           </p>
         </Card>
 

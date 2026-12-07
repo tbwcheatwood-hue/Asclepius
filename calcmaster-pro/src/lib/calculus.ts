@@ -10,6 +10,8 @@ export interface NumericResult {
   display: string;
   method: string;
   checks: string[];
+  /** Record of the computation, in the order it happened. */
+  steps?: string[];
   error?: string;
 }
 
@@ -31,6 +33,12 @@ export function num(value: number): string {
   if (!Number.isFinite(value)) return value > 0 ? "∞" : "−∞";
   if (value !== 0 && Math.abs(value) < 1e-6) return value.toExponential(9);
   return value.toPrecision(12).replace(/(\.\d*?)0+(e|$)/, "$1$2").replace(/\.$/, "");
+}
+
+/** A long iteration log stays readable and bounded. */
+function capSteps(entries: string[], max = 40): string[] {
+  if (entries.length <= max) return entries;
+  return [...entries.slice(0, max - 1), `… ${entries.length - max + 1} more steps not shown.`];
 }
 
 /** Richardson-extrapolated central difference. */
@@ -56,6 +64,12 @@ export function derivative(
       display: "undefined",
       method: "Central difference",
       checks: [],
+      steps: [
+        `Central difference at x = ${num(base)} with h = ${steps.map((h) => num(h)).join(", ")}.`,
+        ...raw.map(
+          (value, index) => `D(h = ${num(steps[index])}) = ${num(value)} — not finite, so f is undefined here.`
+        )
+      ],
       error:
         "The function could not be evaluated around this point. Check the domain and make sure every symbol is bound."
     };
@@ -65,10 +79,19 @@ export function derivative(
   const estimate = refined[2];
   const spread = Math.abs(refined[2] - refined[1]);
   const scaleOut = Math.max(1, Math.abs(estimate));
+  const stepLog: string[] = [
+    `Central difference at x = ${num(base)} with h = ${steps.map((h) => num(h)).join(", ")}.`
+  ];
+  raw.forEach((value, index) => stepLog.push(`D(h = ${num(steps[index])}) = ${num(value)}.`));
+  refined.forEach((value, index) =>
+    stepLog.push(`Richardson R${index} = (4·D${index + 1} − D${index})/3 = ${num(value)}.`)
+  );
+  stepLog.push(`Smallest-h estimate ${num(estimate)}; refining h moved it by ${num(spread)}.`);
   return {
     value: estimate,
     display: num(estimate),
     method: "Central difference with Richardson extrapolation, h = 1.25×10⁻⁴",
+    steps: capSteps(stepLog),
     checks: [
       `Step-size stability: refining h changed the estimate by ${num(spread)} (relative ${(
         (spread / scaleOut) * 100
@@ -156,7 +179,8 @@ export function integrate(
       value: 0,
       display: "0",
       method: "Degenerate interval",
-      checks: ["The interval has zero width, so the integral is 0."]
+      checks: ["The interval has zero width, so the integral is 0."],
+      steps: [`Lower and upper bounds both equal ${num(lower)}, so the interval has no width.`]
     };
   }
   const { value, panels } = adaptiveSimpson(f, lower, upper, 1e-10);
@@ -167,6 +191,9 @@ export function integrate(
       method: "Adaptive Simpson quadrature",
       checks: [
         `${undefinedSamples.toLocaleString()} sampled points had no finite value inside this interval.`
+      ],
+      steps: [
+        `Adaptive Simpson on [${num(lower)}, ${num(upper)}] sampled ${undefinedSamples.toLocaleString()} undefined points and stopped.`
       ],
       error:
         "The integrand is undefined or singular inside this interval (1/x at 0, ln(x) at x ≤ 0 and similar poles). No numeric value is reported — split the interval at the singularity or move the bounds."
@@ -188,7 +215,14 @@ export function integrate(
       `Panel count: ${panels.toLocaleString()} subintervals adapted to the curvature.`,
       `Trapezoidal check with ${N.toLocaleString()} strips: ${num(flipped ? -trap : trap)}.`,
       `Agreement: ${num(Math.abs((flipped ? -trap : trap) - result))} absolute difference.`
-    ]
+    ],
+    steps: capSteps([
+      `Integrate f on [${num(lower)}, ${num(upper)}]${flipped ? " (the bounds were swapped, so the sign flips)" : ""}.`,
+      `Adaptive Simpson started from a 2-panel estimate and split panels until |Δ| ≤ 1e-10, using ${panels.toLocaleString()} panels.`,
+      `Adaptive estimate before the sign fix: ${num(value)}.`,
+      `Independent trapezoid rule with N = ${N.toLocaleString()} strips: ${num(trap)}.`,
+      `Final result ${num(result)}; the two methods differ by ${num(Math.abs(trap - value))}.`
+    ])
   };
 }
 
@@ -227,6 +261,12 @@ export function limit(
 
   const rightDiverges = diverging(right);
   const leftDiverges = diverging(left);
+  const probeSteps: string[] = [];
+  for (let k = 2; k <= 9; k++) {
+    probeSteps.push(
+      `ε = ${Math.pow(10, -k).toExponential(0)}: f(c − ε) = ${num(left[k - 2])}, f(c + ε) = ${num(right[k - 2])}.`
+    );
+  }
   if (rightDiverges || leftDiverges) {
     const bothSides = rightDiverges && leftDiverges;
     const sameDirection = Math.sign(rLast) === Math.sign(lLast);
@@ -241,7 +281,17 @@ export function limit(
           : "The probe grows without bound, so no finite limit exists."
       ],
       left: lLast,
-      right: rLast
+      right: rLast,
+      steps: capSteps([
+        `Probe the function from both sides of x = ${num(c)}.`,
+        ...probeSteps,
+        rightDiverges
+          ? `The right-hand sequence grows without bound: ${num(rLast)}.`
+          : `The right-hand sequence settles near ${num(rLast)}.`,
+        leftDiverges
+          ? `The left-hand sequence grows without bound: ${num(lLast)}.`
+          : `The left-hand sequence settles near ${num(lLast)}.`
+      ])
     };
   }
 
@@ -262,7 +312,16 @@ export function limit(
       ...notes
     ],
     left: lLast,
-    right: rLast
+    right: rLast,
+    steps: capSteps([
+      `Probe the function from both sides of x = ${num(c)}.`,
+      ...probeSteps,
+      `Two-sided test: |left − right| = ${num(Math.abs(rLast - lLast))} against a tolerance of ${num(tolerance)}.`,
+      `Convergence test: the last two right-hand probes differ by ${num(
+        Math.abs(right[right.length - 2] - rLast)
+      )}.`,
+      ...notes
+    ])
   };
 }
 
@@ -339,17 +398,43 @@ export function solveRoot(
     const h = 1e-7 * Math.max(1, Math.abs(x));
     return (f({ x: x + h }) - f({ x: x - h })) / (2 * h);
   };
+  const log: string[] = [`Start at x₀ = ${num(guess)}; f(x₀) = ${num(f({ x: guess }))}.`];
   let x = guess;
+  let iterations = 0;
+  let stopReason = "the iteration limit of 80 was reached";
   for (let i = 0; i < 80; i++) {
     const y = f({ x });
-    if (Number.isNaN(y)) break;
-    if (Math.abs(y) < 1e-13) break;
+    if (Number.isNaN(y)) {
+      stopReason = `f is undefined at x = ${num(x)}`;
+      break;
+    }
+    if (Math.abs(y) < 1e-13) {
+      stopReason = "the residual is already below 1e-13";
+      break;
+    }
     const d = derivativeAt(x);
-    if (!Number.isFinite(d) || Math.abs(d) < 1e-14) break;
+    if (!Number.isFinite(d)) {
+      stopReason = "the derivative could not be estimated";
+      break;
+    }
+    if (Math.abs(d) < 1e-14) {
+      stopReason = "the derivative is numerically zero, so Newton's step is undefined";
+      break;
+    }
     const step = y / d;
+    log.push(
+      `Iteration ${i + 1}: x = ${num(x)}, f(x) = ${num(y)}, f′(x) = ${num(d)}, x − f(x)/f′(x) = ${num(
+        x - step
+      )}.`
+    );
+    iterations = i + 1;
     x -= step;
-    if (Math.abs(step) < 1e-15 * Math.max(1, Math.abs(x))) break;
+    if (Math.abs(step) < 1e-15 * Math.max(1, Math.abs(x))) {
+      stopReason = "the step became smaller than 1e-15·|x|";
+      break;
+    }
   }
+  log.push(`Stopped after ${iterations} iteration${iterations === 1 ? "" : "s"}: ${stopReason}.`);
   const residual = f({ x });
   if (Number.isNaN(residual)) {
     return {
@@ -357,6 +442,7 @@ export function solveRoot(
       display: "undefined",
       method: "Newton–Raphson",
       checks: [],
+      steps: capSteps(log),
       error: "The function is not defined near this guess."
     };
   }
@@ -364,6 +450,7 @@ export function solveRoot(
     value: x,
     display: num(x),
     method: "Newton–Raphson iteration from x₀ = " + num(guess),
-    checks: [`Residual f(x) = ${num(residual)} — close to zero confirms the root.`]
+    checks: [`Residual f(x) = ${num(residual)} — close to zero confirms the root.`],
+    steps: capSteps(log)
   };
 }

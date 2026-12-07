@@ -7,18 +7,26 @@ import type { DisplayOptions } from "../lib/format";
 import {
   LAYER_COLORS,
   LayerKind,
+  ParamValues,
+  ParameterSpec,
+  Poi,
   Scene,
   Viewport,
   buildScene,
+  detectParameters,
   drawScene,
+  exportSceneCsv,
   exportScenePdf,
   exportScenePng,
   exportSceneSvg,
   findIntersections,
+  findPointsOfInterest,
   kindLabel,
+  nearestPoi,
   parseScatter
 } from "../lib/graph2d";
 import type { GraphLayer } from "../lib/graph2d";
+import { loadGraph2D, saveGraph2D, type StoredGraphOptions } from "../lib/panelState";
 import { Card, Field, Note } from "./ui";
 
 const TWO_PI = Math.PI * 2;
@@ -47,13 +55,27 @@ function makeLayer(kind: LayerKind, colorIndex: number): GraphLayer {
     case "polar":
       return { ...base, f: "1 + cos(theta)" };
     case "implicit":
-      return { ...base, f: "x^2 + y^2", g: "9" };
+      return { ...base, f: "x^2 + y^2 = 9", g: "0" };
+    case "inequality":
+      return { ...base, f: "y <= 0.5*x^2 - 2" };
+    case "slope":
+      return { ...base, f: "0.4*y - 0.1*x", solutions: [{ x0: 0, y0: 1 }] };
     case "points":
       return { ...base, f: "measurements", data: "0, 1\n1, 3\n2, 2.4\n3, 5.1\n4, 4.6\n5, 7.2" };
     default:
       return base;
   }
 }
+
+const LAYER_KINDS: LayerKind[] = [
+  "function",
+  "parametric",
+  "polar",
+  "implicit",
+  "inequality",
+  "slope",
+  "points"
+];
 
 const DEFAULT_VIEW: Viewport = { xMin: -10, xMax: 10, yMin: -6, yMax: 6 };
 
@@ -78,17 +100,26 @@ export function Graph2DPanel({
   angleMode: AngleMode;
   display: DisplayOptions;
 }) {
-  const [layers, setLayers] = useState<GraphLayer[]>(() => [
-    makeLayer("function", 0),
-    { ...makeLayer("function", 1), f: "x^2 / 8 - 2" }
-  ]);
-  const [view, setView] = useState<Viewport>(DEFAULT_VIEW);
-  const [options, setOptions] = useState({
-    grid: true,
-    labels: true,
-    minorGrid: true,
-    gridStyle: "lines" as "lines" | "dots"
-  });
+  // Layers, viewport and grid options survive tab switches and workspace imports.
+  const stored = useMemo(loadGraph2D, []);
+  const [layers, setLayers] = useState<GraphLayer[]>(() =>
+    stored && stored.layers.length > 0
+      ? (stored.layers as GraphLayer[])
+      : [makeLayer("function", 0), { ...makeLayer("function", 1), f: "x^2 / 8 - 2" }]
+  );
+  const [view, setView] = useState<Viewport>(stored?.view ?? DEFAULT_VIEW);
+  const [options, setOptions] = useState<StoredGraphOptions>(
+    stored?.options ?? {
+      grid: true,
+      labels: true,
+      minorGrid: true,
+      gridStyle: "lines"
+    }
+  );
+
+  useEffect(() => {
+    saveGraph2D({ layers, view, options });
+  }, [layers, view, options]);
   const [size, setSize] = useState({ width: 800, height: 460 });
   const [readout, setReadout] = useState<{ x: number; y: number } | null>(null);
   const [animate, setAnimate] = useState(false);
@@ -96,6 +127,10 @@ export function Graph2DPanel({
   const [status, setStatus] = useState("");
   const [showIntersections, setShowIntersections] = useState(true);
   const [panning, setPanning] = useState(false);
+  const [showPois, setShowPois] = useState(true);
+  const [paramOverrides, setParamOverrides] = useState<Record<string, Partial<ParameterSpec>>>({});
+  const [animateParams, setAnimateParams] = useState(false);
+  const [selectedPoi, setSelectedPoi] = useState<Poi | null>(null);
   // The rendered scene lives in state (not only a ref) so the legend, notices
   // and readout describe the frame on screen instead of the previous one.
   const [scene, setScene] = useState<Scene | null>(null);
@@ -106,14 +141,32 @@ export function Graph2DPanel({
   const dragRef = useRef<{ x: number; y: number; view: Viewport } | null>(null);
   const pendingViewRef = useRef<Viewport | null>(null);
   const panFrameRef = useRef<number | null>(null);
+  const clickRef = useRef<{ px: number; py: number } | null>(null);
 
   // Intersection hunting evaluates every pair of curves at 1600 samples. Defer
   // it so a drag or a wheel zoom redraws the curves immediately and the crosses
   // catch up a frame later, instead of every pointer event blocking the frame.
   const deferredView = useDeferredValue(view);
+
+  // Auto-detected parameters become sliders; the overrides hold user edits and
+  // the animation loop's current values.
+  const detectedParams = useMemo(() => detectParameters(layers), [layers]);
+  const params = useMemo<ParamValues>(() => {
+    const values: ParamValues = {};
+    for (const spec of detectedParams) {
+      values[spec.name] = paramOverrides[spec.name]?.value ?? spec.value;
+    }
+    return values;
+  }, [detectedParams, paramOverrides]);
+
   const intersections = useMemo(
-    () => (showIntersections ? findIntersections(layers, deferredView, angleMode) : []),
-    [layers, deferredView, angleMode, showIntersections]
+    () => (showIntersections ? findIntersections(layers, deferredView, angleMode, params) : []),
+    [layers, deferredView, angleMode, showIntersections, params]
+  );
+
+  const pois = useMemo(
+    () => (showPois ? findPointsOfInterest(layers, deferredView, angleMode, params) : []),
+    [layers, deferredView, angleMode, showPois, params]
   );
 
   // Canvas sizing follows the panel, so the graph is crisp at any window size.
@@ -136,6 +189,33 @@ export function Graph2DPanel({
     },
     []
   );
+
+  // Parameter animation: each slider oscillates inside its own range. The loop
+  // is cancelled on stop and on unmount.
+  useEffect(() => {
+    if (!animateParams || detectedParams.length === 0) return;
+    let frame = 0;
+    const start = performance.now();
+    const loop = (now: number) => {
+      const seconds = (now - start) / 1000;
+      setParamOverrides((current) => {
+        const next = { ...current };
+        detectedParams.forEach((spec, index) => {
+          const min = current[spec.name]?.min ?? spec.min;
+          const max = current[spec.name]?.max ?? spec.max;
+          const phase = seconds * 0.9 + index * 1.1;
+          next[spec.name] = {
+            ...current[spec.name],
+            value: min + (max - min) * (0.5 + 0.5 * Math.sin(phase))
+          };
+        });
+        return next;
+      });
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [animateParams, detectedParams]);
 
   // Animation drives parametric/polar curves over their parameter range.
   useEffect(() => {
@@ -163,11 +243,14 @@ export function Graph2DPanel({
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const built = buildScene(view, size, layers, options, angleMode, phase, intersections);
+    const built = buildScene(view, size, layers, options, angleMode, phase, intersections, {
+      params,
+      pois
+    });
     sceneRef.current = built;
     setScene(built);
     drawScene(ctx, built);
-  }, [view, size, layers, options, angleMode, phase, intersections]);
+  }, [view, size, layers, options, angleMode, phase, intersections, params, pois]);
 
   // Wheel zoom needs a non-passive listener to prevent page scrolling.
   useEffect(() => {
@@ -199,6 +282,25 @@ export function Graph2DPanel({
     setLayers((current) => current.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   };
 
+  const changeKind = (id: string, kind: LayerKind) => {
+    setLayers((current) =>
+      current.map((layer, index) =>
+        layer.id === id
+          ? { ...makeLayer(kind, index), id: layer.id, color: layer.color, visible: layer.visible }
+          : layer
+      )
+    );
+  };
+
+  const updateParam = (name: string, patch: Partial<ParameterSpec>) => {
+    const spec = detectedParams.find((p) => p.name === name);
+    if (!spec) return;
+    setParamOverrides((current) => ({
+      ...current,
+      [name]: { ...spec, ...current[name], ...patch }
+    }));
+  };
+
   const addLayer = (kind: LayerKind) => {
     setLayers((current) => [...current, makeLayer(kind, current.length)]);
   };
@@ -227,8 +329,20 @@ export function Graph2DPanel({
       // Pointer capture is optional: dragging still works without it.
     }
     dragRef.current = { x: event.clientX, y: event.clientY, view };
+    clickRef.current = { px: event.clientX, py: event.clientY };
     setPanning(true);
   };
+
+  const worldAt = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: view.xMin + ((event.clientX - rect.left) / rect.width) * (view.xMax - view.xMin),
+      y: view.yMax - ((event.clientY - rect.top) / rect.height) * (view.yMax - view.yMin)
+    };
+  };
+
+  // 14 screen pixels expressed in world units, for snapping to POI markers.
+  const poiTolerance = ((view.xMax - view.xMin) / Math.max(1, size.width)) * 14;
 
   const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -238,7 +352,9 @@ export function Graph2DPanel({
       x: view.xMin + (px / rect.width) * (view.xMax - view.xMin),
       y: view.yMax - (py / rect.height) * (view.yMax - view.yMin)
     };
-    setReadout(world);
+    const snap = nearestPoi(pois, world.x, world.y, poiTolerance);
+    setReadout(snap ? { x: snap.poi.x, y: snap.poi.y } : world);
+    if (snap) setSelectedPoi(snap.poi);
 
     const drag = dragRef.current;
     if (!drag) return;
@@ -268,7 +384,35 @@ export function Graph2DPanel({
     setPanning(false);
   };
 
-  const doExport = async (kind: "png" | "svg" | "pdf") => {
+  /** A short click adds an initial condition to the slope-field layer. */
+  const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const start = clickRef.current;
+    clickRef.current = null;
+    endDrag();
+    if (!start) return;
+    const moved = Math.hypot(event.clientX - start.px, event.clientY - start.py);
+    if (moved > 4) return;
+
+    const world = worldAt(event);
+    const snap = nearestPoi(pois, world.x, world.y, poiTolerance);
+    if (snap) {
+      setSelectedPoi(snap.poi);
+      setReadout({ x: snap.poi.x, y: snap.poi.y });
+      return;
+    }
+
+    const slopeLayer = layers.find((layer) => layer.visible && layer.kind === "slope");
+    if (!slopeLayer) return;
+    const next = [...(slopeLayer.solutions ?? []), { x0: world.x, y0: world.y }].slice(-12);
+    updateLayer(slopeLayer.id, { solutions: next });
+    setStatus(
+      `Initial condition (${world.x.toFixed(3)}, ${world.y.toFixed(3)}) integrated both ways.`
+    );
+  };
+
+  const doExport = async (
+    kind: "png" | "png-transparent" | "svg" | "pdf" | "csv"
+  ) => {
     const scene = sceneRef.current;
     if (!scene) return;
     setStatus("Exporting…");
@@ -276,10 +420,22 @@ export function Graph2DPanel({
       const result =
         kind === "png"
           ? await exportScenePng(scene)
-          : kind === "svg"
-            ? await exportSceneSvg(scene)
-            : await exportScenePdf(scene);
-      setStatus(result === "cancelled" ? "Export cancelled." : `Exported ${kind.toUpperCase()} (high DPI).`);
+          : kind === "png-transparent"
+            ? await exportScenePng(scene, "calcmaster-graph-transparent.png", {
+                transparent: true
+              })
+            : kind === "svg"
+              ? await exportSceneSvg(scene)
+              : kind === "csv"
+                ? await exportSceneCsv(layers, view, angleMode, params)
+                : await exportScenePdf(scene);
+      if (result === "cancelled") {
+        setStatus("Export cancelled.");
+      } else if (kind === "csv") {
+        setStatus("Exported CSV samples.");
+      } else {
+        setStatus(`Exported ${kind.toUpperCase()} (high DPI).`);
+      }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Export failed.");
     }
@@ -311,6 +467,14 @@ export function Graph2DPanel({
               + data
             </button>
           </div>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <button className="btn btn-sm" onClick={() => addLayer("inequality")}>
+              + region
+            </button>
+            <button className="btn btn-sm" onClick={() => addLayer("slope")}>
+              + slope field
+            </button>
+          </div>
 
           <div className="stack">
             {layers.map((layer) => {
@@ -333,7 +497,19 @@ export function Graph2DPanel({
                       }}
                       title="Layer colour"
                     />
-                    <span className="layer-kind">{kindLabel(layer.kind)}</span>
+                    <select
+                      className="select layer-kind"
+                      value={layer.kind}
+                      onChange={(e) => changeKind(layer.id, e.target.value as LayerKind)}
+                      style={{ padding: "2px 4px", fontSize: 11, maxWidth: 116 }}
+                      title="Layer type"
+                    >
+                      {LAYER_KINDS.map((kind) => (
+                        <option key={kind} value={kind}>
+                          {kindLabel(kind)}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       className="icon-btn"
                       title={layer.visible ? "Hide layer" : "Show layer"}
@@ -435,6 +611,53 @@ export function Graph2DPanel({
                     </>
                   )}
 
+                  {layer.kind === "inequality" && (
+                    <label className="layer-input">
+                      <span className="layer-prefix">region</span>
+                      <input
+                        className="input"
+                        value={layer.f}
+                        onChange={(e) => updateLayer(layer.id, { f: e.target.value })}
+                        placeholder="y <= x^2"
+                        spellCheck={false}
+                      />
+                    </label>
+                  )}
+
+                  {layer.kind === "slope" && (
+                    <>
+                      <label className="layer-input">
+                        <span className="layer-prefix">y' =</span>
+                        <input
+                          className="input"
+                          value={layer.f}
+                          onChange={(e) => updateLayer(layer.id, { f: e.target.value })}
+                          placeholder="x - y"
+                          spellCheck={false}
+                        />
+                      </label>
+                      {(layer.solutions ?? []).length > 0 && (
+                        <div className="pill-row">
+                          {(layer.solutions ?? []).map((solution, index) => (
+                            <button
+                              key={`${solution.x0}-${solution.y0}-${index}`}
+                              className="chip"
+                              title="Remove this initial condition"
+                              onClick={() =>
+                                updateLayer(layer.id, {
+                                  solutions: (layer.solutions ?? []).filter((_, i) => i !== index)
+                                })
+                              }
+                            >
+                              ({solution.x0.toFixed(2)}, {solution.y0.toFixed(2)}) ✕
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <span className="small muted">Click the graph to add an initial condition.</span>
+                    </>
+                  )}
+
                   {layer.kind === "implicit" && (
                     <>
                       <label className="layer-input">
@@ -455,6 +678,9 @@ export function Graph2DPanel({
                           spellCheck={false}
                         />
                       </label>
+                      <span className="small muted">
+                        Tip: type an equation such as x^2 + y^2 = 16 to ignore c.
+                      </span>
                     </>
                   )}
 
@@ -565,6 +791,85 @@ export function Graph2DPanel({
             </select>
           </div>
         </Card>
+
+        {detectedParams.length > 0 && (
+          <Card title="Parameters" hint={`${detectedParams.length} detected`}>
+            <div className="row" style={{ marginBottom: 8 }}>
+              <button
+                className="btn btn-sm"
+                onClick={() => setAnimateParams((value) => !value)}
+                title="Animate every parameter inside its range"
+              >
+                {animateParams ? "■ Stop" : "▶ Play"}
+              </button>
+              <button className="btn btn-sm" onClick={() => setParamOverrides({})}>
+                Reset
+              </button>
+            </div>
+            <div className="stack">
+              {detectedParams.map((spec) => {
+                const override = paramOverrides[spec.name] ?? {};
+                const value = override.value ?? spec.value;
+                const min = override.min ?? spec.min;
+                const max = override.max ?? spec.max;
+                const step = override.step ?? spec.step;
+                return (
+                  <div className="stack" key={spec.name} style={{ gap: 4 }}>
+                    <div className="row" style={{ justifyContent: "space-between" }}>
+                      <span className="mono small">
+                        {spec.name} = {value.toFixed(3)}
+                      </span>
+                      <input
+                        className="input"
+                        type="number"
+                        value={Number(value.toFixed(4))}
+                        step={step}
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          if (Number.isFinite(next)) updateParam(spec.name, { value: next });
+                        }}
+                        style={{ width: 88 }}
+                        aria-label={`${spec.name} value`}
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      step={step}
+                      value={value}
+                      onChange={(e) => updateParam(spec.name, { value: Number(e.target.value) })}
+                      aria-label={`${spec.name} slider`}
+                    />
+                    <div className="row">
+                      {(
+                        [
+                          ["min", min],
+                          ["max", max],
+                          ["step", step]
+                        ] as const
+                      ).map(([label, current]) => (
+                        <label className="small muted" key={label} style={{ gap: 4 }}>
+                          {label}
+                          <input
+                            className="input"
+                            type="number"
+                            value={current}
+                            onChange={(e) => {
+                              const next = Number(e.target.value);
+                              if (Number.isFinite(next)) updateParam(spec.name, { [label]: next });
+                            }}
+                            style={{ width: 68 }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        )}
       </div>
 
       <div className="graph-main">
@@ -587,12 +892,22 @@ export function Graph2DPanel({
             />
             intersections
           </label>
+          <label className="row small muted">
+            <input type="checkbox" checked={showPois} onChange={(e) => setShowPois(e.target.checked)} />
+            POIs
+          </label>
           <div className="export-row">
             <button className="btn btn-sm" onClick={() => doExport("png")}>
               PNG
             </button>
+            <button className="btn btn-sm" onClick={() => doExport("png-transparent")} title="Transparent background">
+              PNG α
+            </button>
             <button className="btn btn-sm" onClick={() => doExport("svg")}>
               SVG
+            </button>
+            <button className="btn btn-sm" onClick={() => doExport("csv")}>
+              CSV
             </button>
             <button className="btn btn-sm" onClick={() => doExport("pdf")}>
               PDF
@@ -606,9 +921,10 @@ export function Graph2DPanel({
             className={`graph-canvas ${panning ? "is-panning" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={endDrag}
+            onPointerUp={onPointerUp}
             onPointerLeave={() => {
               endDrag();
+              clickRef.current = null;
               setReadout(null);
             }}
             onDoubleClick={() => setView(DEFAULT_VIEW)}
@@ -618,6 +934,7 @@ export function Graph2DPanel({
               <>
                 <span>x {readout.x.toFixed(4)}</span>
                 <span>y {readout.y.toFixed(4)}</span>
+                {selectedPoi ? <span className="muted">{selectedPoi.label}</span> : null}
                 <span className="muted">Δx {scene?.xStep.toPrecision(2)}</span>
               </>
             ) : (
@@ -639,6 +956,51 @@ export function Graph2DPanel({
           </div>
           {status ? <span className="small muted">{status}</span> : null}
         </div>
+
+        {showPois && (
+          <Card title="Points of interest" hint={`${pois.length} in view · click to snap`}>
+            {pois.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                No roots, extrema, intercepts or intersections were found in this window.
+              </p>
+            ) : (
+              <div className="pill-row">
+                {pois.slice(0, 18).map((poi, index) => (
+                  <button
+                    key={`${poi.kind}-${poi.x}-${index}`}
+                    className="chip"
+                    style={{
+                      borderColor:
+                        selectedPoi &&
+                        selectedPoi.kind === poi.kind &&
+                        selectedPoi.x === poi.x &&
+                        selectedPoi.y === poi.y
+                          ? "rgba(78, 216, 195, 0.75)"
+                          : undefined
+                    }}
+                    onClick={() => {
+                      setSelectedPoi(poi);
+                      setReadout({ x: poi.x, y: poi.y });
+                      setView((current) => {
+                        const halfX = (current.xMax - current.xMin) / 2;
+                        const halfY = (current.yMax - current.yMin) / 2;
+                        return clampView({
+                          xMin: poi.x - halfX,
+                          xMax: poi.x + halfX,
+                          yMin: poi.y - halfY,
+                          yMax: poi.y + halfY
+                        }) ?? current;
+                      });
+                    }}
+                    title={poi.label}
+                  >
+                    {poi.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
 
         {showIntersections && (
           <Card title="Intersections" hint="f(x) = g(x), bisection refined">

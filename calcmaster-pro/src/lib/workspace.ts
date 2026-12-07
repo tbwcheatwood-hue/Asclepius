@@ -59,11 +59,14 @@ export interface WorkspaceDocument {
   savedAt: string;
   workspace: WorkspaceState;
   history: HistoryEntry[];
-  graph2d: Graph2DState | null;
-  graph3d: Graph3DState | null;
+  graph2d: Record<string, unknown> | null;
+  graph3d: Record<string, unknown> | null;
   notebook: { cells: NotebookCell[] };
-  matrix: MatrixState | null;
+  matrix: Record<string, unknown> | null;
 }
+
+/** Notebook panel storage: exported workspaces carry the sheet's lines. */
+export const NOTEBOOK_STORAGE_KEY = "calcmaster.notebook.cells.v1";
 
 const KEY = "calcmaster.workspace.v2";
 const MAX_VARIABLES = 200;
@@ -348,10 +351,10 @@ export function parseWorkspaceDocument(raw: unknown): { ok: true; document: Work
       savedAt: typeof raw.savedAt === "string" ? raw.savedAt : base.savedAt,
       workspace: sanitizeWorkspace(raw.workspace),
       history: Array.isArray(raw.history) ? (raw.history as HistoryEntry[]).slice(0, 200) : [],
-      graph2d: isRecord(raw.graph2d) ? (raw.graph2d as unknown as Graph2DState) : null,
-      graph3d: isRecord(raw.graph3d) ? (raw.graph3d as unknown as Graph3DState) : null,
+      graph2d: isRecord(raw.graph2d) ? raw.graph2d : null,
+      graph3d: isRecord(raw.graph3d) ? raw.graph3d : null,
       notebook: { cells },
-      matrix: isRecord(raw.matrix) ? (raw.matrix as unknown as MatrixState) : null
+      matrix: isRecord(raw.matrix) ? raw.matrix : null
     }
   };
 }

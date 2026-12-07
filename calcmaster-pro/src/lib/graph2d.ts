@@ -1,9 +1,11 @@
 // 2D graphing geometry. Sampling, ticks and the drawing scene live here so the
 // canvas renderer, the SVG exporter and the PDF exporter share one definition.
 
-import { AngleMode, compile } from "./expr";
+import { AngleMode, Parser, angleToRadians, compile } from "./expr";
+import { SlopeSegment, slopeField as sampleSlopeField, solveRk4 } from "./ode";
 import { buildPdf, canvasToJpeg } from "./pdf";
 import { saveFile } from "./save";
+import { getWorkspaceRevision } from "./workspace";
 
 export interface Viewport {
   xMin: number;
@@ -17,8 +19,18 @@ export interface Size {
   height: number;
 }
 
-export type LayerKind = "function" | "parametric" | "polar" | "implicit" | "points";
+export type LayerKind =
+  | "function"
+  | "parametric"
+  | "polar"
+  | "implicit"
+  | "points"
+  | "inequality"
+  | "slope";
 export type Derived = "none" | "derivative" | "integral";
+
+/** Free-parameter values supplied by the panel's sliders. */
+export type ParamValues = Record<string, number>;
 
 export interface GraphLayer {
   id: string;
@@ -34,6 +46,8 @@ export interface GraphLayer {
   t0: number;
   t1: number;
   derive: Derived;
+  /** slope: clicked initial conditions, each integrated in both directions. */
+  solutions?: { x0: number; y0: number }[];
 }
 
 export interface SceneOptions {
@@ -55,11 +69,30 @@ interface Polyline {
   dash: boolean;
 }
 
+export type PoiKind = "root" | "extremum" | "intercept" | "intersection";
+
+export interface Poi {
+  kind: PoiKind;
+  x: number;
+  y: number;
+  label: string;
+  layer: string;
+}
+
+export interface PoiHit {
+  poi: Poi;
+  distance: number;
+}
+
 export interface Scene {
   width: number;
   height: number;
   view: Viewport;
   background: string;
+  /** Shaded regions (inequalities), already in screen coordinates. */
+  fills: { d: string; color: string; opacity: number }[];
+  /** Points of interest, already in screen coordinates. */
+  markers: { x: number; y: number; kind: PoiKind; label: string }[];
   gridLines: { x1: number; y1: number; x2: number; y2: number; major: boolean }[];
   axes: { x1: number; y1: number; x2: number; y2: number }[];
   labels: { x: number; y: number; text: string; align: "left" | "center" | "right"; baseline: "top" | "middle" | "bottom" }[];
@@ -103,7 +136,9 @@ export const THEME = {
 const compiledCache = new Map<string, (vars: Record<string, number>) => { re: number; im: number }>();
 
 function getFn(expression: string, angleMode: AngleMode) {
-  const key = `${angleMode}|${expression}`;
+  // The workspace revision is part of the key: compile() snapshots the shared
+  // variables, so editing k = 5 must not keep plotting the old constant.
+  const key = `${getWorkspaceRevision()}|${angleMode}|${expression}`;
   const cached = compiledCache.get(key);
   if (cached) return cached;
   const fn = compile(expression, angleMode);
@@ -128,20 +163,53 @@ function realValue(
 
 function layerError(layer: GraphLayer, angleMode: AngleMode): string | null {
   try {
+    if (layer.kind === "inequality") {
+      const spec = parseInequality(layer.f);
+      if (!spec) return "Write the region as y <= f(x), y >= f(x), y < f(x) or y > f(x).";
+      getFn(spec.expression, angleMode);
+      return null;
+    }
+    if (layer.kind === "implicit") {
+      const split = splitEquation(layer.f);
+      if (split) {
+        getFn(`(${split.left}) - (${split.right})`, angleMode);
+      } else {
+        getFn(layer.f, angleMode);
+        getFn(layer.g || "0", angleMode);
+      }
+      return null;
+    }
     getFn(layer.f, angleMode);
-    if (layer.kind === "parametric") getFn(layer.g, angleMode);
-    if (layer.kind === "implicit") getFn(layer.g || "0", angleMode);
+    if (layer.kind === "parametric" || layer.kind === "slope") {
+      if (layer.kind === "parametric") getFn(layer.g, angleMode);
+    }
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : "Invalid expression";
   }
 }
 
+/** `x^2 + y^2 = 16` → both sides, or null when there is no top-level `=`. */
+export function splitEquation(text: string): { left: string; right: string } | null {
+  const index = text.indexOf("=");
+  if (index < 0) return null;
+  const left = text.slice(0, index).trim();
+  const right = text.slice(index + 1).trim();
+  if (!left || !right) return null;
+  return { left, right };
+}
+
 // ---------------------------------------------------------------------------
 // Sampling
 // ---------------------------------------------------------------------------
 
-function sampleFunctions(layer: GraphLayer, view: Viewport, angleMode: AngleMode, count = 1300): Polyline[] {
+function sampleFunctions(
+  layer: GraphLayer,
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues = {},
+  count = 1300
+): Polyline[] {
   const f = getFn(layer.f, angleMode);
   const span = view.xMax - view.xMin;
   const guard = Math.max(Math.abs(view.yMin), Math.abs(view.yMax), 1) * 1e5;
@@ -175,12 +243,13 @@ function sampleFunctions(layer: GraphLayer, view: Viewport, angleMode: AngleMode
     return sections;
   };
 
-  const out = build((x) => realValue(f, { x }), layer.color, false);
+  const out = build((x) => realValue(f, { ...params, x }), layer.color, false);
   if (layer.derive === "derivative") {
     const h = Math.max(1e-9, Math.abs(span) * 1e-6);
     out.push(
       ...build(
-        (x) => (realValue(f, { x: x + h }) - realValue(f, { x: x - h })) / (2 * h),
+        (x) =>
+          (realValue(f, { ...params, x: x + h }) - realValue(f, { ...params, x: x - h })) / (2 * h),
         lighten(layer.color),
         true
       )
@@ -190,11 +259,11 @@ function sampleFunctions(layer: GraphLayer, view: Viewport, angleMode: AngleMode
     const steps = 900;
     const dx = span / steps;
     let acc = 0;
-    let prev = realValue(f, { x: view.xMin });
+    let prev = realValue(f, { ...params, x: view.xMin });
     const values: number[] = [];
     for (let i = 0; i <= steps; i++) {
       const x = view.xMin + i * dx;
-      const y = realValue(f, { x });
+      const y = realValue(f, { ...params, x });
       if (i > 0 && Number.isFinite(y) && Number.isFinite(prev)) {
         acc += ((prev + y) / 2) * dx;
       }
@@ -216,7 +285,13 @@ function sampleFunctions(layer: GraphLayer, view: Viewport, angleMode: AngleMode
   return out;
 }
 
-function sampleParametric(layer: GraphLayer, angleMode: AngleMode, phase: number, count = 1500): Polyline[] {
+function sampleParametric(
+  layer: GraphLayer,
+  angleMode: AngleMode,
+  phase: number,
+  params: ParamValues = {},
+  count = 1500
+): Polyline[] {
   const fx = getFn(layer.f, angleMode);
   const fy = getFn(layer.g, angleMode);
   const from = layer.t0;
@@ -224,15 +299,21 @@ function sampleParametric(layer: GraphLayer, angleMode: AngleMode, phase: number
   const pts: Pt[] = [];
   for (let i = 0; i <= count; i++) {
     const t = from + ((to - from) * i) / count;
-    const x = realValue(fx, { t, theta: t });
-    const y = realValue(fy, { t, theta: t });
+    const x = realValue(fx, { ...params, t, theta: t });
+    const y = realValue(fy, { ...params, t, theta: t });
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     pts.push({ x, y });
   }
   return pts.length > 1 ? [{ pts, color: layer.color, width: 2.2, dash: false }] : [];
 }
 
-function samplePolar(layer: GraphLayer, angleMode: AngleMode, phase: number, count = 1400): Polyline[] {
+function samplePolar(
+  layer: GraphLayer,
+  angleMode: AngleMode,
+  phase: number,
+  params: ParamValues = {},
+  count = 1400
+): Polyline[] {
   const fr = getFn(layer.f, angleMode);
   const from = layer.t0;
   const to = layer.t0 + (layer.t1 - layer.t0) * Math.min(1, Math.max(0, phase));
@@ -245,8 +326,8 @@ function samplePolar(layer: GraphLayer, angleMode: AngleMode, phase: number, cou
   };
   for (let i = 0; i <= count; i++) {
     const angle = from + ((to - from) * i) / count;
-    const rad = angleMode === "deg" ? (angle * Math.PI) / 180 : angle;
-    const r = realValue(fr, { theta: angle });
+    const rad = angleToRadians(angle, angleMode);
+    const r = realValue(fr, { ...params, theta: angle });
     if (!Number.isFinite(r)) {
       flush();
       lastAngle = angle;
@@ -272,9 +353,19 @@ function samplePolar(layer: GraphLayer, angleMode: AngleMode, phase: number, cou
   return sections;
 }
 
-function sampleImplicit(layer: GraphLayer, view: Viewport, angleMode: AngleMode, res = 150): Polyline[] {
-  const F = getFn(layer.f, angleMode);
-  const target = realValue(getFn(layer.g || "0", angleMode), {});
+function sampleImplicit(
+  layer: GraphLayer,
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues = {},
+  res = 150
+): Polyline[] {
+  // Either one equation (`x^2 + y^2 = 16`) or an expression F and a target c.
+  const split = splitEquation(layer.f);
+  const F = split
+    ? getFn(`(${split.left}) - (${split.right})`, angleMode)
+    : getFn(layer.f, angleMode);
+  const target = split ? 0 : realValue(getFn(layer.g || "0", angleMode), params);
   if (!Number.isFinite(target)) return [];
   const nx = res;
   const ny = res;
@@ -284,7 +375,7 @@ function sampleImplicit(layer: GraphLayer, view: Viewport, angleMode: AngleMode,
     const y = view.yMin + ((view.yMax - view.yMin) * j) / ny;
     for (let i = 0; i <= nx; i++) {
       const x = view.xMin + ((view.xMax - view.xMin) * i) / nx;
-      const v = realValue(F, { x, y });
+      const v = realValue(F, { ...params, x, y });
       row.push(Number.isFinite(v) ? v - target : NaN);
     }
     values.push(row);
@@ -324,6 +415,522 @@ function sampleImplicit(layer: GraphLayer, view: Viewport, angleMode: AngleMode,
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Inequalities
+// ---------------------------------------------------------------------------
+
+export interface InequalitySpec {
+  relation: "<=" | ">=" | "<" | ">";
+  expression: string;
+}
+
+/** Reads `y <= x^2` (and the other three relations) from a layer's text. */
+export function parseInequality(text: string): InequalitySpec | null {
+  const match = /^\s*y\s*(<=|>=|<|>)\s*([\s\S]+)$/.exec(text);
+  if (!match) return null;
+  const expression = match[2].trim();
+  if (!expression) return null;
+  return { relation: match[1] as InequalitySpec["relation"], expression };
+}
+
+/** Whether the point (y, rhs) satisfies the region's relation. */
+export function inequalityHolds(spec: InequalitySpec, y: number, rhs: number): boolean {
+  switch (spec.relation) {
+    case "<=":
+      return y <= rhs;
+    case ">=":
+      return y >= rhs;
+    case "<":
+      return y < rhs;
+    default:
+      return y > rhs;
+  }
+}
+
+interface InequalitySampling {
+  boundary: Polyline[];
+  fill: { pts: Pt[]; below: boolean; strict: boolean } | null;
+}
+
+function sampleInequality(
+  layer: GraphLayer,
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues,
+  count = 900
+): InequalitySampling {
+  const spec = parseInequality(layer.f);
+  if (!spec) return { boundary: [], fill: null };
+  const fn = getFn(spec.expression, angleMode);
+  const span = view.xMax - view.xMin;
+  const guard = Math.max(Math.abs(view.yMin), Math.abs(view.yMax), 1) * 1e5;
+  const pts: Pt[] = [];
+  for (let i = 0; i <= count; i++) {
+    const x = view.xMin + (span * i) / count;
+    const y = realValue(fn, { ...params, x });
+    if (!Number.isFinite(y) || Math.abs(y) > guard) {
+      pts.push({ x, y: NaN });
+      continue;
+    }
+    pts.push({ x, y });
+  }
+
+  // Split the boundary at undefined samples so a pole does not shade across
+  // the whole window.
+  const runs: Pt[][] = [];
+  let run: Pt[] = [];
+  for (const p of pts) {
+    if (Number.isNaN(p.y)) {
+      if (run.length > 1) runs.push(run);
+      run = [];
+      continue;
+    }
+    run.push(p);
+  }
+  if (run.length > 1) runs.push(run);
+
+  const strict = spec.relation === "<" || spec.relation === ">";
+  const below = spec.relation === "<=" || spec.relation === "<";
+  const longest = runs.reduce<Pt[] | null>((best, r) => (!best || r.length > best.length ? r : best), null);
+  return {
+    boundary: runs.map((r) => ({ pts: r, color: layer.color, width: 2, dash: strict })),
+    fill: longest ? { pts: longest, below, strict } : null
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ODE slope fields
+// ---------------------------------------------------------------------------
+
+function slopeFunction(layer: GraphLayer, angleMode: AngleMode, params: ParamValues) {
+  const fn = getFn(layer.f, angleMode);
+  return (x: number, y: number) => realValue(fn, { ...params, x, y });
+}
+
+function sampleSlopeLayer(
+  layer: GraphLayer,
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues,
+  columns = 24,
+  rows = 16
+): { segments: SlopeSegment[]; skipped: number } {
+  const field = sampleSlopeField(slopeFunction(layer, angleMode, params), view, columns, rows);
+  return { segments: field.segments, skipped: field.skipped };
+}
+
+/** Integrates one initial condition forwards and backwards across the window. */
+export function solutionCurvePoints(
+  expression: string,
+  view: Viewport,
+  x0: number,
+  y0: number,
+  angleMode: AngleMode = "rad",
+  params: ParamValues = {}
+): Pt[] {
+  const fn = getFn(expression, angleMode);
+  const ode = (x: number, y: number) => realValue(fn, { ...params, x, y });
+  const span = view.xMax - view.xMin;
+  if (!(span > 0) || !Number.isFinite(span)) return [];
+  const h = Math.max(1e-4, span / 600);
+  const forward = solveRk4(ode, x0, y0, view.xMax, h);
+  const backward = solveRk4(ode, x0, y0, view.xMin, h);
+  const guard = Math.max(Math.abs(view.yMin), Math.abs(view.yMax), 1) * 1e5;
+  const merge = [...backward.samples.slice(1).reverse(), ...forward.samples];
+  const pts: Pt[] = [];
+  for (const p of merge) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.abs(p.y) > guard) continue;
+    pts.push(p);
+  }
+  return pts;
+}
+
+function sampleSolutions(
+  layer: GraphLayer,
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues
+): Polyline[] {
+  const out: Polyline[] = [];
+  for (const start of layer.solutions ?? []) {
+    const pts = solutionCurvePoints(layer.f, view, start.x0, start.y0, angleMode, params);
+    if (pts.length > 1) out.push({ pts, color: lighten(layer.color), width: 2.1, dash: false });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Parameters
+// ---------------------------------------------------------------------------
+
+export interface ParameterSpec {
+  name: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+}
+
+const PARAM_EXCLUDED = new Set([
+  "x",
+  "y",
+  "t",
+  "theta",
+  "pi",
+  "PI",
+  "e",
+  "tau",
+  "phi",
+  "inf",
+  "Infinity",
+  "ans"
+]);
+
+function expressionsOf(layer: GraphLayer): string[] {
+  switch (layer.kind) {
+    case "function":
+    case "polar":
+    case "slope":
+      return [layer.f];
+    case "parametric":
+      return [layer.f, layer.g];
+    case "implicit": {
+      const split = splitEquation(layer.f);
+      return split ? [split.left, split.right] : [layer.f, layer.g];
+    }
+    case "inequality": {
+      const spec = parseInequality(layer.f);
+      return spec ? [spec.expression] : [];
+    }
+    default:
+      return [];
+  }
+}
+
+/** Free symbols in the visible expressions, ready for auto-generated sliders. */
+export function detectParameters(layers: GraphLayer[]): ParameterSpec[] {
+  const names = new Set<string>();
+  for (const layer of layers) {
+    if (!layer.visible) continue;
+    for (const expression of expressionsOf(layer)) {
+      if (!expression.trim()) continue;
+      try {
+        const parser = new Parser(expression);
+        parser.parse();
+        for (const name of parser.foundVariables) {
+          if (!PARAM_EXCLUDED.has(name)) names.add(name);
+        }
+      } catch {
+        // Half-typed input is normal while the user writes a layer; the other
+        // layers' parameters should still appear.
+        continue;
+      }
+    }
+  }
+  return [...names].sort().map((name) => ({ name, min: -5, max: 5, step: 0.1, value: 1 }));
+}
+
+// ---------------------------------------------------------------------------
+// Points of interest
+// ---------------------------------------------------------------------------
+
+function bisect(fn: (x: number) => number, a: number, b: number, iterations = 60): number | null {
+  let lo = a;
+  let hi = b;
+  let vlo = fn(lo);
+  const vhi = fn(hi);
+  if (!Number.isFinite(vlo) || !Number.isFinite(vhi) || vlo * vhi > 0) return null;
+  for (let i = 0; i < iterations; i++) {
+    const mid = (lo + hi) / 2;
+    const vm = fn(mid);
+    if (!Number.isFinite(vm)) return null;
+    if (vlo * vm <= 0) {
+      hi = mid;
+    } else {
+      lo = mid;
+      vlo = vm;
+    }
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Roots, local extrema, y-intercepts and curve intersections inside the window.
+ * Everything is sampled and refined here so the canvas can just draw markers.
+ */
+export function findPointsOfInterest(
+  layers: GraphLayer[],
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues = {}
+): Poi[] {
+  const out: Poi[] = [];
+  const span = view.xMax - view.xMin;
+  const samples = 900;
+  const inView = (p: Pt) =>
+    p.x >= view.xMin && p.x <= view.xMax && p.y >= view.yMin && p.y <= view.yMax;
+  const add = (poi: Poi) => {
+    const duplicate = out.some(
+      (p) => p.kind === poi.kind && Math.abs(p.x - poi.x) < span * 2e-4 && Math.abs(p.y - poi.y) < span * 2e-4
+    );
+    if (!duplicate && out.length < 160) out.push(poi);
+  };
+
+  for (const layer of layers) {
+    if (!layer.visible || layer.kind !== "function" || !layer.f.trim()) continue;
+    let fn: (vars: Record<string, number>) => { re: number; im: number };
+    try {
+      fn = getFn(layer.f, angleMode);
+    } catch {
+      continue;
+    }
+    const f = (x: number) => realValue(fn, { ...params, x });
+
+    const yIntercept = f(0);
+    if (Number.isFinite(yIntercept) && view.xMin <= 0 && view.xMax >= 0) {
+      add({ kind: "intercept", x: 0, y: yIntercept, label: `y-intercept (0, ${yIntercept.toFixed(4)})`, layer: layer.f });
+    }
+
+    let prevX = view.xMin;
+    let prev = f(prevX);
+    const h = Math.max(1e-7, span * 1e-6);
+    for (let i = 1; i <= samples; i++) {
+      const x = view.xMin + (span * i) / samples;
+      const value = f(x);
+      if (Number.isFinite(prev) && Number.isFinite(value)) {
+        if (prev === 0) {
+          add({ kind: "root", x: prevX, y: 0, label: `root (${prevX.toFixed(4)}, 0)`, layer: layer.f });
+        } else if (prev * value < 0) {
+          const root = bisect(f, prevX, x);
+          if (root !== null && Math.abs(f(root)) < Math.abs(span) * 1e-3) {
+            add({ kind: "root", x: root, y: 0, label: `root (${root.toFixed(4)}, 0)`, layer: layer.f });
+          }
+        }
+      }
+      // Extrema: sign change of the central difference. A sample can land
+      // exactly on the stationary point (f'(x) = 0), so that counts too.
+      const slopePrev = (f(prevX + h) - f(prevX - h)) / (2 * h);
+      const slopeNow = (f(x + h) - f(x - h)) / (2 * h);
+      const crossed =
+        Number.isFinite(slopePrev) &&
+        Number.isFinite(slopeNow) &&
+        ((slopePrev < 0 && slopeNow >= 0) || (slopePrev > 0 && slopeNow <= 0));
+      if (crossed) {
+        const extreme = bisect((t) => (f(t + h) - f(t - h)) / (2 * h), prevX, x, 60);
+        if (extreme !== null) {
+          const y = f(extreme);
+          const curvature = (f(extreme + h) - 2 * y + f(extreme - h)) / (h * h);
+          const point = { x: extreme, y };
+          // Curvature zero means an inflection (x³ at 0), not an extremum.
+          if (
+            Number.isFinite(y) &&
+            Number.isFinite(curvature) &&
+            Math.abs(curvature) > 1e-9 * Math.max(1, Math.abs(y)) &&
+            inView(point)
+          ) {
+            add({
+              kind: "extremum",
+              x: extreme,
+              y,
+              label: `${curvature > 0 ? "minimum" : "maximum"} (${extreme.toFixed(4)}, ${y.toFixed(4)})`,
+              layer: layer.f
+            });
+          }
+        }
+      }
+      prevX = x;
+      prev = value;
+    }
+  }
+
+  for (const p of findIntersections(layers, view, angleMode, params)) {
+    add({
+      kind: "intersection",
+      x: p.x,
+      y: p.y,
+      label: `intersection (${p.x.toFixed(4)}, ${p.y.toFixed(4)})`,
+      layer: "curves"
+    });
+  }
+
+  return out;
+}
+
+/** Nearest marker within `tolerance` world units, or null. */
+export function nearestPoi(
+  points: Poi[],
+  x: number,
+  y: number,
+  tolerance: number
+): PoiHit | null {
+  let best: PoiHit | null = null;
+  for (const poi of points) {
+    const distance = Math.hypot(poi.x - x, poi.y - y);
+    if (distance <= tolerance && (!best || distance < best.distance)) {
+      best = { poi, distance };
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Sampling exports (CSV and tests)
+// ---------------------------------------------------------------------------
+
+/** Long-format sample table: one row per point, tagged with its layer. */
+export function sceneToCsv(
+  layers: GraphLayer[],
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues = {},
+  samples = 240
+): string {
+  const rows: string[] = ["layer,kind,x,y"];
+  const cell = (value: number) => (Number.isFinite(value) ? String(value) : "");
+  // Expressions can contain commas (min(x, 1)), so quote the label column.
+  const label = (text: string) => `"${text.replace(/"/g, '""')}"`;
+  for (const layer of layers) {
+    if (!layer.visible) continue;
+    if (layer.kind === "function") {
+      let fn;
+      try {
+        fn = getFn(layer.f, angleMode);
+      } catch {
+        continue;
+      }
+      for (let i = 0; i <= samples; i++) {
+        const x = view.xMin + ((view.xMax - view.xMin) * i) / samples;
+        rows.push(`${label(layer.f)},function,${cell(x)},${cell(realValue(fn, { ...params, x }))}`);
+      }
+    } else if (layer.kind === "parametric" || layer.kind === "polar") {
+      let xFn;
+      let yFn;
+      try {
+        if (layer.kind === "polar") {
+          const fr = getFn(layer.f, angleMode);
+          xFn = (t: number) => {
+            const r = realValue(fr, { ...params, theta: t });
+            return r * Math.cos(angleToRadians(t, angleMode));
+          };
+          yFn = (t: number) => {
+            const r = realValue(fr, { ...params, theta: t });
+            return r * Math.sin(angleToRadians(t, angleMode));
+          };
+        } else {
+          const fx = getFn(layer.f, angleMode);
+          const fy = getFn(layer.g, angleMode);
+          xFn = (t: number) => realValue(fx, { ...params, t, theta: t });
+          yFn = (t: number) => realValue(fy, { ...params, t, theta: t });
+        }
+      } catch {
+        continue;
+      }
+      for (let i = 0; i <= samples; i++) {
+        const t = layer.t0 + ((layer.t1 - layer.t0) * i) / samples;
+        rows.push(`${label(layer.f)},${layer.kind},${cell(xFn(t))},${cell(yFn(t))}`);
+      }
+    }
+  }
+  return rows.join("\n");
+}
+
+export async function exportSceneCsv(
+  layers: GraphLayer[],
+  view: Viewport,
+  angleMode: AngleMode,
+  params: ParamValues = {},
+  filename = "calcmaster-samples.csv"
+): Promise<string> {
+  return saveFile(filename, sceneToCsv(layers, view, angleMode, params));
+}
+
+/** Points on an implicit curve (used by the marching-squares tests). */
+export function implicitCurvePoints(
+  equation: string,
+  view: Viewport,
+  angleMode: AngleMode = "rad",
+  res = 80,
+  params: ParamValues = {}
+): Pt[] {
+  return sampleImplicit(
+    {
+      id: "test",
+      kind: "implicit",
+      color: "#000",
+      visible: true,
+      f: equation,
+      g: "0",
+      data: "",
+      t0: 0,
+      t1: 1,
+      derive: "none"
+    },
+    view,
+    angleMode,
+    params,
+    res
+  ).flatMap((section) => section.pts);
+}
+
+/** Points on r = f(theta) (used by the polar tests). */
+export function polarCurvePoints(
+  expression: string,
+  t0: number,
+  t1: number,
+  angleMode: AngleMode = "rad",
+  count = 400
+): Pt[] {
+  const sections = samplePolar(
+    {
+      id: "test",
+      kind: "polar",
+      color: "#000",
+      visible: true,
+      f: expression,
+      g: "",
+      data: "",
+      t0,
+      t1,
+      derive: "none"
+    },
+    angleMode,
+    1,
+    {},
+    count
+  );
+  return sections.flatMap((section) => section.pts);
+}
+
+/** Points on (x(t), y(t)) (used by the parametric tests). */
+export function parametricCurvePoints(
+  fx: string,
+  fy: string,
+  t0: number,
+  t1: number,
+  angleMode: AngleMode = "rad",
+  count = 400
+): Pt[] {
+  const sections = sampleParametric(
+    {
+      id: "test",
+      kind: "parametric",
+      color: "#000",
+      visible: true,
+      f: fx,
+      g: fy,
+      data: "",
+      t0,
+      t1,
+      derive: "none"
+    },
+    angleMode,
+    1,
+    {},
+    count
+  );
+  return sections.flatMap((section) => section.pts);
 }
 
 export interface ScatterPoint {
@@ -385,8 +992,10 @@ export function buildScene(
   options: SceneOptions,
   angleMode: AngleMode,
   phase = 1,
-  intersections: Pt[] = []
+  intersections: Pt[] = [],
+  extras: { params?: ParamValues; pois?: Poi[] } = {}
 ): Scene {
+  const params = extras.params ?? {};
   const width = Math.max(120, size.width);
   const height = Math.max(120, size.height);
   const xStep = niceStep(view.xMax - view.xMin, Math.round(width / 88));
@@ -454,6 +1063,7 @@ export function buildScene(
 
   const paths: Scene["paths"] = [];
   const dots: Scene["dots"] = [];
+  const fills: Scene["fills"] = [];
   const legend: Scene["legend"] = [];
 
   const clip = (value: number) => Math.max(-1e6, Math.min(1e6, value));
@@ -480,14 +1090,74 @@ export function buildScene(
       if (points.length) legend.push({ label: layer.f || "points", color: layer.color });
       continue;
     }
+    if (layer.kind === "inequality") {
+      const sampling = sampleInequality(layer, view, angleMode, params);
+      if (sampling.boundary.length === 0) {
+        notices[layer.id] = `${layer.f} has no drawable boundary in this window.`;
+        continue;
+      }
+      for (const section of sampling.boundary) {
+        paths.push({
+          d: toD([section]),
+          color: section.color,
+          width: section.width,
+          dash: section.dash
+        });
+      }
+      if (sampling.fill) {
+        const pts = sampling.fill.pts;
+        let d = "";
+        pts.forEach((p, idx) => {
+          d += `${idx === 0 ? "M" : "L"}${clip(sx(p.x)).toFixed(2)} ${clip(sy(p.y)).toFixed(2)}`;
+        });
+        const edgeY = sampling.fill.below ? height : 0;
+        d += `L${clip(sx(pts[pts.length - 1].x)).toFixed(2)} ${edgeY}`;
+        d += `L${clip(sx(pts[0].x)).toFixed(2)} ${edgeY}Z`;
+        // Plain hex plus fill-opacity keeps the SVG export valid too.
+        fills.push({ d, color: layer.color, opacity: 0.16 });
+      }
+      legend.push({ label: layer.f, color: layer.color });
+      continue;
+    }
+
+    if (layer.kind === "slope") {
+      const field = sampleSlopeLayer(layer, view, angleMode, params);
+      for (const segment of field.segments) {
+        const cx = sx(segment.x);
+        const cy = sy(segment.y);
+        const len = 5;
+        const dx = segment.px * len;
+        const dy = segment.py * len;
+        paths.push({
+          d: `M${(cx - dx).toFixed(2)} ${(cy - dy).toFixed(2)}L${(cx + dx).toFixed(2)} ${(cy + dy).toFixed(2)}`,
+          color: layer.color,
+          width: 1,
+          dash: false
+        });
+      }
+      const curves = sampleSolutions(layer, view, angleMode, params);
+      for (const curve of curves) {
+        paths.push({ d: toD([curve]), color: curve.color, width: curve.width, dash: curve.dash });
+      }
+      if (field.segments.length === 0 && curves.length === 0) {
+        notices[layer.id] = `y' = ${layer.f} has no finite slopes in this window.`;
+        continue;
+      }
+      legend.push({ label: `y' = ${layer.f}`, color: layer.color });
+      if (curves.length > 0) {
+        legend.push({ label: `${curves.length} solution curve${curves.length === 1 ? "" : "s"}`, color: lighten(layer.color) });
+      }
+      continue;
+    }
+
     const sections =
       layer.kind === "function"
-        ? sampleFunctions(layer, view, angleMode)
+        ? sampleFunctions(layer, view, angleMode, params)
         : layer.kind === "parametric"
-          ? sampleParametric(layer, angleMode, phase)
+          ? sampleParametric(layer, angleMode, phase, params)
           : layer.kind === "polar"
-            ? samplePolar(layer, angleMode, phase)
-            : sampleImplicit(layer, view, angleMode);
+            ? samplePolar(layer, angleMode, phase, params)
+            : sampleImplicit(layer, view, angleMode, params);
 
     if (sections.length === 0) {
       // Not a parse error: the curve is valid but lies outside the window.
@@ -519,6 +1189,13 @@ export function buildScene(
     labels,
     paths,
     dots,
+    fills,
+    markers: (extras.pois ?? []).map((poi) => ({
+      x: sx(poi.x),
+      y: sy(poi.y),
+      kind: poi.kind,
+      label: poi.label
+    })),
     crosses: intersections.map((p) => ({ x: sx(p.x), y: sy(p.y) })),
     legend,
     errors,
@@ -535,7 +1212,8 @@ export function buildScene(
 export function findIntersections(
   layers: GraphLayer[],
   view: Viewport,
-  angleMode: AngleMode
+  angleMode: AngleMode,
+  params: ParamValues = {}
 ): Pt[] {
   const funcs = layers.filter((l) => l.visible && l.kind === "function");
   const out: Pt[] = [];
@@ -554,8 +1232,8 @@ export function findIntersections(
         continue;
       }
       const diff = (x: number) => {
-        const ya = realValue(fa, { x });
-        const yb = realValue(fb, { x });
+        const ya = realValue(fa, { ...params, x });
+        const yb = realValue(fb, { ...params, x });
         return Number.isFinite(ya) && Number.isFinite(yb) ? ya - yb : NaN;
       };
       let prevX = view.xMin;
@@ -574,7 +1252,7 @@ export function findIntersections(
             else lo = mid;
           }
           const root = (lo + hi) / 2;
-          const y = realValue(fa, { x: root });
+          const y = realValue(fa, { ...params, x: root });
           if (Number.isFinite(y)) {
             const duplicate = out.some(
               (p) => Math.abs(p.x - root) < span * 1e-4 && Math.abs(p.y - y) < span * 1e-4
@@ -594,10 +1272,16 @@ export function findIntersections(
 // Canvas renderer
 // ---------------------------------------------------------------------------
 
-export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene): void {
+export function drawScene(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  options: { transparent?: boolean } = {}
+): void {
   ctx.save();
-  ctx.fillStyle = scene.background;
-  ctx.fillRect(0, 0, scene.width, scene.height);
+  if (!options.transparent) {
+    ctx.fillStyle = scene.background;
+    ctx.fillRect(0, 0, scene.width, scene.height);
+  }
 
   ctx.lineWidth = 1;
   for (const line of scene.gridLines) {
@@ -629,6 +1313,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene): void {
   ctx.beginPath();
   ctx.rect(0, 0, scene.width, scene.height);
   ctx.clip();
+  for (const fill of scene.fills) {
+    if (!fill.d) continue;
+    ctx.save();
+    ctx.globalAlpha = fill.opacity;
+    ctx.fillStyle = fill.color;
+    ctx.fill(new Path2D(fill.d));
+    ctx.restore();
+  }
   for (const path of scene.paths) {
     if (!path.d) continue;
     const p = new Path2D(path.d);
@@ -659,6 +1351,25 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene): void {
     ctx.lineTo(cross.x + 2.5, cross.y);
     ctx.moveTo(cross.x, cross.y - 2.5);
     ctx.lineTo(cross.x, cross.y + 2.5);
+    ctx.stroke();
+  }
+
+  for (const marker of scene.markers) {
+    ctx.fillStyle = THEME.labelStrong;
+    ctx.strokeStyle = THEME.bg;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    if (marker.kind === "extremum") {
+      ctx.rect(marker.x - 3.4, marker.y - 3.4, 6.8, 6.8);
+    } else if (marker.kind === "intercept") {
+      ctx.moveTo(marker.x, marker.y - 4.6);
+      ctx.lineTo(marker.x + 4.2, marker.y + 3.2);
+      ctx.lineTo(marker.x - 4.2, marker.y + 3.2);
+      ctx.closePath();
+    } else {
+      ctx.arc(marker.x, marker.y, 3.6, 0, Math.PI * 2);
+    }
+    ctx.fill();
     ctx.stroke();
   }
   ctx.restore();
@@ -709,6 +1420,12 @@ export function sceneToSvg(scene: Scene, title = "CalcMaster Pro graph"): string
   }
   parts.push(`<defs><clipPath id="plot"><rect width="${scene.width}" height="${scene.height}"/></clipPath></defs>`);
   parts.push(`<g clip-path="url(#plot)">`);
+  for (const fill of scene.fills) {
+    if (!fill.d) continue;
+    parts.push(
+      `<path d="${fill.d}" fill="${fill.color}" fill-opacity="${fill.opacity}" stroke="none"/>`
+    );
+  }
   for (const path of scene.paths) {
     if (!path.d) continue;
     parts.push(
@@ -727,6 +1444,12 @@ export function sceneToSvg(scene: Scene, title = "CalcMaster Pro graph"): string
         `stroke="${THEME.cross}" stroke-width="1.6"/>`
     );
   }
+  for (const marker of scene.markers) {
+    parts.push(
+      `<circle cx="${marker.x.toFixed(2)}" cy="${marker.y.toFixed(2)}" r="3.6" fill="${THEME.labelStrong}" ` +
+        `stroke="${THEME.bg}" stroke-width="1.4"/>`
+    );
+  }
   parts.push(`</g>`);
   parts.push(`</svg>`);
   return parts.join("\n");
@@ -736,19 +1459,27 @@ export function sceneToSvg(scene: Scene, title = "CalcMaster Pro graph"): string
 // Export
 // ---------------------------------------------------------------------------
 
-export function renderSceneToCanvas(scene: Scene, scale = 2): HTMLCanvasElement {
+export function renderSceneToCanvas(
+  scene: Scene,
+  scale = 2,
+  options: { transparent?: boolean } = {}
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(scene.width * scale);
   canvas.height = Math.round(scene.height * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D is unavailable");
   ctx.scale(scale, scale);
-  drawScene(ctx, scene);
+  drawScene(ctx, scene, options);
   return canvas;
 }
 
-export async function exportScenePng(scene: Scene, filename = "calcmaster-graph.png"): Promise<string> {
-  const canvas = renderSceneToCanvas(scene, 2);
+export async function exportScenePng(
+  scene: Scene,
+  filename = "calcmaster-graph.png",
+  options: { transparent?: boolean } = {}
+): Promise<string> {
+  const canvas = renderSceneToCanvas(scene, 2, options);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("PNG encoding failed");
   return saveFile(filename, blob);
@@ -765,13 +1496,21 @@ export async function exportScenePdf(scene: Scene, filename = "calcmaster-graph.
   return saveFile(filename, blob);
 }
 
-export const kindLabel = (kind: LayerKind): string =>
-  kind === "function"
-    ? "y = f(x)"
-    : kind === "parametric"
-      ? "parametric"
-      : kind === "polar"
-        ? "polar"
-        : kind === "implicit"
-          ? "implicit"
-          : "scatter";
+export const kindLabel = (kind: LayerKind): string => {
+  switch (kind) {
+    case "function":
+      return "y = f(x)";
+    case "parametric":
+      return "parametric";
+    case "polar":
+      return "polar";
+    case "implicit":
+      return "implicit";
+    case "inequality":
+      return "inequality";
+    case "slope":
+      return "slope field";
+    default:
+      return "scatter";
+  }
+};

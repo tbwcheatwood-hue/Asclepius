@@ -1,6 +1,6 @@
 // Matrix workspace: two editable matrices and the usual decompositions.
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Matrix,
   addM,
@@ -19,6 +19,15 @@ import {
   trace,
   transpose
 } from "../lib/matrix";
+import {
+  cancelCompute,
+  computeRuntime,
+  isComputeCancelled,
+  isComputeStale,
+  runCompute
+} from "../lib/computeBridge";
+import { loadMatrix, saveMatrix } from "../lib/panelState";
+import { MathDisplay } from "./MathDisplay";
 import { Card, Field, Note } from "./ui";
 
 const blank = (n: number, fill = "0"): string[][] =>
@@ -51,11 +60,24 @@ interface Output {
 }
 
 export function MatrixPanel() {
-  const [dim, setDim] = useState(3);
-  const [a, setA] = useState<string[][]>(seedA(3));
-  const [b, setB] = useState<string[][]>(seedB(3));
+  const stored = useMemo(loadMatrix, []);
+  const [dim, setDim] = useState(stored?.dim ?? 3);
+  const [a, setA] = useState<string[][]>(stored?.a ?? seedA(3));
+  const [b, setB] = useState<string[][]>(stored?.b ?? seedB(3));
+
+  useEffect(() => {
+    saveMatrix({ dim, a, b });
+  }, [dim, a, b]);
   const [power, setPower] = useState("2");
   const [output, setOutput] = useState<Output | null>(null);
+  const requestRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (requestRef.current !== null) cancelCompute(requestRef.current);
+    },
+    []
+  );
 
   const resize = (n: number) => {
     setDim(n);
@@ -106,6 +128,65 @@ export function MatrixPanel() {
         note: error instanceof Error ? error.message : "The operation failed."
       });
     }
+  };
+
+  // Large powers go to the compute bridge: Rust in the desktop build, a Web
+  // Worker in the browser. A failing runtime falls back to the local routine.
+  const powerOffThread = () => {
+    const A = parse(a);
+    if (!valid(A)) {
+      setOutput({ title: "A^n", body: "—", note: "Every cell must contain a valid number." });
+      return;
+    }
+    const exponent = Number(power.trim());
+    if (!Number.isInteger(exponent) || Math.abs(exponent) > 32) {
+      setOutput({
+        title: "A^n",
+        body: "—",
+        note: "Enter an integer exponent between −32 and 32; negative exponents invert A first."
+      });
+      return;
+    }
+    if (exponent < 0 && !matrixPower(A, -1)) {
+      setOutput({
+        title: `A^${exponent}`,
+        body: "—",
+        note: "A is singular, so a negative power does not exist."
+      });
+      return;
+    }
+    const request = runCompute(
+      { kind: "matrixPower", matrix: A, exponent },
+      {
+        onStale: () =>
+          setOutput({ title: `A^${exponent}`, body: "—", note: "Superseded by a newer request." })
+      }
+    );
+    requestRef.current = request.id;
+    setOutput({ title: `A^${exponent}`, body: "Computing off the UI thread…" });
+    request.promise
+      .then((result) => {
+        if (requestRef.current !== request.id) return;
+        setOutput({
+          title: `A^${exponent}`,
+          body: formatMatrix(result as Matrix),
+          note: `Computed off the UI thread (${computeRuntime()}); exponentiation by squaring.`
+        });
+      })
+      .catch((error: unknown) => {
+        if (requestRef.current !== request.id) return;
+        if (isComputeStale(error) || isComputeCancelled(error)) return;
+        const fallback = matrixPower(A, exponent);
+        setOutput({
+          title: `A^${exponent}`,
+          body: fallback ? formatMatrix(fallback) : "—",
+          note: fallback
+            ? `Off-thread compute failed (${
+                error instanceof Error ? error.message : "unknown reason"
+              }); computed locally instead.`
+            : "A is singular, so a negative power does not exist."
+        });
+      });
   };
 
   const matrixGrid = (
@@ -287,24 +368,7 @@ export function MatrixPanel() {
               aria-label="Matrix power exponent"
             />
           </Field>
-          <button
-            className="btn btn-sm"
-            onClick={() =>
-              compute("A^n", (A) => {
-                const exponent = Number(power.trim());
-                if (!Number.isInteger(exponent)) {
-                  throw new Error("Enter an integer exponent; negative exponents invert A first.");
-                }
-                const result = matrixPower(A, exponent);
-                if (!result) throw new Error("A is singular, so a negative power does not exist.");
-                return {
-                  title: `A^${exponent}`,
-                  body: formatMatrix(result),
-                  note: "Exponentiation by squaring; n = 0 returns the identity."
-                };
-              })
-            }
-          >
+          <button className="btn btn-sm" onClick={powerOffThread}>
             A^n
           </button>
           <button
@@ -367,6 +431,7 @@ export function MatrixPanel() {
       <Card title={output ? output.title : "Output"}>
         {output ? (
           <>
+            <MathDisplay source={output.title} />
             <div className="matrix-out">{output.body}</div>
             {output.note ? (
               <div style={{ marginTop: 10 }}>
