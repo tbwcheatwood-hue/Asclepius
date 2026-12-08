@@ -3,31 +3,40 @@
 Everything on this page is already installed and configured on this computer.
 You do not need to understand MCP to use it.
 
-**Two lines you will use most:**
+**Two commands you will use most:**
 
 ```bash
 cd /home/livingroom/JAWBS
-./scripts/mcp_doctor.sh          # "is everything working?"
+./scripts/start_stack.sh         # start the IDE backend if needed, then health-check
 ```
 
 ```bash
-gemini                           # start Gemini with the bridge available
+./scripts/antigravity-bridge     # start Antigravity (Google's Gemini client) with the bridge
 ```
+
+> **`./scripts/gemini-bridge` no longer works.** Google retired the free personal
+> login the `gemini` CLI used; it now exits with *"This client is no longer
+> supported for Gemini Code Assist for individuals."* Antigravity is Google's
+> replacement, it is already signed in on this machine, and the same bridge is
+> registered there. §4 and §9 cover it.
+
+`./scripts/start_stack.sh status` checks without starting anything;
+`./scripts/start_stack.sh stop` shuts the IDE backend down cleanly.
 
 ---
 
 ## 1. What is connected to what
 
 ```
-Gemini CLI ──┐
+Antigravity ──┐
              ├──> tim-bridge (MCP, stdio) ──> /home/livingroom/JAWBS
 Freebuff  ───┘        17 tools                  (files, git, tasks, servers)
                                     │
                                     └──> MCP IDE backend  http://127.0.0.1:8787
 ```
 
-- **tim-bridge** is not a daemon. Gemini and Freebuff each start it when they
-  need it and it exits afterwards. There is nothing to keep running for the
+- **tim-bridge** is not a daemon. Antigravity and Freebuff each start it when
+  they need it and it exits afterwards. There is nothing to keep running for the
   bridge itself.
 - **The IDE backend** *is* a background service on port 8787. It serves
   `tim_lab_mcp_ide.html` and records every tool call in an audit log.
@@ -41,13 +50,16 @@ Freebuff  ───┘        17 tools                  (files, git, tasks, serv
 | IDE backend URL | http://127.0.0.1:8787 |
 | IDE service | `tim-mcp-ide.service` (systemd user unit) |
 | IDE log | `/home/livingroom/JAWBS/data/ide_service.log` |
-| Gemini CLI | `gemini` (v0.72.1) — MCP protocol `2025-11-25` |
-| Gemini config | `~/.gemini/settings.json` (server name `tim-bridge`) |
-| Gemini model | `gemini-3-flash-preview` (free tier; verified working — see §9 for the quota caveat) |
+| Gemini client in use | `agy` — Antigravity CLI at `~/.gemini/bin/agy` (self-updating; 1.5.26 now), signed in |
+| Antigravity launcher | `/home/livingroom/JAWBS/scripts/antigravity-bridge` |
+| Antigravity MCP config | `~/.gemini/config/mcp_config.json` (server `tim-bridge`, enabled) |
+| Gemini CLI (retired) | `gemini` (v0.72.1) — installed, but its login no longer works (§9) |
+| Gemini CLI config | `~/.gemini/settings.json` (server name `tim-bridge`) |
 | Freebuff config | `~/.agents/mcp.json` (server name `tim-bridge`) |
 | Freebuff approvals | `~/.freebuff/mcp.json` (created by Desktop after you approve) |
 | Protocol check | `scripts/mcp_probe.py` (real handshake + real tool calls) |
 | Write switch | `scripts/mcp_write_toggle.sh` (OFF right now) |
+| Start / stop helper | `scripts/start_stack.sh` (`up` / `status` / `stop`) |
 | Audit log | `/home/livingroom/JAWBS/data/bridge_audit.jsonl` |
 | Task results | `/home/livingroom/JAWBS/data/bridge_runs.jsonl` |
 
@@ -77,16 +89,17 @@ cd /home/livingroom/JAWBS
 You want the last line to be `RESULT: healthy`. It checks the bridge launcher,
 the IDE service, Gemini's server list and the Freebuff config.
 
-Check Gemini on its own:
+Check the client's own server list:
 
 ```bash
-gemini mcp list
+~/.gemini/bin/agy mcp list
 ```
 
 Expected:
 
 ```
-✓ tim-bridge: /home/livingroom/JAWBS/scripts/run_bridge.sh  (stdio) - Connected
+NAME        TYPE   STATUS   COMMAND/URL
+tim-bridge  stdio  enabled  /home/livingroom/JAWBS/scripts/run_bridge.sh
 ```
 
 Prove the tools actually run (a `Connected` line alone does not):
@@ -108,10 +121,11 @@ Start it in the workspace and just ask:
 
 ```bash
 cd /home/livingroom/JAWBS
-gemini
+./scripts/antigravity-bridge
 ```
 
-Gemini will ask your permission before it runs a bridge tool that changes
+The prompts below name the tools, not the client, so they work unchanged.
+Antigravity will ask your permission before it runs a bridge tool that changes
 anything. Read the prompt and choose **Allow** (or **Allow once**). Choosing Deny
 is always safe — the tool simply does not run.
 
@@ -143,13 +157,15 @@ the pytest summary line and exit code.
 Non-interactive one-shot (useful in scripts):
 
 ```bash
-./scripts/gemini-bridge -p "Use tim-bridge ide_status and report reachable + version"
+./scripts/antigravity-bridge -p "Use tim-bridge ide_status and report reachable + version"
 ```
 
-`scripts/gemini-bridge` is a two-line wrapper that starts Gemini with
-`--model gemini-3-flash-preview --allowed-mcp-server-names tim-bridge`. Use it
-instead of plain `gemini` while the free-tier quota on the other models is
-exhausted (§9).
+`scripts/antigravity-bridge` starts `agy` in this workspace and pre-approves
+**only the 13 read-only bridge tools** for the session. That matters in `-p`
+(headless) mode, where `agy` cannot ask for permission and would otherwise deny
+every MCP call. The four write/run tools are left out on purpose: a headless run
+cannot use them, and an interactive run still asks. The bridge's own
+`BRIDGE_READ_ONLY=true` gate stays as a second barrier.
 
 > If Gemini answers without calling a tool, say "use the tim-bridge MCP tool
 > <name> now" — it sometimes tries to answer from context first.
@@ -224,23 +240,43 @@ To test it by hand:
 /home/livingroom/JAWBS/scripts/run_bridge.sh --selftest
 ```
 
-**Everything after a reboot**: the IDE service starts automatically when you log
-in. Gemini and Freebuff start the bridge on demand. Just run
-`./scripts/mcp_doctor.sh` to confirm.
+**Everything after a reboot**: the IDE service is enabled and starts when you log
+in. Gemini and Freebuff start the bridge on demand. To start and confirm in one
+step, run `./scripts/start_stack.sh` (it reuses the running service instead of
+starting a second copy, waits for `/api/health`, then runs the full check).
 
 ---
 
 ## 7. Freebuff side
 
-Freebuff reads MCP servers from `~/.agents/mcp.json` at startup. It is already
-configured with `tim-bridge` in read-only mode.
+Freebuff reads MCP servers from `~/.agents/mcp.json` at startup, and it is
+already configured with `tim-bridge` in read-only mode. **One manual step is
+still outstanding:** Desktop keeps its own approvals in `~/.freebuff/mcp.json`,
+that file does not exist on this machine yet, so this Freebuff session has no
+`tim-bridge` tools. It is not a configuration error — nothing starts until you
+approve it once in the UI.
 
-- **First time / after editing that file:** quit Freebuff completely
-  (`Ctrl+Q` or ✕ in the tray) and reopen it, then ask:
-  *"Use the tim-bridge MCP tool bridge_health and show the result."*
+1. Left rail → **Integrations** → **Custom**.
+2. `tim-bridge` shows as *Needs approval* → **Review**.
+3. Choose **Run it and show me its tools**, then pick the tools it may use
+   (*Safe only* leaves out the write/execute tools, which are refused anyway).
+4. Ask in a chat: *"Use the tim-bridge MCP tool bridge_health and show the
+   result."*
+
+Freebuff's agent does not see all 17 tools at once: it has `search_mcp_tools`
+to find a tool by description and `call_mcp_tool` to invoke one, and it re-checks
+the permission on every call. Asking in plain language works.
+
+- Desktop and the CLI share `~/.agents/mcp.json`, but `~/.freebuff/mcp.json` is
+  Desktop-only state. The CLI trusts `~/.agents` without a prompt.
 - Freebuff also has its own built-in file and terminal tools, so the bridge is
   mainly how it reaches the same *execution* results Gemini sees.
-- Both assistants work on the same folders. They do not control each other.
+- Both assistants work on the same folders. They do not control each other,
+  and neither needs a second copy of a project.
+
+**Gemini inside Freebuff is not Gemini CLI.** Freebuff can run a Gemini model
+as a model, and separately it can call the bridge as an MCP server. Having the
+Gemini panel open grants no MCP tools; the bridge entry above is what does.
 
 ---
 
@@ -296,20 +332,22 @@ its own authentication — a cloud dependency this setup deliberately avoids. Us
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `gemini mcp list` says `Disconnected` | launcher not executable or venv deleted | `chmod +x scripts/run_bridge.sh`; check `tim-mcp-bridge/.venv/bin/python` exists |
+| `agy mcp list` shows no `tim-bridge` | it was removed from Antigravity | re-add it: `~/.gemini/bin/agy mcp add --env BRIDGE_WORKSPACE=/home/livingroom/JAWBS --env BRIDGE_READ_ONLY=true --env BRIDGE_WRITE_ALLOW=mcp-integration-test --env BRIDGE_KILL_SWITCH=false --env BRIDGE_IDE_URL=http://127.0.0.1:8787 tim-bridge /home/livingroom/JAWBS/scripts/run_bridge.sh` |
+| `agy mcp list` says `Disconnected` | launcher not executable or venv deleted | `chmod +x scripts/run_bridge.sh`; check `tim-mcp-bridge/.venv/bin/python` exists |
 | `ide_status` → `reachable: false` | IDE service stopped | `systemctl --user start tim-mcp-ide` |
 | Bridge answers `READ_ONLY` | read-only policy on | see §5 |
 | Bridge answers `APPROVAL_REQUIRED` | `approve=true` missing | repeat the call with `approve=true` |
 | Bridge answers `WRITE_SCOPE` | path outside `mcp-integration-test` | edit there, or add the project to `BRIDGE_WRITE_ALLOW` |
-| Gemini: `404 ... no longer available` | retired model | use `./scripts/gemini-bridge` (pins `gemini-3-flash-preview`) |
-| Gemini: `429 ... limit: 0 ... free_tier_requests` | that model's *daily* free quota is gone | `gemini-3.8-flash` and `gemini-3.1-pro` are exhausted on this account right now; `gemini-3-flash-preview` still answers. Use `./scripts/gemini-bridge`, or wait for the reset |
-| Gemini: `429 quota exceeded` (per minute) | free-tier rate limit | wait ~60 s, shorten the prompt, or `/model` to another model |
+| `This client is no longer supported for Gemini Code Assist for individuals` | Google retired the free personal login the `gemini` CLI used | use `./scripts/antigravity-bridge` — the same bridge is already registered in Antigravity (§4) |
+| Antigravity: `a tool required the "mcp" permission ... auto-denied` | headless `agy` cannot prompt for permission | use `./scripts/antigravity-bridge` (it passes the read-only allow-list), or add rules under `permissions.allow` |
+| Antigravity: "no output produced" on a write tool | the launcher deliberately does not pre-approve write tools | that is the design; run interactively and answer the prompt, or enable writes (§12) |
+| Antigravity: quota exhausted | weekly Gemini allowance on this account | `~/.gemini/bin/agy usage` shows what is left; wait for the reset |
 | Gemini: `503 high demand` | Google-side spike | retry in a minute |
 | Gemini never calls the tool | it answered from memory | say "use the tim-bridge MCP tool X now" |
 | Freebuff shows no bridge tools | app started before config existed | quit Freebuff fully and reopen |
 | Port 8787 already in use | another process took it | `ss -ltnp \| grep 8787` then stop that, or set `IDE_PORT` in the systemd unit |
 | Gemini: `Tool execution denied by policy. Modifying build configuration files...` | Gemini's own policy engine, not the bridge | write build files interactively (answer the prompt), or use a normal file like `conftest.py` |
-| `gemini mcp list` takes a long time | it spawns each server to test it | that is normal; the doctor allows 90 s |
+| `agy mcp list` takes a long time | it spawns each server to test it | that is normal; the doctor allows 60 s |
 
 If something is stuck, run `./scripts/mcp_doctor.sh` first — it names the failing
 piece.
@@ -320,8 +358,8 @@ piece.
 
 1. Log in (the IDE service starts automatically).
 2. Open a terminal: `cd /home/livingroom/JAWBS && ./scripts/mcp_doctor.sh`.
-3. Start `gemini`. If it cannot see `tim-bridge`, run
-   `gemini mcp list` — it should re-connect by itself.
+3. Start `./scripts/antigravity-bridge`. If it cannot see `tim-bridge`, run
+   `~/.gemini/bin/agy mcp list` — it should list it as enabled.
 4. If Freebuff was closed, open it and ask for `bridge_health`.
 
 If the IDE service did not start after login:
@@ -340,10 +378,12 @@ systemctl --user enable --now tim-mcp-ide
 ├── GEMINI_STARTUP_PROMPT.md          ← paste into Gemini at session start
 ├── FREEBUFF_MAINTENANCE_PROMPT.md    ← paste into Freebuff for upkeep
 ├── scripts/run_bridge.sh             ← MCP launcher (clients spawn this)
+├── scripts/start_stack.sh            ← start / status / stop helper
 ├── scripts/run_ide.sh                ← IDE backend launcher
 ├── scripts/mcp_doctor.sh             ← health check
 ├── scripts/mcp_probe.py              ← real MCP handshake + tool calls
-├── scripts/gemini-bridge             ← Gemini with the bridge and a working model
+├── scripts/antigravity-bridge        ← Antigravity CLI with the read-only bridge tools pre-approved
+├── scripts/gemini-bridge             ← retired: the `gemini` CLI can no longer sign in
 ├── scripts/mcp_write_toggle.sh       ← controlled write access (OFF)
 ├── tim-mcp-bridge/src/bridge/        ← the bridge (server.py, workspace.py)
 ├── tim-mcp-bridge/tests/             ← bridge tests

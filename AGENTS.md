@@ -12,7 +12,7 @@ The maintained sub-projects:
 | `k80-investig/` | Tesla K80 / Linux GPU driver investigation: recorded diagnostic baselines and system-state logs | shell, gcc, markdown |
 | `k80-investig-tools/` | Diagnostic tools that produce those baselines: CUDA/Vulkan/driver probes in C | gcc, CUDA, Vulkan |
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
-| `tim-mcp-bridge/` | Local stdio MCP bridge exposing the workspace and IDE backend to Gemini CLI and Freebuff | Python 3, `mcp` SDK, pytest |
+| `tim-mcp-bridge/` | Local stdio MCP bridge exposing the workspace and IDE backend to Antigravity CLI, Freebuff and the retired Gemini CLI | Python 3, `mcp` SDK, pytest |
 
 Other top-level directories are further, independent experiments; do not assume
 one sub-project's conventions apply to another.
@@ -52,9 +52,19 @@ still load a kernel.
 cd tim-mcp-bridge
 ./.venv/bin/python -m pytest tests -q        # contract tests, real files/subprocesses
 ../scripts/run_bridge.sh --selftest         # print the tool surface and policy
+../scripts/run_bridge_http.sh --selftest    # read-only Streamable HTTP surface (Gemini)
 ../scripts/mcp_probe.py                     # real MCP handshake + real tool calls
 ../scripts/mcp_doctor.sh                    # bridge, protocol, policy, IDE, clients
+../scripts/start_stack.sh                   # start IDE backend if needed, then check
+../scripts/antigravity-bridge -p "..."      # agy + tim-bridge, read-only tools pre-approved
 ```
+
+`scripts/run_bridge_http.sh` is a separate, deliberately read-only process that
+serves the same tools over Streamable HTTP behind OAuth 2.1, for Google Gemini
+Connected Apps. It never registers the write/execute tools, refuses to start
+without `BRIDGE_HTTP_OWNER_SECRET`, and binds to loopback. The stdio launcher
+and `~/.gemini/settings.json` are untouched by it. See
+`tim-mcp-bridge/docs/GEMINI_CONNECTED_APPS.md`.
 
 Clients spawn `scripts/run_bridge.sh`, which sets `PYTHONPATH` and the
 `BRIDGE_*` policy variables; never hard-code those in a client's MCP config

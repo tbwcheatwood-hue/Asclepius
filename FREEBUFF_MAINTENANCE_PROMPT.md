@@ -20,15 +20,25 @@ do not rebuild it, and do not add a dashboard, a framework or a cloud service.
   `PYTHONPATH`, `BRIDGE_WORKSPACE`, `BRIDGE_READ_ONLY`, `BRIDGE_WRITE_ALLOW`.
 - `scripts/mcp_probe.py` — real MCP handshake + real tool calls over stdio. This
   is the authoritative "is it actually working" check.
+- `scripts/start_stack.sh` — `up` (start the IDE backend only if it is not
+  already answering, wait for `/api/health`, then run the doctor), `status`
+  (doctor only), `stop` (clean shutdown of `tim-mcp-ide.service`).
 - `scripts/mcp_write_toggle.sh` — `status` / `prepare` / `enable --i-authorize` /
   `disable`. Currently `BRIDGE_READ_ONLY=true` in both client configs.
-- `scripts/gemini-bridge` — starts Gemini pinned to `gemini-3-flash-preview`,
-  the only model on this account with free-tier quota left today.
+- `scripts/antigravity-bridge` — starts Antigravity CLI (`agy`) in this
+  workspace and pre-approves only the 13 read-only bridge tools, so `-p` runs
+  work headless. Write/run tools stay unapproved on purpose.
+- `scripts/gemini-bridge` — RETIRED. Google discontinued the individual Code
+  Assist login the `gemini` CLI uses; every run exits with "This client is no
+  longer supported…" before any model call. Antigravity is the replacement.
 - `scripts/run_ide.sh` + systemd user unit `tim-mcp-ide.service` — IDE backend on
   `127.0.0.1:8787`, serving `tim_lab_mcp_ide.html`.
 - `src/ide_server/` — the IDE backend (FastAPI) and its own MCP client, with 65
   tests in `tests/ide_server/`.
-- `~/.gemini/settings.json` — Gemini MCP entry `tim-bridge`.
+- `~/.gemini/settings.json` — Gemini CLI MCP entry `tim-bridge` (that CLI can
+  no longer sign in; the entry is still used by the doctor and the tests).
+- `~/.gemini/config/mcp_config.json` — Antigravity MCP entry `tim-bridge`
+  (managed with `agy mcp add|list|enable|disable`).
 - `~/.agents/mcp.json` — Freebuff MCP entry `tim-bridge`.
 - `data/bridge_audit.jsonl`, `data/bridge_runs.jsonl` — evidence, append-only.
 
@@ -58,8 +68,9 @@ tim-mcp-bridge/.venv/bin/python -m pytest tim-mcp-bridge/tests -q
 **Diagnosis order when the bridge "is not working"**
 1. `scripts/mcp_probe.py` → the single best signal. It fails loudly and names
    the step (handshake, tools/list, or one tool call).
-2. `gemini mcp list` → `Disconnected`? Check `scripts/run_bridge.sh` is
-   executable and `tim-mcp-bridge/.venv/bin/python` exists.
+2. `~/.gemini/bin/agy mcp list` → no `tim-bridge` row, or `Disconnected`? Check
+   `scripts/run_bridge.sh` is executable and `tim-mcp-bridge/.venv/bin/python`
+   exists.
 3. `scripts/run_bridge.sh --selftest` → prints JSON with `tools` and `policy`.
    If this fails, the launcher or venv is broken, not MCP.
 4. `curl -s http://127.0.0.1:8787/api/health` → IDE service. Restart with

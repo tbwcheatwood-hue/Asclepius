@@ -15,10 +15,10 @@ of guessing.
 - OS: Ubuntu 26.04.1 LTS, user `livingroom`
 - Workspace root: `/home/livingroom/JAWBS` (about 20 independent sub-projects)
 - IDE backend: `http://127.0.0.1:8787` (service `tim-mcp-ide`, audit on)
-- Model: `gemini-3-flash-preview`, free tier — keep prompts tight and avoid
-  re-reading large files you already have. Other models on this account
-  (`gemini-3.8-flash`, `gemini-3.1-pro`) are out of free-tier quota and return
-  429; do not switch to them expecting better results today.
+- Client: Antigravity CLI (`agy`, started with `./scripts/antigravity-bridge`).
+  The old `gemini` CLI can no longer sign in — Google retired the individual
+  Code Assist login. Keep prompts tight and avoid re-reading large files you
+  already have; the account has a weekly quota.
 - Bridge MCP protocol version: `2025-11-25` (transport: stdio, 17 tools).
 
 **Tools available from tim-bridge**
@@ -36,7 +36,8 @@ of guessing.
 - `bridge_health` → `read_only: true`, IDE reachable
 - `ide_list_projects` → 20 projects under `/home/livingroom/JAWBS`
 - `ide_list_tasks mcp-integration-test` → one task, `pytest`
-- `ide_git_status` → real branch and 54 changed entries
+- `ide_git_status` → the real branch and live changed-file count (quote what the
+  tool returns; the number moves as you work, so never assume one)
 - `ide_read_file mcp-integration-test/app.py` → real content, sha256 starts `25adaf59`
 
 **How to work**

@@ -83,9 +83,29 @@ if srv:
     env = srv.get("env", {})
     print("  [info]   read_only=%s write_allow=%s" % (env.get("BRIDGE_READ_ONLY"), env.get("BRIDGE_WRITE_ALLOW")))
 PY
-  info "model: use scripts/gemini-bridge (pins gemini-3-flash-preview, which has quota)"
+  info "note: this CLI's individual login is retired by Google; the working client is Antigravity below"
 else
   bad "gemini CLI not on PATH"
+fi
+
+echo
+echo "-- Antigravity CLI (agy) --"
+AGY_BIN="${AGY_BIN:-$HOME/.gemini/bin/agy}"
+if [ -x "$AGY_BIN" ]; then
+  ok "agy $("$AGY_BIN" --version 2>/dev/null | head -1)"
+  if timeout 60 "$AGY_BIN" mcp list 2>&1 | grep -qE '^tim-bridge[[:space:]]+stdio[[:space:]]+enabled'; then
+    ok "Antigravity sees tim-bridge MCP server (enabled)"
+  else
+    bad "Antigravity has no enabled tim-bridge server (run: $AGY_BIN mcp list)"
+  fi
+  LAUNCHER="$(cd "$(dirname "$0")" && pwd)/antigravity-bridge"
+  if [ -x "$LAUNCHER" ]; then
+    ok "launcher: scripts/antigravity-bridge (13 read-only tools pre-approved)"
+  else
+    bad "scripts/antigravity-bridge is missing or not executable"
+  fi
+else
+  info "Antigravity CLI not installed at $AGY_BIN (optional)"
 fi
 
 echo
