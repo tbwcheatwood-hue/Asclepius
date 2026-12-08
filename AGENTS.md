@@ -12,6 +12,7 @@ The maintained sub-projects:
 | `k80-investig/` | Tesla K80 / Linux GPU driver investigation: recorded diagnostic baselines and system-state logs | shell, gcc, markdown |
 | `k80-investig-tools/` | Diagnostic tools that produce those baselines: CUDA/Vulkan/driver probes in C | gcc, CUDA, Vulkan |
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
+| `tim-mcp-bridge/` | Local stdio MCP bridge exposing the workspace and IDE backend to Gemini CLI and Freebuff | Python 3, `mcp` SDK, pytest |
 
 Other top-level directories are further, independent experiments; do not assume
 one sub-project's conventions apply to another.
@@ -44,6 +45,22 @@ Warnings are part of the build: `-Wall -Wextra` clean is the bar for a change.
 `k80_cuda_test.cu` is compiled with `nvcc`; the committed `k80_kernels.ptx` is a
 build artifact that is checked in on purpose so a machine without `nvcc` can
 still load a kernel.
+
+### `tim-mcp-bridge/`
+
+```bash
+cd tim-mcp-bridge
+./.venv/bin/python -m pytest tests -q        # contract tests, real files/subprocesses
+../scripts/run_bridge.sh --selftest         # print the tool surface and policy
+../scripts/mcp_probe.py                     # real MCP handshake + real tool calls
+../scripts/mcp_doctor.sh                    # bridge, protocol, policy, IDE, clients
+```
+
+Clients spawn `scripts/run_bridge.sh`, which sets `PYTHONPATH` and the
+`BRIDGE_*` policy variables; never hard-code those in a client's MCP config
+(Gemini blocks dangerous env overrides such as `PYTHONPATH`). The IDE backend in
+`src/ide_server/` is served by the user unit `tim-mcp-ide.service` on
+`127.0.0.1:8787`, and its suite runs with `.venv/bin/python -m pytest tests/ide_server`.
 
 ### `evolutionary_tree_spiral/`
 
