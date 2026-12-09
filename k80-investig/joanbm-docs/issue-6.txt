@@ -1,0 +1,66 @@
+--- 2026-02-06 | ltpitt | [open] Anyone tried this on Linux Mint 22.3?
+Hi all,
+
+my life was ugly and sad with my study pc not allowing me to even install recent version of node or python (among others) so I switched to Linux Mint 22.3
+
+The happiest dude in the planet except this infamous story about driver for my gtx760 not working on newer kernels.
+Then I found this website but I am a bit scared for ruining a perfect install...
+
+Did anyone try it on Mint?
+
+Thanks!
+
+--- comments:
+--- 2026-03-08 | joanbm | (comment)
+I gave it a quick try, and I believe it should work fine.
+
+--- 2026-04-30 | GLideKS | (comment)
+Some weeks ago I had Linux Mint 22.3 with my EVGA GTX 650 1GB (Kepler series, 470.xx). These patches works fine and I was able to run the nvidia driver on linux kernel 6.19. No idea about kernel 7.0 tho but should work fine.
+
+--- 2026-06-03 | possiblemeatball | (comment)
+Running an HP branded Quadro K1100M on Linux Mint 22.3 -- Canonical just sunset their packaged nvidia 470 driver today, so I gave this a shot. Here's my two cents: it works like it did before. I needed to reinstall the `nvidia-prime` and `nvidia-prime-applet` packages for my hybrid graphics setup, they do not depend on any nvidia drivers though so it worked out alright. Your mileage may vary. You are unlikely to delete your data but you may break your Xorg.
+
+edit about kernels: i cannot run anything higher than kernel 6.8.x on this laptop due to a driver bug in recent kernel versions but i was able to load the nvidia module on 7.0.0-14 (latest hardware enablement kernel)
+
+--- 2026-06-30 | Fede2782 | (comment)
+Works perfectly, tried on 6.17 on Lenovo Ideapad 100 with Nvidia 920M. However, I'm currently using a custom patched one based on Debian patches + the DESCRIPTION patch from RPM Fusion 470xx-akmod repository. I'll soon test on the 7.0 HWE kernel and see what happens.
+
+--- 2026-10-31 | Quarkin | (comment)
+i am using  22.3 (updated from 21.3 as mentioned in the mint website to retain 6.8 kernel and not enable HWE). CONFIGURATION - I3-4130, GT710 AND 8GB DDR3 RAM. 470 driver works out of the box without any issues (acceleration enabled) with 6.8 generic kernel
+make sure u update from 21.3 or 22.1 dont install mint 22.3 directly
+
+--- 2026-11-01 | megvadulthangya | (comment)
+Bro! If you need latest things use a rolling release OS like manjaro. That has mhwd Which detects and install nvidia drivers out of the box. You dont need to do anything even the live os is loading the the driver. (Or use Garuda)
+
+--- 2026-11-02 | Quarkin | (comment)
+> 7\. Bro! If you need latest things use a rolling release OS like manjaro. That has mhwd Which detects and install nvidia drivers out of the box. You dont need to do anything even the live os is loading the the driver. (Or use Garuda)
+
+While mhwd works great for modern GPUs, that doesn't apply to legacy Kepler hardware like the GT 710 (and other 700 series cards). Manjaro and Arch have dropped pre-compiled 470 drivers from their official repositories, meaning mhwd either fails or forces you into compiling community AUR packages (nvidia-470xx-dkms). On rolling releases that push bleeding-edge kernels (6.12+/7.0) on a weekly basis, every update risks breaking the abandoned 470 C shim and leaving you at a black screen until a new patch lands. Combined with rolling distros defaulting to Wayland which Kepler's 470 driver cannot handle properly running Linux Mint on a locked 6.8 kernel with a native X11 session is vastly more stable than troubleshooting weekly rolling breakage on 14-year-old hardware.
+
+wayland breaks in kepler... stick to x11 as much as possible
+
+--- 2026-11-02 | megvadulthangya | (comment)
+@Quarkin ! Thats Tottaly fals information! Stop it! :)
+"Manjaro and Arch have dropped pre-compiled 470 drivers from their official repositories, "
+
+In the official manjaro repos still the oldest legacy drivers are 390 Look [here](https://manjaristas.org/branch_compare?q=nvidia-)!, and has a project, a respin which has even legacy 340 support out of the box... based on debian patchsets.
+For more info look into [this](https://forum.manjaro.org/t/nvidia-340-108-390-157-legacy-drivers-debian-based-patchset-complete-package-set-mhwd-integration-and-live-isos/) topic.
+
+--- 2026-11-04 | Quarkin | (comment)
+> 9\. In the official manjaro repos still the oldest legacy drivers are 390 Look [here](https://manjaristas.org/branch_compare?q=nvidia-)!, and has a project, a respin which has even legacy 340 support out of the box... based on debian patchsets.
+
+hello @megvadulthangya , I appreciate you linking the project and clearing that up! Porting Debian's patchset over to mhwd for legacy 340/390/470 support is a seriously impressive initiative. Thanks for taking the time to share the resource and put it on my radar.
+
+--- 2026-11-04 | megvadulthangya | (comment)
+You are welcome! Thank you for the kind words!
+BTW Joan's work is in the official repo... In the [470](https://code.manjaro.org/packages/PKGBUILDs/src/branch/main/extra/nvidia-470xx-utils) branch and backported to 390 or 1-1
+
+--- 2026-11-05 | Quarkin | (comment)
+> You are welcome! Thank you for the kind words! BTW Joan's work is in the official repo... In the [470](https://code.manjaro.org/packages/PKGBUILDs/src/branch/main/extra/nvidia-470xx-utils) branch and backported to 390 or 1-1
+
+Thank u so much sir. I went through all of it and also used AI a bit to understand stuff (as I am only a law student, although I had a keen interest in tech, I never made it that far cus I was weak in maths). The more I read about ur work and joanbm's work, the more astonished I get and the deeper I delve into ur work, the more I feel like I know so little. Words can't describe the praise I have for u & ur work, but that's all I have to give in exchange for ur contribution: huge respect for u along with all the work u have done across all verticals. From the bottom of my heart I say this to u, "thank u for everything u have done for us and this community"
+
+--- 2026-11-09 | megvadulthangya | (comment)
+NoPe! I cant accept that!
+But those words can be true on @anbe42 he is the maintaner of debian nvidia340/390 he do that 10 or more or who knows how many years ago...
+

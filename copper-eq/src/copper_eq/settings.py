@@ -22,7 +22,13 @@ class Settings:
     smoothing: float = 0.6
     window_geometry: str = ""
     start_minimized: bool = False
+    minimize_to_tray: bool = False
+    restore_on_start: bool = True
     last_rate: int = 48000
+    snap_frequency: bool = False
+    meter_decay: float = 20.0
+    meter_hold: float = 1.2
+    spectrum_floor: float = -96.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -34,7 +40,13 @@ class Settings:
             "smoothing": self.smoothing,
             "window_geometry": self.window_geometry,
             "start_minimized": self.start_minimized,
+            "minimize_to_tray": self.minimize_to_tray,
+            "restore_on_start": self.restore_on_start,
             "last_rate": self.last_rate,
+            "snap_frequency": self.snap_frequency,
+            "meter_decay": self.meter_decay,
+            "meter_hold": self.meter_hold,
+            "spectrum_floor": self.spectrum_floor,
         }
 
     @classmethod
@@ -63,10 +75,29 @@ class Settings:
             settings.smoothing = 0.6
         settings.window_geometry = str(data.get("window_geometry") or "")
         settings.start_minimized = bool(data.get("start_minimized", False))
+        settings.minimize_to_tray = bool(data.get("minimize_to_tray", False))
+        settings.restore_on_start = bool(data.get("restore_on_start", True))
+        settings.snap_frequency = bool(data.get("snap_frequency", False))
         try:
             settings.last_rate = int(data.get("last_rate") or 48000)
         except (TypeError, ValueError):
             settings.last_rate = 48000
+        settings.last_rate = settings.last_rate if 8000 <= settings.last_rate <= 384000 else 48000
+        try:
+            settings.meter_decay = float(data.get("meter_decay", 20.0))
+        except (TypeError, ValueError):
+            settings.meter_decay = 20.0
+        settings.meter_decay = min(60.0, max(3.0, settings.meter_decay))
+        try:
+            settings.meter_hold = float(data.get("meter_hold", 1.2))
+        except (TypeError, ValueError):
+            settings.meter_hold = 1.2
+        settings.meter_hold = min(10.0, max(0.0, settings.meter_hold))
+        try:
+            settings.spectrum_floor = float(data.get("spectrum_floor", -96.0))
+        except (TypeError, ValueError):
+            settings.spectrum_floor = -96.0
+        settings.spectrum_floor = min(-20.0, max(-140.0, settings.spectrum_floor))
         return settings
 
 

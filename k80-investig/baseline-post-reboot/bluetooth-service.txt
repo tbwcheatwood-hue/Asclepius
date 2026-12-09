@@ -1,0 +1,26 @@
+# date: 2026-11-24T13:36:24-05:00
+# command: systemctl status bluetooth --no-pager
+● bluetooth.service - Bluetooth service
+     Loaded: loaded (/usr/lib/systemd/system/bluetooth.service; enabled; preset: enabled)
+     Active: active (running) since Tue 2026-11-24 13:27:55 EST; 8min ago
+ Invocation: c6b72627fe7f456a9f4884b3a0746f52
+       Docs: man:bluetoothd(8)
+   Main PID: 1761 (bluetoothd)
+     Status: "Running"
+      Tasks: 1 (limit: 36691)
+     Memory: 3.6M (peak: 4.6M)
+        CPU: 454ms
+     CGroup: /system.slice/bluetooth.service
+             └─1761 /usr/libexec/bluetooth/bluetoothd
+
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/aptx_ll_1
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/aptx_ll_0
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/aptx_ll_duplex_1
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/aptx_ll_duplex_0
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/faststream
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSink/opus_05
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/opus_05
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Nov 24 13:28:19 livingroom-MS-7E51 bluetoothd[1761]: Endpoint registered: sender=:1.103 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+# exit: 0

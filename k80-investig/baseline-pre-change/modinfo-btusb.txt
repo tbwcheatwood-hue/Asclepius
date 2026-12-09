@@ -1,0 +1,57 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: sh -c modinfo btusb | grep -vE "^(signer|sig_key|sig_hashalgo|retpoline)|^\s+[0-9A-F:]{20,}$"
+filename:       /lib/modules/7.0.0-44-generic/kernel/drivers/bluetooth/btusb.ko.zst
+license:        GPL
+version:        0.8
+description:    Generic Bluetooth USB driver ver 0.8
+author:         Marcel Holtmann <marcel@holtmann.org>
+srcversion:     4B2BD2C14BA4918C28E7208
+alias:          usb:v8087p0A5Ad*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v0930p*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v413Cp*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v13D3p*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v050Dp*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v0B05p*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v0A5Cp*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v04CAp*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v0489p*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v0BB4p*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v105Bp*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v19FFp0239d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v0C10p0000d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v0BDBp1002d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v044Ep3002d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v044Ep3001d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v04BFp030Ad*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v057Cp3800d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp8281d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp821Ad*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp821Fd*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp821Bd*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp8218d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp8215d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp8213d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v0A5Cp21E1d*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v0E8Dp763Fd*dc*dsc*dp*ic*isc*ip*in*
+alias:          usb:v05ACp*d*dc*dsc*dp*icFFisc01ip01in*
+alias:          usb:v*p*d*dc*dsc*dp*icE0isc01ip01in*
+alias:          usb:v*p*d*dcE0dsc01dp04ic*isc*ip*in*
+alias:          usb:v*p*d*dcE0dsc01dp01ic*isc*ip*in*
+alias:          usb:v0471p0215d*dc*dsc*dp*icFFiscFFipFFin*
+alias:          of:N*T*Cusb4ca,301aC*
+alias:          of:N*T*Cusb4ca,301a
+alias:          of:N*T*Cusbcf3,e300C*
+alias:          of:N*T*Cusbcf3,e300
+alias:          of:N*T*Cusb1286,204eC*
+alias:          of:N*T*Cusb1286,204e
+depends:        bluetooth,btmtk,btintel,btbcm,btrtl
+intree:         Y
+name:           btusb
+vermagic:       7.0.0-44-generic SMP preempt mod_unload modversions 
+sig_id:         PKCS#7
+signature:      A1:B8:53:3D:DF:C0:CF:21:0A:36:9A:37:72:46:DA:99:0A:D1:9D:12:
+parm:           disable_scofix:Disable fixup of wrong SCO buffer size (bool)
+parm:           force_scofix:Force fixup of wrong SCO buffers size (bool)
+parm:           enable_autosuspend:Enable USB autosuspend by default (bool)
+parm:           reset:Send HCI reset command on initialization (bool)
+# exit: 0

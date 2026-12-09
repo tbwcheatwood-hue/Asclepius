@@ -1,0 +1,27 @@
+--- 2025-10-05 | kenzokuken | [open] Game crashes with the driver as of kernel 6.17
+Hi, the driver works well with my OS, Ubuntu 25.10 in terms of providing basic graphical support for day-to-day purposes but when it comes to gaming, it crashes almost immediately upon launch. Is there any fixes that you could provide on your end to resolve the matter? I've included some logging to help you have a better understanding on the issue. Thank you for your time.
+
+On PCSX2:
+`/usr/lib/x86_64-linux-gnu/gio/modules/libdconfsettings.so: undefined symbol: g_assertion_message_cmpint
+Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libdconfsettings.so
+/usr/lib/x86_64-linux-gnu/gvfs/libgvfscommon.so: undefined symbol: g_task_set_static_name
+Failed to load module: /usr/lib/x86_64-linux-gnu/gio/modules/libgvfsdbus.so
+*************** Unhandled SIGSEGV at 0x76ef55963cc3 ***************
+  0x005d22056f75f9 LogCallstack [/home/runner/work/pcsx2/pcsx2/build/../common/CrashHandler.cpp:284]
+  0x005d22056f74e3 CrashSignalHandler [/home/runner/work/pcsx2/pcsx2/build/../common/CrashHandler.cpp:315]
+  0x005d2205715483 SignalHandler [/home/runner/work/pcsx2/pcsx2/build/../common/Linux/LnxHostSys.cpp:341]
+  0x0076f0aea45f5f [./signal/../sysdeps/unix/sysv/linux/x86_64/libc_sigaction.c:0]
+  0x0076ef55963cc3
+  0x0076ef55b76566
+  0x0076ef55b77bf6
+  0x0076ef55b83fb0
+  0x0076ef574a528e
+  0x0076ef754bd634
+  0x005d22051292b3 CreateSwapChain [/home/runner/work/pcsx2/pcsx2/build/../pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp:418]
+  0x005d2205128e0a Create [/home/runner/work/pcsx2/pcsx2/build/../pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp:145]
+  0x005d22050fb3c0 CreateDeviceAndSwapChain [/home/runner/work/pcsx2/pcsx2/build/../pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp:2574]
+  0x005d22050fb3c0 Create [/home/runner/work/pcsx2/pcsx2/build/../pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp:2038]
+  0
+[...truncated 4667 chars...]
+
+--- comments:

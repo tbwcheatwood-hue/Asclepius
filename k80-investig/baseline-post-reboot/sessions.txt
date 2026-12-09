@@ -1,0 +1,9 @@
+# date: 2026-11-24T13:36:24-05:00
+# command: sh -c loginctl list-sessions --no-pager; echo "SSH_CONNECTION=${SSH_CONNECTION:-<unset>}"
+SESSION  UID USER       SEAT  LEADER CLASS   TTY  IDLE SINCE
+      2 1000 livingroom seat0 3864   user    tty2 no   -
+      3 1000 livingroom -     4119   manager -    no   -
+
+2 sessions listed.
+SSH_CONNECTION=<unset>
+# exit: 0

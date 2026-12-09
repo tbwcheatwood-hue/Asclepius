@@ -1,0 +1,336 @@
+class_name MuseumView
+extends Node3D
+
+## The inspection station.
+##
+## One documented object, lit properly, with three hotspots. The object is a
+## photograph of a museum object, not a 3D scan, and the app says so in the
+## panel. The camera orbits a small arc so the surface stays readable.
+
+signal hotspot_activated(hotspot_id: String)
+signal view_changed()
+
+const LAYER_MUSEUM := 2
+const ORIGIN := Vector3(0.0, -6000.0, 0.0)
+const PHOTO_HEIGHT := 3.77
+const PHOTO_WIDTH := 2.55
+const MIN_DISTANCE := 4.6
+const MAX_DISTANCE := 9.5
+
+var camera: Camera3D
+var media: Dictionary = {}
+var reduced_motion := false
+
+var _photo: MeshInstance3D
+var _panel: MeshInstance3D
+var _plinth: MeshInstance3D
+var _hotspot_root: Node3D
+var _hotspots: Array = []
+var _lights: Array = []
+var _yaw := 0.0
+var _pitch := 0.0
+var _distance := 7.0
+var _dragging := false
+var _idle_time := 0.0
+var _has_photo := false
+
+
+func _ready() -> void:
+	position = ORIGIN
+	_build_room()
+	_build_camera()
+	_build_lights()
+	_apply_camera()
+
+
+func _build_room() -> void:
+	_panel = MeshInstance3D.new()
+	_panel.name = "BackPanel"
+	var panel_mesh := BoxMesh.new()
+	panel_mesh.size = Vector3(3.5, 4.85, 0.08)
+	_panel.mesh = panel_mesh
+	_panel.position = Vector3(0.0, 0.05, -0.16)
+	var panel_material := StandardMaterial3D.new()
+	panel_material.albedo_color = Color(0.055, 0.062, 0.075)
+	panel_material.roughness = 0.92
+	panel_material.metallic = 0.0
+	_panel.material_override = panel_material
+	_panel.layers = LAYER_MUSEUM
+	add_child(_panel)
+
+	_photo = MeshInstance3D.new()
+	_photo.name = "ObjectPhoto"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(PHOTO_WIDTH, PHOTO_HEIGHT)
+	_photo.mesh = quad
+	_photo.position = Vector3(0.0, 0.05, 0.0)
+	_photo.layers = LAYER_MUSEUM
+	add_child(_photo)
+
+	_plinth = MeshInstance3D.new()
+	_plinth.name = "Plinth"
+	var plinth_mesh := BoxMesh.new()
+	plinth_mesh.size = Vector3(3.1, 0.10, 0.85)
+	_plinth.mesh = plinth_mesh
+	_plinth.position = Vector3(0.0, -2.10, 0.30)
+	var plinth_material := StandardMaterial3D.new()
+	plinth_material.albedo_color = Color(0.12, 0.115, 0.105)
+	plinth_material.roughness = 0.55
+	_plinth.material_override = plinth_material
+	_plinth.layers = LAYER_MUSEUM
+	add_child(_plinth)
+
+	_hotspot_root = Node3D.new()
+	_hotspot_root.name = "Hotspots"
+	_hotspot_root.position = Vector3(0.0, 0.05, 0.02)
+	add_child(_hotspot_root)
+
+
+func _build_camera() -> void:
+	camera = Camera3D.new()
+	camera.name = "InspectionCamera"
+	camera.fov = 38.0
+	camera.near = 0.05
+	camera.far = 100.0
+	camera.cull_mask = LAYER_MUSEUM
+	camera.current = false
+	add_child(camera)
+
+
+func _build_lights() -> void:
+	var key := SpotLight3D.new()
+	key.name = "KeyLight"
+	key.position = Vector3(-2.4, 2.7, 3.2)
+	key.light_color = Color(1.0, 0.94, 0.85)
+	key.light_energy = 22.0
+	key.spot_range = 14.0
+	key.spot_angle = 34.0
+	key.spot_attenuation = 0.9
+	key.light_cull_mask = LAYER_MUSEUM
+	key.shadow_enabled = true
+	add_child(key)
+	key.look_at(global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP)
+	_lights.append(key)
+
+	var fill := OmniLight3D.new()
+	fill.name = "FillLight"
+	fill.position = Vector3(2.5, -0.4, 2.4)
+	fill.light_color = Color(0.62, 0.75, 1.0)
+	fill.light_energy = 4.5
+	fill.omni_range = 9.0
+	fill.light_cull_mask = LAYER_MUSEUM
+	add_child(fill)
+	_lights.append(fill)
+
+	var wash := OmniLight3D.new()
+	wash.name = "FrontWash"
+	wash.position = Vector3(0.0, 0.6, 2.9)
+	wash.light_color = Color(1.0, 0.97, 0.92)
+	wash.light_energy = 3.0
+	wash.omni_range = 7.0
+	wash.light_cull_mask = LAYER_MUSEUM
+	add_child(wash)
+	_lights.append(wash)
+
+	var rim := OmniLight3D.new()
+	rim.name = "RimLight"
+	rim.position = Vector3(0.6, 1.9, -2.2)
+	rim.light_color = Color(0.85, 0.9, 1.0)
+	rim.light_energy = 7.0
+	rim.omni_range = 8.0
+	rim.light_cull_mask = LAYER_MUSEUM
+	add_child(rim)
+	_lights.append(rim)
+
+
+func set_media(new_media: Dictionary) -> void:
+	media = new_media
+	_has_photo = false
+	if media.is_empty():
+		_photo.visible = false
+		_clear_hotspots()
+		return
+	var path := str(media.get("file", ""))
+	if path.is_empty() or not ResourceLoader.exists(path):
+		_photo.visible = false
+		_clear_hotspots()
+		return
+	var texture := load(path)
+	if not (texture is Texture2D):
+		_photo.visible = false
+		_clear_hotspots()
+		return
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = texture
+	material.roughness = 0.62
+	material.metallic = 0.0
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	# A low emission keeps the label text readable in a dim room, like a lit case.
+	material.emission_enabled = true
+	material.emission_texture = texture
+	material.emission_energy_multiplier = 0.16
+	_photo.material_override = material
+	_photo.visible = true
+	_has_photo = true
+	_build_hotspots()
+	reset_view()
+
+
+func _clear_hotspots() -> void:
+	for node in _hotspots:
+		if is_instance_valid(node["node"]):
+			node["node"].queue_free()
+	_hotspots.clear()
+
+
+func _build_hotspots() -> void:
+	_clear_hotspots()
+	for hotspot in media.get("hotspots", []):
+		var pos: Array = hotspot.get("pos", [0.5, 0.5])
+		var local := Vector3((float(pos[0]) - 0.5) * PHOTO_WIDTH, (0.5 - float(pos[1])) * PHOTO_HEIGHT, 0.01)
+		var node := Node3D.new()
+		node.position = local
+		node.name = "Hotspot_%s" % str(hotspot.get("id", "?"))
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.042
+		torus.outer_radius = 0.058
+		torus.rings = 24
+		torus.ring_segments = 8
+		ring.mesh = torus
+		ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		var ring_material := StandardMaterial3D.new()
+		ring_material.albedo_color = Color(1.0, 0.80, 0.38, 0.9)
+		ring_material.emission_enabled = true
+		ring_material.emission = Color(1.0, 0.72, 0.25)
+		ring_material.emission_energy_multiplier = 1.4
+		ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring.material_override = ring_material
+		ring.layers = LAYER_MUSEUM
+		node.add_child(ring)
+		var label := Label3D.new()
+		label.text = str(hotspot.get("marker", "•"))
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.pixel_size = 0.0022
+		label.font_size = 40
+		label.modulate = Color(1.0, 0.9, 0.62)
+		label.outline_size = 10
+		label.outline_modulate = Color(0.05, 0.04, 0.02, 0.9)
+		label.position = Vector3(0.0, 0.10, 0.02)
+		label.layers = LAYER_MUSEUM
+		node.add_child(label)
+		_hotspot_root.add_child(node)
+		_hotspots.append({"id": str(hotspot.get("id", "")), "node": node})
+
+
+func hotspot_screen_positions() -> Array:
+	var result: Array = []
+	for entry in _hotspots:
+		var node: Node3D = entry["node"]
+		if not is_instance_valid(node):
+			continue
+		result.append({
+			"id": entry["id"],
+			"screen": camera.unproject_position(node.global_position),
+			"behind": camera.is_position_behind(node.global_position),
+		})
+	return result
+
+
+func set_camera_active(active: bool) -> void:
+	camera.current = active
+	if active:
+		_apply_camera()
+
+
+func set_reduced_motion(enabled: bool) -> void:
+	reduced_motion = enabled
+	if enabled:
+		_yaw = 0.0
+		_pitch = 0.0
+		_apply_camera()
+
+
+func reset_view() -> void:
+	_yaw = 0.0
+	_pitch = 0.0
+	_distance = 7.0
+	_apply_camera()
+
+
+## The panel takes the left third of the window, so aim slightly left of the
+## object: the object then sits in the visual centre of the free space.
+func _look_target() -> Vector3:
+	return global_position + Vector3(-0.55, 0.05, 0.0)
+
+
+func _apply_camera() -> void:
+	if camera == null:
+		return
+	_yaw = clampf(_yaw, -0.42, 0.42)
+	_pitch = clampf(_pitch, -0.24, 0.24)
+	_distance = clampf(_distance, MIN_DISTANCE, MAX_DISTANCE)
+	var offset := Vector3(
+		sin(_yaw) * _distance,
+		sin(_pitch) * _distance * 0.8,
+		cos(_yaw) * cos(_pitch) * _distance
+	)
+	camera.position = offset
+	camera.look_at(_look_target(), Vector3.UP)
+	view_changed.emit()
+
+
+func _process(delta: float) -> void:
+	if camera == null or not camera.current:
+		return
+	if reduced_motion:
+		return
+	_idle_time += delta
+	# A slow, small drift. It is off in the reduced-motion route.
+	if not _dragging:
+		var drift := sin(_idle_time * 0.22) * 0.035
+		camera.position = Vector3(
+			sin(_yaw + drift) * _distance,
+			sin(_pitch) * _distance * 0.8,
+			cos(_yaw + drift) * cos(_pitch) * _distance
+		)
+		camera.look_at(_look_target(), Vector3.UP)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if camera == null or not camera.current:
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_dragging = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_distance *= 0.92
+			_apply_camera()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_distance *= 1.08
+			_apply_camera()
+	elif event is InputEventMouseMotion and _dragging:
+		var mm := event as InputEventMouseMotion
+		_yaw -= mm.relative.x * 0.0035
+		_pitch -= mm.relative.y * 0.0025
+		_apply_camera()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).keycode
+		match key:
+			KEY_LEFT:
+				_yaw += 0.05
+				_apply_camera()
+			KEY_RIGHT:
+				_yaw -= 0.05
+				_apply_camera()
+			KEY_UP:
+				_pitch += 0.04
+				_apply_camera()
+			KEY_DOWN:
+				_pitch -= 0.04
+				_apply_camera()
+			KEY_R:
+				reset_view()

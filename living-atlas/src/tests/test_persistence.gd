@@ -1,0 +1,33 @@
+class_name TestPersistence
+extends RefCounted
+
+## Saved state is local, versioned, atomic enough for this app, and holds no key.
+
+
+func run(t: AtlasTestContext) -> void:
+	t.begin("persistence")
+
+	var directory := OS.get_user_data_dir().path_join("test_runs")
+	DirAccess.make_dir_recursive_absolute(directory)
+	Persistence.directory_override = directory
+
+	var state := {"context": {"exhibit_id": "ex_pacific_pulse", "timeline_year": 1884}, "route": "museum"}
+	t.equal(Persistence.save_state(state), OK, "state writes")
+	var restored := Persistence.load_state()
+	t.equal(restored.get("route", ""), "museum", "the route is restored")
+	t.equal(restored.get("context", {}).get("timeline_year", 0), 1884, "the year is restored")
+
+	Persistence.save_settings({"provider_id": "openai", "model": "gpt-4o-mini", "api_key": "sk-should-not-be-written", "secret_note": "no"})
+	var settings := Persistence.load_settings()
+	t.equal(settings.get("provider_id", ""), "openai", "non-secret settings are saved")
+	t.falsy(settings.has("api_key"), "an api_key is never written")
+	t.falsy(settings.has("secret_note"), "a field named like a secret is dropped")
+
+	var file := FileAccess.open(directory.path_join("state.json"), FileAccess.WRITE)
+	file.store_string("{not json")
+	file.close()
+	t.equal(Persistence.load_state(), {}, "a corrupt state file is ignored, not fatal")
+	Persistence.directory_override = ""
+	DirAccess.remove_absolute(directory.path_join("state.json"))
+	DirAccess.remove_absolute(directory.path_join("settings.json"))
+	DirAccess.remove_absolute(directory)

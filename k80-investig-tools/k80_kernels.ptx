@@ -1,0 +1,93 @@
+//
+// k80_kernels.ptx - two small PTX kernels for a driver-only compute test.
+//
+//   k80_add : c[i] = a[i] + b[i] for i < n            (correctness check)
+//   k80_spin: each thread runs `iters` dependent FMAs  (sustained load / throughput)
+//
+// Written by hand for sm_37 (Tesla K80). The driver's JIT compiles this at run time,
+// so no CUDA toolkit is needed. ISA version 5.0 is old enough for every Kepler driver.
+//
+.version 5.0
+.target sm_37
+.address_size 64
+
+//
+// .visible .entry k80_add(.param .u64 a, .param .u64 b, .param .u64 c, .param .u32 n)
+//
+.visible .entry k80_add(
+    .param .u64 a,
+    .param .u64 b,
+    .param .u64 c,
+    .param .u32 n
+)
+{
+    .reg .pred %p<2>;
+    .reg .b32  %r<7>;
+    .reg .b64  %rd<10>;
+    .reg .f32  %f<4>;
+
+    ld.param.u64 %rd1, [a];
+    ld.param.u64 %rd2, [b];
+    ld.param.u64 %rd3, [c];
+    ld.param.u32 %r1, [n];
+
+    // i = blockIdx.x * blockDim.x + threadIdx.x
+    mov.u32     %r2, %ctaid.x;
+    mov.u32     %r3, %ntid.x;
+    mov.u32     %r4, %tid.x;
+    mad.lo.s32  %r5, %r2, %r3, %r4;
+    setp.ge.s32 %p1, %r5, %r1;
+    @%p1 bra    ADD_DONE;
+
+    mul.wide.s32 %rd4, %r5, 4;
+    add.s64      %rd5, %rd1, %rd4;
+    add.s64      %rd6, %rd2, %rd4;
+    add.s64      %rd7, %rd3, %rd4;
+    ld.global.f32 %f1, [%rd5];
+    ld.global.f32 %f2, [%rd6];
+    add.f32      %f3, %f1, %f2;
+    st.global.f32 [%rd7], %f3;
+
+ADD_DONE:
+    ret;
+}
+
+//
+// .visible .entry k80_spin(.param .u64 out, .param .u32 iters)
+// x starts at the thread index; each iteration does x = x * 1.0000001 + 1.0
+//
+.visible .entry k80_spin(
+    .param .u64 out,
+    .param .u32 iters
+)
+{
+    .reg .pred %p<2>;
+    .reg .b32  %r<7>;
+    .reg .b64  %rd<5>;
+    .reg .f32  %f<3>;
+
+    ld.param.u64 %rd1, [out];
+    ld.param.u32 %r1, [iters];
+
+    mov.u32     %r2, %ctaid.x;
+    mov.u32     %r3, %ntid.x;
+    mov.u32     %r4, %tid.x;
+    mad.lo.s32  %r5, %r2, %r3, %r4;
+
+    cvt.rn.f32.s32 %f1, %r5;
+    mov.f32     %f2, 0f3F800000;           // 1.0f
+    mov.u32     %r2, 0;                    // loop counter
+
+SPIN_LOOP:
+    setp.ge.s32 %p1, %r2, %r1;
+    @%p1 bra    SPIN_DONE;
+    fma.rn.f32  %f1, %f1, 0f3F800001, %f2; // x = x * 1.0000001f + 1.0f
+    add.s32     %r2, %r2, 1;
+    bra         SPIN_LOOP;
+
+SPIN_DONE:
+    mul.wide.s32   %rd2, %r5, 4;
+    add.s64        %rd3, %rd1, %rd2;
+    st.global.f32  [%rd3], %f1;
+    ret;
+}

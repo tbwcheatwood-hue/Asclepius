@@ -1,0 +1,509 @@
+{
+  "pack_id": "pacific",
+  "pack_version": "1.0.0",
+  "title": "Pacific voyaging and language transmission",
+  "curated_by": "Living Atlas curator notes, v1.0.0",
+  "reviewed_on": "2026-12-09",
+  "review_note": "First reviewed pack. One exhibit, three published studies, one documented museum object. No generated content.",
+  "themes": [
+    {"id": "language_transmission", "label": "Language transmission"},
+    {"id": "voyaging", "label": "Voyaging"},
+    {"id": "exchange", "label": "Exchange"},
+    {"id": "food_and_farming", "label": "Food and farming"},
+    {"id": "material_techniques", "label": "Material techniques"}
+  ],
+  "regions": [
+    {"id": "remote_oceania", "label": "Remote Oceania"},
+    {"id": "near_oceania", "label": "Near Oceania"},
+    {"id": "taiwan_wallacea", "label": "Taiwan and Wallacea"},
+    {"id": "global", "label": "Global comparison"}
+  ],
+  "sources": [
+    {
+      "id": "src_gray2009",
+      "title": "Language phylogenies reveal expansion pulses and pauses in Pacific settlement",
+      "authors": "Gray RD, Drummond AJ, Greenhill SJ",
+      "year": 2009,
+      "container": "Science",
+      "volume": "323",
+      "issue": "5913",
+      "pages": "479-483",
+      "doi": "10.1126/science.1168953",
+      "url": "https://doi.org/10.1126/science.1168953",
+      "license": "Publisher copyright (AAAS). Cited only.",
+      "reuse": "Citation only. This app quotes at most one short sentence and reproduces no figure, table or full text.",
+      "kind": "journal_article"
+    },
+    {
+      "id": "src_greenhill2010",
+      "title": "How accurate and robust are the phylogenetic estimates of Austronesian language relationships?",
+      "authors": "Greenhill SJ, Drummond AJ, Gray RD",
+      "year": 2010,
+      "container": "PLOS ONE",
+      "volume": "5",
+      "issue": "3",
+      "pages": "e9573",
+      "doi": "10.1371/journal.pone.0009573",
+      "url": "https://doi.org/10.1371/journal.pone.0009573",
+      "license": "Open access, Creative Commons Attribution (as published).",
+      "reuse": "Quotation with attribution. No figure reproduced.",
+      "kind": "journal_article"
+    },
+    {
+      "id": "src_dplace2016",
+      "title": "D-PLACE: A global database of cultural, linguistic and environmental diversity",
+      "authors": "Kirby KR, Gray RD, Greenhill SJ, et al.",
+      "year": 2016,
+      "container": "PLOS ONE",
+      "volume": "11",
+      "issue": "7",
+      "pages": "e0158391",
+      "doi": "10.1371/journal.pone.0158391",
+      "url": "https://doi.org/10.1371/journal.pone.0158391",
+      "license": "Open access, Creative Commons Attribution (as published).",
+      "reuse": "Quotation with attribution. No figure reproduced.",
+      "kind": "journal_article"
+    },
+    {
+      "id": "src_dplace_site",
+      "title": "D-PLACE project description (About page)",
+      "authors": "D-PLACE project",
+      "year": 2026,
+      "container": "d-place.org",
+      "url": "https://d-place.org/about",
+      "license": "Project website; cited only.",
+      "reuse": "Short quotation with attribution. Accessed 2026-12-09.",
+      "kind": "website",
+      "access_note": "Accessed 2026-12-09. The page states its own limits; those are quoted in the passage below."
+    },
+    {
+      "id": "src_kirby2008",
+      "title": "Cumulative cultural evolution in the laboratory: An experimental approach to the origins of structure in human language",
+      "authors": "Kirby S, Cornish H, Smith K",
+      "year": 2008,
+      "container": "PNAS",
+      "volume": "105",
+      "issue": "31",
+      "pages": "10681-10686",
+      "doi": "10.1073/pnas.0707835105",
+      "url": "https://doi.org/10.1073/pnas.0707835105",
+      "license": "Publisher copyright (PNAS). Cited only.",
+      "reuse": "Citation only. One short sentence quoted; no figure or full text reproduced.",
+      "kind": "journal_article"
+    },
+    {
+      "id": "src_etnografiska_chart",
+      "title": "Stick chart, Marshall Islands, collected 1884 - Etnografiska museet, Stockholm (photograph by Daderot, 2014)",
+      "authors": "Daderot (photograph); Etnografiska museet, Stockholm (object)",
+      "year": 2014,
+      "container": "Wikimedia Commons",
+      "url": "https://commons.wikimedia.org/wiki/File:Stick_chart,_Marshall_Islands,_collected_1884_-_Etnografiska_museet_-_Stockholm,_Sweden_-_DSC00854.JPG",
+      "license": "CC0 1.0 public domain dedication (photograph).",
+      "reuse": "CC0: reuse without permission. Credit line is still shown.",
+      "kind": "museum_record",
+      "access_note": "Record photographed 2014-09-16; object collected 1884. The record gives no statement about what the chart was used for."
+    }
+  ],
+  "studies": [
+    {
+      "id": "study_gray2009",
+      "source_id": "src_gray2009",
+      "asked": "Did the Austronesian languages spread from Taiwan in a rapid series of expansions, or slowly from Wallacea (the 'slow-boat' model)?",
+      "measured": "Lexical data for 400 Austronesian languages, analysed with Bayesian phylogenetic methods. Island settlement dates were used to calibrate the tree.",
+      "concluded": "The tree places the origin in Taiwan at about 5,200 years before present, and supports expansion pulses separated by pauses rather than a slow spread.",
+      "does_not_establish": "It does not show a route, date a landing, or identify who travelled. A language tree describes the descent of vocabulary, not the movement of people. It also does not replace archaeology or community history."
+    },
+    {
+      "id": "study_greenhill2010",
+      "source_id": "src_greenhill2010",
+      "asked": "Are the Austronesian language trees robust to the choice of calibration, and do they agree with the subgroupings proposed by historical linguists?",
+      "measured": "Tree-comparison metrics between the Bayesian trees and traditional subgroupings, plus a re-estimate of the expansion age using only the most robust calibrations.",
+      "concluded": "The trees were highly congruent with traditional subgroupings, and the age estimates stayed robust under the restricted calibrations.",
+      "does_not_establish": "It compares the trees to linguistic classifications, not to archaeological or genetic data. Agreement between two linguistic methods is still linguistic evidence."
+    },
+    {
+      "id": "study_dplace2016",
+      "source_id": "src_dplace2016",
+      "asked": "Can cultural, linguistic, environmental and geographic data for the world's societies be joined in one comparative database that acknowledges shared ancestry?",
+      "measured": "A database linking cultural variables for more than 1,400 societies to places, languages, language phylogenies and environment. Each coded value is tagged with the date it refers to and the ethnographic source.",
+      "concluded": "The database makes it possible to compare cultural traits while accounting for common descent and geography.",
+      "does_not_establish": "The sample is not a census. Coverage is uneven between regions, most descriptions come from 19th and early 20th century ethnography, and a missing value means 'not recorded in this sample', not 'absent in the past'."
+    },
+    {
+      "id": "study_kirby2008",
+      "source_id": "src_kirby2008",
+      "asked": "Can cultural transmission by itself produce structure in a language, without a designer?",
+      "measured": "Iterated-learning experiments: participants learned an artificial language, and that participant's output became the input for the next participant.",
+      "concluded": "The transmitted languages became easier to learn and increasingly structured over generations.",
+      "does_not_establish": "It does not explain the history of any real language. It is a laboratory task with a small invented vocabulary and a few participants, not a model of a whole speech community."
+    }
+  ],
+  "places": [
+    {"id": "place_taiwan", "label": "Taiwan", "region": "taiwan_wallacea", "lat": 23.6, "lon": 120.9, "precision_km": 120, "note": "Island of Taiwan. The language tree places the root of the Austronesian family here."},
+    {"id": "place_philippines", "label": "Philippines (Luzon)", "region": "taiwan_wallacea", "lat": 16.6, "lon": 121.3, "precision_km": 220, "note": "Northern Philippines, one region on the inferred path in the tree paper."},
+    {"id": "place_vanuatu", "label": "Vanuatu", "region": "remote_oceania", "lat": -16.3, "lon": 168.4, "precision_km": 180, "note": "Island group in Remote Oceania."},
+    {"id": "place_fiji", "label": "Fiji", "region": "remote_oceania", "lat": -17.8, "lon": 178.0, "precision_km": 180, "note": "Island group in Remote Oceania; the exhibit's geographic centre."},
+    {"id": "place_tonga", "label": "Tonga", "region": "remote_oceania", "lat": -21.1, "lon": -175.2, "precision_km": 150, "note": "Island group in Remote Oceania, east of the 180-degree meridian."},
+    {"id": "place_samoa", "label": "Samoa", "region": "remote_oceania", "lat": -13.8, "lon": -172.1, "precision_km": 150, "note": "Island group in Remote Oceania."},
+    {"id": "place_hawaii", "label": "Hawaiian Islands", "region": "remote_oceania", "lat": 20.6, "lon": -156.3, "precision_km": 300, "note": "Northern Polynesian group. Not dated by this exhibit."},
+    {"id": "place_marshalls", "label": "Marshall Islands", "region": "remote_oceania", "lat": 7.1, "lon": 171.2, "precision_km": 400, "note": "Micronesian group where the museum object was collected in 1884. The record does not name the island."}
+  ],
+  "lab_activities": [
+    {
+      "id": "lab_iterated_learning",
+      "model_id": "iterated_learning",
+      "title": "Iterated learning",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_kirby2008",
+      "summary": "Pass a small invented vocabulary from learner to learner and watch expressivity, transmission accuracy and structural regularity."
+    },
+    {
+      "id": "lab_contact_diffusion",
+      "model_id": "contact_diffusion",
+      "title": "Contact diffusion",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "",
+      "summary": "Spread a variant over a contact network and watch coverage and diversity."
+    },
+    {
+      "id": "lab_cumulative_innovation",
+      "model_id": "cumulative_innovation",
+      "title": "Cumulative innovation",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "",
+      "summary": "Copy a toolkit with imperfect transmission and add new elements."
+    }
+  ],
+  "exhibits": [
+    {
+      "id": "ex_pacific_pulse",
+      "title": "Pulses and pauses: languages across the Pacific",
+      "theme": "language_transmission",
+      "region": "remote_oceania",
+      "summary": "A language tree built from 400 Austronesian languages suggests a fast series of expansions from Taiwan, with pauses between them. The same tree does not show a route, and one museum chart from 1884 does not tell us what its shells mark. This exhibit keeps those three kinds of evidence apart.",
+      "date_range": {"start": -3200, "end": 1884, "basis": "earliest rounded divergence estimate in the language tree to the year the museum object was collected. This is the window the exhibit covers, not one dated event."},
+      "location": {"lat": -17.8, "lon": 178.0, "precision_km": 2500, "status": "approximate: a centroid for Remote Oceania, not a site"},
+      "boundary_note": "The region label covers island groups in Remote Oceania. It is a working label for this exhibit, not a political border and not a line drawn on the globe. Language families cross it.",
+      "study_ids": ["study_gray2009", "study_greenhill2010", "study_dplace2016", "study_kirby2008"],
+      "place_ids": ["place_taiwan", "place_philippines", "place_vanuatu", "place_fiji", "place_tonga", "place_samoa", "place_hawaii", "place_marshalls"],
+      "lab_activity": "lab_iterated_learning",
+      "gaps": [
+        {"id": "gap_first_arrival", "title": "No first-arrival dates", "text": "This exhibit does not date the first arrival of people on any island. That needs archaeology, and no archaeological source is in this pack yet."},
+        {"id": "gap_identities", "title": "No claim about identity", "text": "It does not say how anyone identified themselves, what they called themselves, or which language they spoke day to day. Language, ancestry and identity are different things."},
+        {"id": "gap_object_use", "title": "No account of use", "text": "The object record does not describe how this chart was taught or used, so the exhibit does not either."},
+        {"id": "gap_route", "title": "No recorded voyage", "text": "No source here is a ship's log, a navigator's account or a dated landing. The line on the globe is a schematic, not a route."}
+      ],
+      "claims": [
+        {
+          "id": "claim_taiwan_origin",
+          "text": "A Bayesian analysis of basic vocabulary from 400 Austronesian languages places their common origin in Taiwan at about 5,200 years before present.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": -3200, "end": -3200, "basis": "the authors' headline estimate of about 5,200 years before present, rounded. This app does not restate their credible interval."},
+          "source_ids": ["src_gray2009"],
+          "locator": "Abstract and Results",
+          "competing": ["An older spread from Wallacea (the 'slow-boat' model) is the rival hypothesis tested in the paper."],
+          "short_label": "Origin in Taiwan, ~5,200 BP"
+        },
+        {
+          "id": "claim_pulse_pause",
+          "text": "The tree supports expansion pulses separated by pauses. The authors report that their analysis is incompatible with the slow-boat model for these data.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": -3400, "end": -3000, "basis": "the window around the headline expansion estimate. The paper reports the expansion as a process, not one date."},
+          "source_ids": ["src_gray2009", "src_greenhill2010"],
+          "locator": "Abstract (both papers); Greenhill et al. 2010 Abstract",
+          "competing": ["A slow spread from Wallacea remains a named rival, though these authors reject it."],
+          "short_label": "Pulses, not one wave"
+        },
+        {
+          "id": "claim_tree_not_a_route",
+          "text": "A language phylogeny is built from lexical data and estimates divergence times. It is evidence about the descent of vocabulary, not a record of a voyage.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "high",
+          "date_range": {"start": -3200, "end": -3000, "basis": "the same window as the tree estimate it describes."},
+          "source_ids": ["src_gray2009", "src_greenhill2010"],
+          "locator": "Abstract (both papers)",
+          "competing": [],
+          "short_label": "A tree is not a track"
+        },
+        {
+          "id": "claim_dplace_scope",
+          "text": "D-PLACE joins cultural, linguistic and environmental data for more than 1,400 societies, and tags each cultural description with a date and an ethnographic source.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "high",
+          "date_range": {"start": 2016, "end": 2016, "basis": "the publication year of the database paper."},
+          "source_ids": ["src_dplace2016", "src_dplace_site"],
+          "locator": "Abstract; d-place.org/about",
+          "competing": [],
+          "short_label": "A comparative database"
+        },
+        {
+          "id": "claim_sample_limits",
+          "text": "The D-PLACE sample is not a census. Most cultural descriptions come from 19th and early 20th century ethnography (pre-1950), and coverage differs between regions.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "high",
+          "date_range": {"start": 2016, "end": 2016, "basis": "the project's own description of its sources."},
+          "source_ids": ["src_dplace2016", "src_dplace_site"],
+          "locator": "d-place.org/about; Methods",
+          "competing": [],
+          "short_label": "A bounded sample"
+        },
+        {
+          "id": "claim_object_record",
+          "text": "This chart is recorded as a stick chart from the Marshall Islands, collected in 1884, and held by the Museum of Ethnography in Stockholm.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": 1884, "end": 1884, "basis": "the collection year in the museum record."},
+          "source_ids": ["src_etnografiska_chart"],
+          "locator": "Object record, Wikimedia Commons file page",
+          "competing": [],
+          "short_label": "Documented object, 1884"
+        },
+        {
+          "id": "claim_object_gap",
+          "text": "The record used here does not state what each shell on the chart marks, or which island it came from. This exhibit does not fill that gap.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": 1884, "end": 1884, "basis": "the record describes the object as collected in 1884."},
+          "source_ids": ["src_etnografiska_chart"],
+          "locator": "Object record, Wikimedia Commons file page",
+          "competing": [],
+          "short_label": "What the record does not say"
+        },
+        {
+          "id": "claim_iterated_structure",
+          "text": "In iterated-learning experiments, languages passed from learner to learner became easier to learn and more structured over generations.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 2008, "end": 2008, "basis": "the publication year of the experiment."},
+          "source_ids": ["src_kirby2008"],
+          "locator": "Abstract",
+          "competing": ["A single laboratory result with a small artificial vocabulary; later studies vary the task and the population."],
+          "short_label": "Structure from transmission"
+        },
+        {
+          "id": "claim_model_not_history",
+          "text": "A model run shows what the stated assumptions do. It is not evidence that any particular event happened.",
+          "claim_type": "model",
+          "confidence": "high",
+          "date_range": {"start": 2008, "end": 2026, "basis": "a statement about method, not about a past event."},
+          "source_ids": ["src_kirby2008"],
+          "locator": "Abstract and Methods; this app's model cards",
+          "competing": [],
+          "short_label": "Model, not history"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev_tree_root",
+          "kind": "model",
+          "label": "Root of the language tree (model estimate)",
+          "note": "Placed at Taiwan because the tree's root is there in this analysis. A model estimate of a starting point is not a homeland proven by excavation.",
+          "date_range": {"start": -3400, "end": -3000, "basis": "the tree's divergence estimate."},
+          "location": {"lat": 23.6, "lon": 120.9, "precision_km": 400, "status": "model output, approximate"},
+          "source_ids": ["src_gray2009"]
+        },
+        {
+          "id": "ev_inferred_expansion",
+          "kind": "inferred",
+          "label": "Schematic of the regions discussed (inferred)",
+          "note": "This dashed line joins island groups named in the study. The paper does not draw this line and it is not a route. It is here so the reader can see the geography the tree is talking about.",
+          "date_range": {"start": -3400, "end": -3000, "basis": "the expansion window in the study."},
+          "location": {"lat": -17.8, "lon": 178.0, "precision_km": 2500, "status": "schematic, not observed"},
+          "source_ids": ["src_gray2009"],
+          "route": [[23.6, 120.9], [16.6, 121.3], [-16.3, 168.4], [-17.8, 178.0], [-21.1, -175.2]]
+        },
+        {
+          "id": "ev_object_present",
+          "kind": "documented",
+          "label": "Stick chart in a museum collection (documented)",
+          "note": "The chart exists in a documented collection. That is not an observation of how it was used or what its parts mean.",
+          "date_range": {"start": 1884, "end": 2014, "basis": "collection year to the year the record was photographed."},
+          "location": {"lat": 59.33, "lon": 18.09, "precision_km": 25, "status": "documented: Stockholm"},
+          "source_ids": ["src_etnografiska_chart"]
+        }
+      ],
+      "media": [
+        {
+          "id": "media_stick_chart",
+          "kind": "documented_object",
+          "title": "Navigational stick chart, Marshall Islands",
+          "subtitle": "Photograph of a museum object, not a 3D scan",
+          "catalog_id": "Wikimedia Commons record DSC00854; Etnografiska museet, Stockholm",
+          "credit": "Photograph: Daderot, CC0. Object: Etnografiska museet (Museum of Ethnography), Stockholm. Collected 1884.",
+          "rights": "CC0 1.0 public domain dedication for the photograph. No restriction recorded on the object photograph by the museum.",
+          "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "source_url": "https://commons.wikimedia.org/wiki/File:Stick_chart,_Marshall_Islands,_collected_1884_-_Etnografiska_museet_-_Stockholm,_Sweden_-_DSC00854.JPG",
+          "institution": "Etnografiska museet, Stockholm (object); Wikimedia Commons (record)",
+          "file": "res://assets/object_stick_chart.jpg",
+          "file_provenance": "assets/provenance.json#stick_chart_1884",
+          "date_range": {"start": 1884, "end": 1884, "basis": "collection year recorded with the object."},
+          "capture_note": "The photograph was taken in 2014 through glass; the pale vertical bands are reflections, not part of the object.",
+          "local_contexts": "No Traditional Knowledge or Biocultural label is attached to this record. Before this image is reused in a community-facing context, ask the originating community and the holding museum for their terms.",
+          "hotspots": [
+            {
+              "id": "hs_frame",
+              "marker": "1",
+              "pos": [0.30, 0.29],
+              "title": "Sticks, bent and lashed",
+              "text": "Thin sticks are bent and tied into a grid. Some horizontals curve across the frame; diagonal sticks cross them. The photograph shows the construction; it does not show the knowledge behind it.",
+              "claim_type": "documented_object",
+              "claim_ids": ["claim_object_record"]
+            },
+            {
+              "id": "hs_shells",
+              "marker": "2",
+              "pos": [0.40, 0.55],
+              "title": "Shells at the junctions",
+              "text": "Small pale shells are fixed at some junctions. The record used here does not say what each shell marks, and this exhibit will not guess. That is a gap in the evidence, not a detail to fill in.",
+              "claim_type": "documented_object",
+              "claim_ids": ["claim_object_gap"]
+            },
+            {
+              "id": "hs_label",
+              "marker": "3",
+              "pos": [0.365, 0.155],
+              "title": "The label reads 1884",
+              "text": "A paper label tied to the frame reads 1884, the collection year in the museum record. The photograph itself is from 2014, so the label is more than a century older than the image.",
+              "claim_type": "documented_object",
+              "claim_ids": ["claim_object_record"]
+            }
+          ]
+        }
+      ],
+      "passages": [
+        {
+          "id": "pass_gray_abstract",
+          "source_id": "src_gray2009",
+          "claim_ids": ["claim_taiwan_origin", "claim_tree_not_a_route"],
+          "locator": "Abstract",
+          "approved": true,
+          "text": "\"We used lexical data and Bayesian phylogenetic methods to construct a phylogeny of 400 languages.\""
+        },
+        {
+          "id": "pass_greenhill_abstract",
+          "source_id": "src_greenhill2010",
+          "claim_ids": ["claim_pulse_pause", "claim_tree_not_a_route"],
+          "locator": "Abstract",
+          "approved": true,
+          "text": "\"The results show that the Austronesian language phylogenies are highly congruent with the traditional subgroupings, and the date estimates are robust even when calculated using a restricted set of historical calibrations.\""
+        },
+        {
+          "id": "pass_dplace_scope",
+          "source_id": "src_dplace2016",
+          "claim_ids": ["claim_dplace_scope"],
+          "locator": "Abstract",
+          "approved": true,
+          "text": "\"D-PLACE solves all four challenges above by connecting a wide variety of cultural information for over 1400 human 'societies' or ethnolinguistic groups with language classifications and phylogenies, and with data on geographical location and environmental features.\""
+        },
+        {
+          "id": "pass_dplace_sample",
+          "source_id": "src_dplace_site",
+          "claim_ids": ["claim_sample_limits"],
+          "locator": "d-place.org/about",
+          "approved": true,
+          "text": "\"The majority of the cultural descriptions in D-PLACE are based on ethnographic work carried out in the 19th and early-20th centuries (pre-1950).\""
+        },
+        {
+          "id": "pass_kirby_abstract",
+          "source_id": "src_kirby2008",
+          "claim_ids": ["claim_iterated_structure", "claim_model_not_history"],
+          "locator": "Abstract",
+          "approved": true,
+          "text": "\"We show that languages transmitted culturally evolve in such a way as to maximize their own transmissibility.\""
+        },
+        {
+          "id": "pass_object_record",
+          "source_id": "src_etnografiska_chart",
+          "claim_ids": ["claim_object_record", "claim_object_gap"],
+          "locator": "Object record: title and collection date",
+          "approved": true,
+          "text": "\"Stick chart, Marshall Islands, collected 1884\" - the full record gives the holding museum and the photograph date, and no statement of use."
+        }
+      ],
+      "tour": {
+        "id": "tour_pacific_intro",
+        "title": "From the tree to the object, and back",
+        "reviewed_by": "curator",
+        "reviewed_on": "2026-12-09",
+        "note": "Reviewed script. Every step is fixed in the pack; the AI cannot add or change a step.",
+        "steps": [
+          {
+            "id": "step_1_globe",
+            "title": "Earth, now",
+            "caption": "This is the Pacific as it is today. The land and water come from a NASA satellite mosaic. Nothing here is a border.",
+            "route": "globe",
+            "fly_to": {"lat": 10.0, "lon": 152.0, "distance": 36.0},
+            "year": 2020,
+            "seconds": 9.0
+          },
+          {
+            "id": "step_2_route",
+            "title": "A line that is not a route",
+            "caption": "The dashed line joins the island groups named in a language study. It is a schematic. No source here records a voyage, and the paper does not draw this line.",
+            "route": "globe",
+            "fly_to": {"lat": -12.0, "lon": 170.0, "distance": 24.0},
+            "year": -3200,
+            "claim_id": "claim_tree_not_a_route",
+            "seconds": 11.0
+          },
+          {
+            "id": "step_3_year",
+            "title": "Scrub the century",
+            "caption": "The timeline shows the window the exhibit covers. Wide bands mean uncertain dates. A single year on a band is a rounded estimate, not a fact to the year.",
+            "route": "globe",
+            "year": 1884,
+            "seconds": 9.0
+          },
+          {
+            "id": "step_4_gallery",
+            "title": "Into the gallery",
+            "caption": "This is a photograph of one object, not a scan. The museum record calls it a stick chart from the Marshall Islands, collected in 1884.",
+            "route": "museum",
+            "media_id": "media_stick_chart",
+            "seconds": 10.0
+          },
+          {
+            "id": "step_5_frame",
+            "title": "What the photograph shows",
+            "caption": "Bent sticks, lashed into a grid. This is construction we can see. What the grid meant to the people who made it is not in the photograph.",
+            "route": "museum",
+            "hotspot_id": "hs_frame",
+            "claim_id": "claim_object_record",
+            "seconds": 10.0
+          },
+          {
+            "id": "step_6_shells",
+            "title": "What the record does not say",
+            "caption": "The shells are real and visible. Their meaning is not in this record. When evidence stops, the exhibit stops too.",
+            "route": "museum",
+            "hotspot_id": "hs_shells",
+            "claim_id": "claim_object_gap",
+            "seconds": 10.0
+          },
+          {
+            "id": "step_7_lab",
+            "title": "Change one variable",
+            "caption": "Now choose a bottleneck and rerun the model. Higher pressure usually raises regularity and lowers exact transmission. That is the model's behaviour, not a law of history.",
+            "route": "lab",
+            "lab_activity": "lab_iterated_learning",
+            "seconds": 12.0
+          },
+          {
+            "id": "step_8_return",
+            "title": "Back to Earth",
+            "caption": "The exhibit kept your place: the same claim, the same year, the same view. Press Back or the globe tab to return.",
+            "route": "globe",
+            "year": 1884,
+            "fly_to": {"lat": 7.1, "lon": 171.2, "distance": 22.0},
+            "seconds": 9.0
+          }
+        ]
+      }
+    }
+  ]
+}

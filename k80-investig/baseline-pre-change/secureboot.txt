@@ -1,0 +1,5 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: sh -c mokutil --sb-state; od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-*
+SecureBoot disabled
+   6   0   0   0   0
+# exit: 0

@@ -22,11 +22,14 @@ restarts the audio graph.
   `pw-cli set-param <node> Props`; only structural edits (adding bands,
   changing a filter type) regenerate the configuration and reload the chain.
 - **Graph editing** — drag a node for frequency and gain, scroll for Q,
-  right-click for filter type, solo and delete.
+  double-click empty space to add a band, right-click for filter type, solo,
+  duplicate, reset and delete. Optional 1/24-octave frequency snapping.
+- **Undo / redo** — every edit is reversible with Ctrl+Z / Ctrl+Shift+Z (or the
+  header buttons); drags are coalesced into one history entry.
 - **Spectrum analyser** — pre-EQ, post-EQ or both, with adjustable smoothing.
 - **Meters** — stereo input and output peak + RMS with peak hold and clip LEDs.
 - **Gain staging** — preamp (−24 … +12 dB), automatic auto-gain compensation,
-  and an optional brickwall limiter at 0 dBFS.
+  and an optional brickwall limiter with an adjustable ceiling (0 … −24 dBFS).
 - **Channel modes** — stereo linked, independent left/right, or mid/side.
 - **Bypass** and **Panic / Restore Audio** — bypass crossfades to the dry
   signal without touching the chain; panic routes the default sink back to
@@ -35,6 +38,11 @@ restarts the audio graph.
   move between HDMI/AVR, USB DAC, Bluetooth or speakers.
 - **Presets** — JSON presets in `~/.config/copper-eq/presets/` plus native
   import/export of EqualizerAPO / AutoEQ `.txt` files (parametric and graphic).
+  Rename, duplicate, favorite, categorize, search and delete presets, with an
+  automatic timestamped backup (last 20 kept) before any overwrite or delete.
+- **Diagnostics** — Help → Diagnostics reports the service unit, chain state,
+  default sink and missing CLI tools; configuration is structurally validated
+  before it is written, and repeated service restarts are rate-limited.
 - **A/B comparison** and a system tray menu for preset switching, bypass and
   show/hide.
 

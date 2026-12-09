@@ -30,6 +30,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 from PySide6.QtCore import QThread, Signal
@@ -53,7 +54,12 @@ FRAME_BYTES = 8
 
 @dataclass(slots=True)
 class SpectrumFrame:
-    """One metering update, ready for the UI."""
+    """One metering update, ready for the UI.
+
+    ``peak_freq`` / ``peak_freq_db`` describe the strongest bin of the measured
+    spectrum (parabolic interpolation, 0.0 when the frame is silent), so the
+    UI can label the loudest partial without another pass over the data.
+    """
 
     freqs: np.ndarray
     pre_db: np.ndarray
@@ -62,10 +68,62 @@ class SpectrumFrame:
     peak_db: tuple[float, float]
     clipping: bool
     timestamp: float
+    peak_freq: float = 0.0
+    peak_freq_db: float = FLOOR_DB
+    floor_db: float = FLOOR_DB
+    ceiling_db: float = 0.0
 
 
 def _db(value: float | np.ndarray) -> np.ndarray | float:
     return 20.0 * np.log10(np.maximum(value, 1e-10))
+
+
+@lru_cache(maxsize=16)
+def _window(fft_size: int) -> np.ndarray:
+    """Cached Hann window (read-only, shared between frames)."""
+    window = np.hanning(fft_size).astype(np.float32)
+    window.setflags(write=False)
+    return window
+
+
+@lru_cache(maxsize=16)
+def _freqs(rate: int, fft_size: int) -> np.ndarray:
+    """Cached rfft bin centres (read-only, shared between frames)."""
+    freqs = np.fft.rfftfreq(int(fft_size), 1.0 / float(rate)).astype(np.float32)
+    freqs.setflags(write=False)
+    return freqs
+
+
+def spectrum_peak(
+    freqs: np.ndarray,
+    magnitudes_db: np.ndarray,
+    floor_db: float = FLOOR_DB,
+) -> tuple[float, float]:
+    """Locate the strongest spectral peak.
+
+    Returns ``(frequency_hz, level_db)`` with the frequency refined by
+    parabolic interpolation over the three bins around the maximum, which is
+    accurate to a small fraction of a bin for windowed tones.  Silence (or a
+    malformed frame) reports ``(0.0, floor_db)``.
+    """
+    frequencies = np.asarray(freqs, dtype=np.float64)
+    values = np.asarray(magnitudes_db, dtype=np.float32)
+    if frequencies.size < 3 or values.size != frequencies.size:
+        return 0.0, float(floor_db)
+    # skip the DC bin: a DC offset is not a tone worth labelling
+    index = int(np.nanargmax(values[1:])) + 1
+    level = float(values[index])
+    if not math.isfinite(level) or level <= float(floor_db) + 0.01:
+        return 0.0, float(floor_db)
+    delta = 0.0
+    if 0 < index < values.size - 1:
+        left = float(values[index - 1])
+        right = float(values[index + 1])
+        denominator = left - 2.0 * level + right
+        if denominator != 0.0:
+            delta = max(-0.5, min(0.5, 0.5 * (left - right) / denominator))
+    step = float(frequencies[1] - frequencies[0])
+    return float(frequencies[index]) + delta * step, level
 
 
 def spectrum_from_block(
@@ -74,13 +132,18 @@ def spectrum_from_block(
     fft_size: int = 4096,
     smoothing_state: np.ndarray | None = None,
     smoothing: float = 0.6,
+    floor_db: float = FLOOR_DB,
+    ceiling_db: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Windowed FFT of *block* plus exponential smoothing.
 
     ``block`` is either mono (``frames``) or (``frames, channels``); channels
     are averaged for the spectrum.  Returns
     ``(freqs, magnitudes_db, new_smoothing_state)`` where the magnitudes are
-    dBFS with a floor of :data:`FLOOR_DB` -- a full scale sine reads 0 dB.
+    dBFS clamped to ``[floor_db, ceiling_db]`` -- a full scale sine reads 0 dB.
+
+    The window and the bin-centre array are cached, so a 60 FPS meter run does
+    not rebuild them for every frame.
     """
     block = np.asarray(block, dtype=np.float32)
     if block.ndim == 2:
@@ -92,21 +155,26 @@ def spectrum_from_block(
         raise ValueError("block must be 1-D mono or 2-D (frames, channels)")
 
     fft_size = max(64, int(fft_size))
-    freqs = np.fft.rfftfreq(fft_size, 1.0 / float(rate)).astype(np.float32)
+    rate = max(8_000, int(rate))
+    floor_db = float(floor_db)
+    ceiling_db = max(float(ceiling_db), floor_db + 1.0)
+    freqs = _freqs(rate, fft_size)
     if block.size == 0:
-        silence = np.full(freqs.shape, FLOOR_DB, dtype=np.float32)
+        silence = np.full(freqs.shape, floor_db, dtype=np.float32)
         return freqs, silence, silence.copy()
 
-    window = np.hanning(fft_size).astype(np.float32)
+    window = _window(fft_size)
     segment = np.zeros(fft_size, dtype=np.float32)
     tail = block[-fft_size:]
+    if not np.all(np.isfinite(tail)):
+        tail = np.nan_to_num(tail, nan=0.0, posinf=0.0, neginf=0.0)
     segment[-tail.size :] = tail
 
     spectrum = np.fft.rfft(segment * window)
     # Normalise so that a full-scale sine reads 0 dBFS at its bin.
     norm = 2.0 / (fft_size * float(window.mean()))
     magnitude = np.abs(spectrum) * norm
-    magnitudes = np.maximum(_db(magnitude), FLOOR_DB).astype(np.float32)
+    magnitudes = np.clip(_db(magnitude), floor_db, ceiling_db).astype(np.float32)
 
     if smoothing_state is not None and np.shape(smoothing_state) == magnitudes.shape:
         previous = np.asarray(smoothing_state, dtype=np.float32)
@@ -118,27 +186,37 @@ def spectrum_from_block(
     return freqs, magnitudes, magnitudes.copy()
 
 
-def _level_db(block: np.ndarray) -> tuple[tuple[float, float], tuple[float, float], bool]:
-    """RMS/peak per channel (dBFS) plus a clipping flag."""
-    block = np.asarray(block, dtype=np.float32)
-    if block.ndim == 1:
-        block = block.reshape(-1, 1)
-    if block.size == 0:
+def level_db(block: np.ndarray) -> tuple[tuple[float, float], tuple[float, float], bool]:
+    """Vectorised RMS/peak per channel (dBFS) plus a clipping flag.
+
+    Never raises: empty blocks, ``NaN``/``Inf`` samples and >2 channel blocks
+    are reduced to silence or to the first two channels.  A mono block is
+    reported on both channels.
+    """
+    samples = np.asarray(block, dtype=np.float32)
+    if samples.ndim == 1:
+        samples = samples.reshape(-1, 1)
+    if samples.ndim != 2 or samples.size == 0:
         return (FLOOR_DB, FLOOR_DB), (FLOOR_DB, FLOOR_DB), False
+    samples = np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0)
+    samples = (
+        np.repeat(samples, 2, axis=1) if samples.shape[1] == 1 else samples[:, :2]
+    )
 
-    rms: list[float] = []
-    peaks: list[float] = []
-    for channel in range(2):
-        column = block[:, channel] if channel < block.shape[1] else block[:, 0]
-        if column.size == 0:
-            rms.append(FLOOR_DB)
-            peaks.append(FLOOR_DB)
-            continue
-        rms.append(max(FLOOR_DB, float(_db(math.sqrt(float(np.mean(np.square(column))))))))
-        peaks.append(max(FLOOR_DB, float(_db(float(np.max(np.abs(column)))))))
+    rms = np.sqrt(np.mean(np.square(samples, dtype=np.float64), axis=0))
+    peaks = np.max(np.abs(samples), axis=0)
+    rms_db = np.clip(_db(rms), FLOOR_DB, 0.0)
+    peak_db = np.clip(_db(peaks), FLOOR_DB, 0.0)
+    clipping = bool(float(peak_db.max()) >= CLIP_DB)
+    return (
+        (float(rms_db[0]), float(rms_db[1])),
+        (float(peak_db[0]), float(peak_db[1])),
+        clipping,
+    )
 
-    clipping = max(peaks) >= CLIP_DB
-    return (rms[0], rms[1]), (peaks[0], peaks[1]), clipping
+
+#: Backwards compatible alias used by older call sites.
+_level_db = level_db
 
 
 class AudioMeterWorker(QThread):
@@ -168,6 +246,8 @@ class AudioMeterWorker(QThread):
         self._fft_size = int(fft_size)
         self._smoothing = float(smoothing)
         self._mode = mode if mode in ("off", "pre", "post", "both") else "both"
+        self._floor_db = FLOOR_DB
+        self._ceiling_db = 0.0
         self._stop = threading.Event()
         self._process: subprocess.Popen[bytes] | None = None
         self._smoothing_state: np.ndarray | None = None
@@ -182,9 +262,15 @@ class AudioMeterWorker(QThread):
         smoothing: float | None = None,
         mode: str | None = None,
         rate: int | None = None,
+        floor_db: float | None = None,
+        ceiling_db: float | None = None,
     ) -> None:
         """Update capture settings (thread safe, applied on the next loop)."""
         with self._lock:
+            if floor_db is not None:
+                self._floor_db = float(min(max(floor_db, -160.0), -20.0))
+            if ceiling_db is not None:
+                self._ceiling_db = float(min(max(ceiling_db, -20.0), 24.0))
             if device is not None:
                 self._device = device
                 self._sent_error = False
@@ -401,23 +487,31 @@ class AudioMeterWorker(QThread):
 
     def _emit_frame(self, buffer: np.ndarray, rate: int, fft_size: int, smoothing: float) -> None:
         _device, rate, fft_size, smoothing, mode = self._settings()
+        with self._lock:
+            floor_db, ceiling_db = self._floor_db, self._ceiling_db
         frames = buffer[-(fft_size * 2) :]
         stereo = frames[: (frames.size // 2) * 2].reshape(-1, 2)
-        _freqs, magnitudes, state = spectrum_from_block(
-            stereo, rate, fft_size, self._smoothing_state, smoothing
+        freqs, magnitudes, state = spectrum_from_block(
+            stereo,
+            rate,
+            fft_size,
+            self._smoothing_state,
+            smoothing,
+            floor_db=floor_db,
+            ceiling_db=ceiling_db,
         )
         self._smoothing_state = state
-        freqs = np.fft.rfftfreq(fft_size, 1.0 / float(rate)).astype(np.float32)
 
         if mode == "off":
-            pre = np.full(freqs.shape, FLOOR_DB, dtype=np.float32)
+            pre = np.full(freqs.shape, floor_db, dtype=np.float32)
             post = pre.copy()
         else:
             # A single monitor tap is post-processing; "pre" and "both" reuse it.
             post = magnitudes
             pre = magnitudes
 
-        rms_db, peak_db, clipping = _level_db(stereo)
+        peak_freq, peak_freq_db = spectrum_peak(freqs, magnitudes, floor_db)
+        rms_db, peak_db, clipping = level_db(stereo)
         frame = SpectrumFrame(
             freqs=freqs,
             pre_db=pre,
@@ -426,6 +520,10 @@ class AudioMeterWorker(QThread):
             peak_db=peak_db,
             clipping=clipping,
             timestamp=time.time(),
+            peak_freq=peak_freq,
+            peak_freq_db=peak_freq_db,
+            floor_db=floor_db,
+            ceiling_db=ceiling_db,
         )
         self.last_frame = frame
         self.frame.emit(frame)

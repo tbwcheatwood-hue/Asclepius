@@ -1,0 +1,17 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: sh -c modinfo ath12k | grep -vE "^(signer|sig_key|sig_hashalgo|retpoline)|^\s+[0-9A-F:]{20,}$"
+filename:       /lib/modules/7.0.0-44-generic/kernel/drivers/net/wireless/ath/ath12k/ath12k.ko.zst
+license:        Dual BSD/GPL
+description:    Driver support for Qualcomm Technologies WLAN devices
+firmware:       ath12k/WCN7850/hw2.0/*
+firmware:       ath12k/QCN9274/hw2.0/*
+srcversion:     179CC8BB17E109D9B2DBD2C
+depends:        mac80211,mhi,cfg80211,qmi_helpers,qcom-scm
+intree:         Y
+name:           ath12k
+vermagic:       7.0.0-44-generic SMP preempt mod_unload modversions 
+sig_id:         PKCS#7
+signature:      95:E5:1F:D8:CB:22:C0:B5:83:9C:AD:83:95:1E:3D:21:73:63:26:18:
+parm:           debug_mask:Debugging mask (uint)
+parm:           ftm_mode:Boots up in factory test mode (bool)
+# exit: 0

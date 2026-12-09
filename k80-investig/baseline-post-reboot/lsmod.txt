@@ -1,0 +1,138 @@
+# date: 2026-11-24T13:36:23-05:00
+# command: lsmod
+Module                  Size  Used by
+uhid                   24576  2
+nf_conntrack_netlink    61440  0
+xt_nat                 12288  37
+xt_tcpudp              16384  0
+veth                   45056  0
+xt_conntrack           12288  2
+xt_MASQUERADE          16384  2
+bridge                430080  0
+stp                    12288  1 bridge
+llc                    16384  2 bridge,stp
+xfrm_user              65536  1
+xfrm_algo              16384  1 xfrm_user
+xt_set                 20480  0
+ip_set                 61440  1 xt_set
+nft_chain_nat          12288  21
+nf_nat                 61440  3 xt_nat,nft_chain_nat,xt_MASQUERADE
+nf_conntrack          200704  5 xt_conntrack,nf_nat,xt_nat,nf_conntrack_netlink,xt_MASQUERADE
+nf_defrag_ipv6         24576  1 nf_conntrack
+nf_defrag_ipv4         12288  1 nf_conntrack
+xt_addrtype            12288  4
+nft_compat             20480  45
+x_tables               65536  7 xt_conntrack,nft_compat,xt_tcpudp,xt_addrtype,xt_nat,xt_set,xt_MASQUERADE
+nf_tables             401408  511 nft_compat,nft_chain_nat
+nfnetlink              20480  5 nft_compat,nf_conntrack_netlink,nf_tables,ip_set
+overlay               233472  8
+rfcomm                110592  16
+snd_seq_dummy          12288  0
+snd_hrtimer            12288  1
+cmac                   12288  3
+algif_hash             20480  1
+algif_skcipher         12288  1
+af_alg                 32768  6 algif_hash,algif_skcipher
+bnep                   32768  2
+binfmt_misc            24576  1
+qrtr_mhi               16384  0
+intel_rapl_msr         20480  0
+intel_rapl_common      57344  1 intel_rapl_msr
+nvidia_uvm           1462272  0
+qrtr                   53248  5 qrtr_mhi
+snd_hda_codec_atihdmi    24576  1
+edac_mce_amd           28672  0
+nls_iso8859_1          12288  1
+nvidia_modeset       1208320  0
+snd_hda_codec_hdmi     65536  1 snd_hda_codec_atihdmi
+ath12k_wifi7          155648  0
+snd_hda_intel          65536  1
+snd_hda_codec         212992  3 snd_hda_codec_hdmi,snd_hda_intel,snd_hda_codec_atihdmi
+ath12k                954368  1 ath12k_wifi7
+nvidia              35594240  2 nvidia_uvm,nvidia_modeset
+amdgpu              21610496  25
+snd_usb_audio         622592  4
+snd_hda_core          151552  4 snd_hda_codec_hdmi,snd_hda_intel,snd_hda_codec,snd_hda_codec_atihdmi
+kvm_amd               262144  0
+snd_intel_dspcfg       45056  1 snd_hda_intel
+snd_usbmidi_lib        57344  1 snd_usb_audio
+snd_intel_sdw_acpi     16384  1 snd_intel_dspcfg
+qmi_helpers            32768  1 ath12k
+snd_ump                49152  1 snd_usb_audio
+snd_hwdep              24576  2 snd_usb_audio,snd_hda_codec
+snd_pcm               212992  5 snd_hda_codec_hdmi,snd_hda_intel,snd_usb_audio,snd_hda_codec,snd_hda_core
+amdxcp                 12288  1 amdgpu
+kvm                  1531904  1 kvm_amd
+drm_panel_backlight_quirks    12288  1 amdgpu
+gpu_sched              69632  1 amdgpu
+drm_buddy              28672  1 amdgpu
+snd_seq_midi           24576  0
+drm_ttm_helper         20480  2 amdgpu
+snd_seq_midi_event     16384  1 snd_seq_midi
+ttm                   139264  2 amdgpu,drm_ttm_helper
+snd_rawmidi            57344  3 snd_seq_midi,snd_usbmidi_lib,snd_ump
+irqbypass              16384  1 kvm
+btusb                  81920  0
+drm_exec               12288  1 amdgpu
+spd5118                16384  0
+drm_suballoc_helper    24576  1 amdgpu
+snd_seq               126976  9 snd_seq_midi,snd_seq_midi_event,snd_seq_dummy
+btmtk                  40960  1 btusb
+rapl                   20480  0
+mac80211             1941504  2 ath12k,ath12k_wifi7
+btrtl                  36864  1 btusb
+drm_display_helper    307200  1 amdgpu
+snd_seq_device         16384  4 snd_seq,snd_seq_midi,snd_ump,snd_rawmidi
+btbcm                  24576  1 btusb
+btintel                77824  1 btusb
+snd_timer              53248  3 snd_seq,snd_hrtimer,snd_pcm
+cec                   106496  2 drm_display_helper,amdgpu
+wmi_bmof               12288  0
+k10temp                16384  0
+cfg80211             1564672  3 ath12k,ath12k_wifi7,mac80211
+rc_core                81920  1 cec
+i2c_piix4              36864  0
+bluetooth            1150976  50 btrtl,btmtk,btintel,btbcm,bnep,btusb,rfcomm
+mc                     90112  1 snd_usb_audio
+snd                   147456  24 snd_seq,snd_seq_device,snd_hda_codec_hdmi,snd_hwdep,snd_hda_intel,snd_usb_audio,snd_usbmidi_lib,snd_hda_codec,snd_timer,snd_ump,snd_pcm,snd_rawmidi
+i2c_algo_bit           16384  1 amdgpu
+i2c_smbus              20480  1 i2c_piix4
+soundcore              16384  1 snd
+qcom_scm               77824  1 ath12k
+r8169                 155648  0
+qcom_tzmem             20480  1 qcom_scm
+realtek                57344  1
+mhi                   139264  3 ath12k,ath12k_wifi7,qrtr_mhi
+phylink                94208  1 r8169
+input_leds             12288  0
+libarc4                12288  1 mac80211
+joydev                 32768  0
+gpio_amdpt             16384  0
+acpi_pad              184320  0
+amd_3d_vcache          12288  0
+mac_hid                12288  0
+sch_fq_codel           28672  2
+efi_pstore             12288  0
+hid_generic            12288  0
+usbhid                 86016  0
+hid                   286720  3 usbhid,hid_generic,uhid
+nvme                   69632  2
+thunderbolt           573440  0
+ghash_clmulni_intel    12288  0
+nvme_core             241664  3 nvme
+ahci                   57344  0
+nvme_keyring           20480  1 nvme_core
+nvme_auth              28672  1 nvme_core
+libahci                57344  1 ahci
+hkdf                   12288  1 nvme_auth
+ccp                   192512  1 kvm_amd
+video                  77824  2 amdgpu,nvidia_modeset
+wmi                    36864  2 video,wmi_bmof
+lp                     32768  0
+ppdev                  24576  0
+parport                81920  2 lp,ppdev
+msr                    12288  0
+dmi_sysfs              28672  0
+autofs4                61440  2
+aesni_intel            98304  1
+# exit: 0

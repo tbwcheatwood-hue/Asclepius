@@ -1,0 +1,9 @@
+# date: 2026-11-24T13:36:24-05:00
+# command: rfkill list
+0: hci0: Bluetooth
+	Soft blocked: no
+	Hard blocked: no
+1: phy0: Wireless LAN
+	Soft blocked: no
+	Hard blocked: no
+# exit: 0

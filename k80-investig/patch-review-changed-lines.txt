@@ -1,0 +1,1292 @@
+################ 0001-Fix-conftest-to-ignore-implicit-function-declaration.patch
+From: Benjamin ROBIN <dev@benjarobin.fr>
+Date: Sun, 12 May 2024 17:06:20 +0200
+Subject: [PATCH 1/3] Fix conftest to ignore implicit-function-declaration and
+---
+@@ -101,7 +101,9 @@ test_header_presence() {
+--nostdinc -isystem $ISYSTEM"
++-nostdinc -isystem $ISYSTEM \
++-Wno-implicit-function-declaration -Wno-strict-prototypes \
++-Wno-incompatible-pointer-types"
+---
+################ 0002-Fix-conftest-to-use-a-short-wchar_t.patch
+From: Benjamin ROBIN <dev@benjarobin.fr>
+Date: Sun, 12 May 2024 17:45:43 +0200
+Subject: [PATCH 2/3] Fix conftest to use a short wchar_t
+---
+@@ -101,7 +101,7 @@ test_header_presence() {
+--nostdinc -isystem $ISYSTEM \
++-nostdinc -isystem $ISYSTEM -fshort-wchar \
+---
+################ 0003-Fix-conftest-to-use-nv_drm_gem_vmap-which-has-the-se.patch
+From: Benjamin ROBIN <dev@benjarobin.fr>
+Date: Sun, 12 May 2024 17:54:18 +0200
+Subject: [PATCH 3/3] Fix conftest to use nv_drm_gem_vmap() which has the
+---
+@@ -4593,8 +4593,13 @@ compile_test() {
++            #if defined(NV_LINUX_IOSYS_MAP_H_PRESENT)
++            typedef struct iosys_map nv_sysio_map_t;
++            #else
++            typedef struct dma_buf_map nv_sysio_map_t;
++            #endif
+-                    struct drm_gem_object *obj, struct dma_buf_map *map) {
++                    struct drm_gem_object *obj, nv_sysio_map_t *map) {
+---
+################ kernel-6.10.patch
+@@ -4464,20 +4464,22 @@
+-        unsafe_follow_pfn)
++        follow_pfn)
+-            # Determine if unsafe_follow_pfn() is present.
++            # Determine if follow_pfn() is present.
+-            # unsafe_follow_pfn() was added by commit 69bacee7f9ad
+-            # ("mm: Add unsafe_follow_pfn") in v5.13-rc1.
++            # follow_pfn() was added by commit 3b6748e2dd69
++            # ("mm: introduce follow_pfn()") in v2.6.31-rc1, and removed
++            # by commit 233eb0bf3b94 ("mm: remove follow_pfn")
++            # from linux-next 233eb0bf3b94.
+-            void conftest_unsafe_follow_pfn(void) {
+-                unsafe_follow_pfn();
++            void conftest_follow_pfn(void) {
++                follow_pfn();
+-            compile_check_conftest "$CODE" "NV_UNSAFE_FOLLOW_PFN_PRESENT" "" "functions"
++            compile_check_conftest "$CODE" "NV_FOLLOW_PFN_PRESENT" "" "functions"
+@@ -164,7 +164,7 @@ NV_CONFTEST_FUNCTION_COMPILE_TESTS += cc
+-NV_CONFTEST_FUNCTION_COMPILE_TESTS += unsafe_follow_pfn
++NV_CONFTEST_FUNCTION_COMPILE_TESTS += follow_pfn
+@@ -18,10 +18,10 @@
+-#if defined(NV_UNSAFE_FOLLOW_PFN_PRESENT)
+-    return unsafe_follow_pfn(vma, address, pfn);
+-#else
++#if defined(NV_FOLLOW_PFN_PRESENT)
++#else
++    return -1;
+################ kernel-6.12.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sat, 17 Aug 2024 14:26:04 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 6.12-rc1
+---
+@@ -84,6 +84,11 @@
++#include <linux/version.h>
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
++#include <drm/drm_client.h>
++#endif
++
+@@ -168,7 +173,12 @@ static const struct drm_mode_config_funcs nv_mode_config_funcs = {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
++    // Rel. commit. "drm: Remove struct drm_mode_config_funcs.output_poll_changed" (Thomas Zimmermann, 12 Aug 2024)
++    // Replace this callback with a DRM client's hotplug callback.
++    // This is required for e.g. /sys/class/drm/card*/modes to work.
++#endif
+@@ -739,6 +749,10 @@ static const struct file_operations nv_drm_fops = {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
++    // Rel. commit. "fs: move FMODE_UNSIGNED_OFFSET to fop_flags" (Christian Brauner, 9 Aug 2024)
++    .fop_flags      = FOP_UNSIGNED_OFFSET,
++#endif
+@@ -906,7 +920,18 @@ static void nv_drm_update_drm_driver_features(void)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
++static int hotplug_helper_client_hotplug(struct drm_client_dev *client)
++{
++    nv_drm_output_poll_changed(client->dev);
++    return 0;
++}
++static const struct drm_client_funcs nv_hotplug_helper_client_funcs = {
++    .owner      = THIS_MODULE,
++    .hotplug    = hotplug_helper_client_hotplug,
++};
++#endif
+@@ -962,6 +987,20 @@ static void nv_drm_register_drm_device(const nv_gpu_info_t *gpu_info)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
++    /* Register a DRM client for receiving hotplug events */
++    struct drm_client_dev *client = kzalloc(sizeof(*client), GFP_KERNEL);
++    if (client == NULL || drm_client_init(dev, client,
++        "nv-hotplug-helper", &nv_hotplug_helper_client_funcs)) {
++        printk(KERN_WARNING "Failed to initialize the nv-hotplug-helper DRM client"
++            " (ensure DRM kernel mode setting is enabled via nvidia-drm.modeset=1).\n");
++        goto failed_drm_client_init;
++    }
++
++    drm_client_register(client);
++    pr_info("Registered the nv-hotplug-helper DRM client.\n");
++#endif
++
+@@ -969,6 +1008,14 @@ static void nv_drm_register_drm_device(const nv_gpu_info_t *gpu_info)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
++failed_drm_client_init:
++
++    kfree(client);
++    drm_dev_unregister(dev);
++
++#endif
++
+-- 
+################ nvidia-470xx-fix-gcc-15.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 1 Jun 2025 22:14:13 +0000
+Subject: [PATCH] Fix for NVIDIA 470.256.02 driver for GCC 15
+---
+@@ -205,6 +205,9 @@ build_cflags() {
++
++    # Specify the C standard, instead of defaulting to the compiler's
++    CFLAGS="$CFLAGS -std=gnu17"
+-- 
+################ nvidia-470xx-fix-linux-6.13.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sat, 16 Nov 2024 22:45:21 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 6.13-rc1
+---
+@@ -40,13 +40,15 @@ NV_KERNEL_MODULE_TARGETS += $(NVIDIA_MODESET_KO)
+-quiet_cmd_symlink = SYMLINK $@
+-cmd_symlink = ln -sf $< $@
++# Rel. commit 80f289101690 "kbuild: change working directory to external module directory with M=" (Masahiro Yamada, 10 Nov 2024)
++# Ensure `$<` is absolute, since the link target is resolved relative to its path, not from where `ln` is run from.
++quiet_cmd_symlinkabs = SYMLINK $@
++ cmd_symlinkabs = ln -sf $(abspath $<) $@
+-	$(call if_changed,symlink)
++	$(call if_changed,symlinkabs)
+@@ -40,13 +40,15 @@ NVIDIA_KO = nvidia/nvidia.ko
+-quiet_cmd_symlink = SYMLINK $@
+- cmd_symlink = ln -sf $< $@
++# Rel. commit 80f289101690 "kbuild: change working directory to external module directory with M=" (Masahiro Yamada, 10 Nov 2024)
++# Ensure `$<` is absolute, since the link target is resolved relative to its path, not from where `ln` is run from.
++quiet_cmd_symlinkabs = SYMLINK $@
++ cmd_symlinkabs = ln -sf $(abspath $<) $@
+-	$(call if_changed,symlink)
++	$(call if_changed,symlinkabs)
+-- 
+################ nvidia-470xx-fix-linux-6.14.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 15 Dec 2024 17:56:03 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 6.14-rc1
+---
+@@ -882,7 +882,10 @@ static struct drm_driver nv_drm_driver = {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 14, 0)
++    // Rel. commit. "drm: remove driver date from struct drm_driver and all drivers" (Jani Nikula, 4 Dec 2024)
++#endif
+-- 
+################ nvidia-470xx-fix-linux-6.15.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sat, 12 Apr 2025 22:46:59 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 6.15-rc1
+---
+@@ -59,27 +59,20 @@ $(foreach _module, $(NV_KERNEL_MODULES), \
+-#
+-# Define CFLAGS that apply to all the NVIDIA kernel modules. EXTRA_CFLAGS
+-# is deprecated since 2.6.24 in favor of ccflags-y, but we need to support
+-# older kernels which do not have ccflags-y. Newer kernels append
+-# $(EXTRA_CFLAGS) to ccflags-y for compatibility.
+-#
+-
+-EXTRA_CFLAGS += -I$(src)/common/inc
+-EXTRA_CFLAGS += -I$(src)
+-EXTRA_CFLAGS += -Wall -MD $(DEFINES) $(INCLUDES) -Wno-cast-qual -Wno-error -Wno-format-extra-args
+-EXTRA_CFLAGS += -D__KERNEL__ -DMODULE -DNVRM -DNV_VERSION_STRING=\"470.256.02\" -Wno-unused-function -Wuninitialized -fno-strict-aliasing -mno-red-zone -mcmodel=kernel -DNV_UVM_ENABLE
+-EXTRA_CFLAGS += $(call cc-option,-Werror=undef,)
+-EXTRA_CFLAGS += -DNV_SPECTRE_V2=$(NV_SPECTRE_V2)
+-EXTRA_CFLAGS += -DNV_KERNEL_INTERFACE_LAYER
++ccflags-y += -I$(src)/common/inc
++ccflags-y += -I$(src)
++ccflags-y += -Wall -MD $(DEFINES) $(INCLUDES) -Wno-cast-qual -Wno-error -Wno-format-extra-args
++ccflags-y += -D__KERNEL__ -DMODULE -DNVRM -DNV_VERSION_STRING=\"470.256.02\" -Wno-unused-function -Wuninitialized -fno-strict-aliasing -mno-red-zone -mcmodel=kernel -DNV_UVM_ENABLE
++ccflags-y += $(call cc-option,-Werror=undef,)
++ccflags-y += -DNV_SPECTRE_V2=$(NV_SPECTRE_V2)
++ccflags-y += -DNV_KERNEL_INTERFACE_LAYER
+- EXTRA_CFLAGS += -DNV_CONFIG_X86_UV
++ ccflags-y += -DNV_CONFIG_X86_UV
+@@ -107,7 +100,7 @@ NV_CONFTEST_CMD := /bin/sh $(NV_CONFTEST_SCRIPT) \
+-NV_CONFTEST_CFLAGS = $(NV_CFLAGS_FROM_CONFTEST) $(EXTRA_CFLAGS) -fno-pie
++NV_CONFTEST_CFLAGS = $(NV_CFLAGS_FROM_CONFTEST) $(ccflags-y) -fno-pie
+@@ -31,6 +31,7 @@ typedef int vm_fault_t;
++#include <linux/version.h>
+@@ -248,12 +249,29 @@ static inline struct rw_semaphore *nv_mmap_get_lock(struct mm_struct *mm)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++    // Rel. commit "mm: uninline the main body of vma_start_write()" (Suren Baghdasaryan, 13 Feb 2025)
++    // Since Linux 6.15, vm_flags_set and vm_flags_clear call a GPL-only symbol
++    // for locking (__vma_start_write), which can't be called from non-GPL code.
++    // However, it appears all uses on the driver are on VMAs being initially
++    // mapped and which are already locked by previous calls over that VMA,
++    // so we can use vm_flags_reset, which doesn't lock the VMA, but rather just
++    // asserts it is already write-locked.
++    vm_flags_reset(vma, vma->vm_flags | flags);
++#else
++#endif
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++    // Rel. commit "mm: uninline the main body of vma_start_write()" (Suren Baghdasaryan, 13 Feb 2025)
++    // See above
++    vm_flags_reset(vma, vma->vm_flags & ~flags);
++#else
++#endif
+@@ -25,6 +25,7 @@
++#include <linux/version.h>
+@@ -44,6 +44,8 @@
++#include <linux/version.h>
++
+@@ -302,8 +304,14 @@ static int nv_drm_connector_get_modes(struct drm_connector *connector)
++// Rel. commit. "drm/connector: make mode_valid take a const struct drm_display_mode" (Dmitry Baryshkov, 14 Dec 2024)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++static int nv_drm_connector_mode_valid(struct drm_connector          *connector,
++                                       const struct drm_display_mode *mode)
++#else
++#endif
+@@ -36,6 +36,8 @@
++#include <linux/version.h>
++
+@@ -92,6 +94,13 @@ static int __nv_drm_gem_user_memory_mmap(struct nv_drm_gem_object *nv_gem,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++    // Rel. commit "mm: uninline the main body of vma_start_write()" (Suren Baghdasaryan, 13 Feb 2025)
++    printk(KERN_WARNING "[NVIDIA] Unable to call vm_flags_(set|clear) on "
++           "%s on Linux >=6.15, for more information see %s.\n", __func__,
++           "https://gist.github.com/joanbm/def2bf57ed7a799c1d84a67606459314");
++    return -ENOTSUPP;
++#endif
+@@ -49,6 +49,8 @@
++#include <linux/version.h>
++
+@@ -297,6 +299,9 @@ int nv_drm_mmap(struct file *file, struct vm_area_struct *vma)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++        #error "Not expecting to compile the vm_flags_clear call in nv_drm_mmap"
++#endif
+@@ -182,6 +182,7 @@ static void __exit nv_linux_drm_exit(void)
++MODULE_DESCRIPTION("NVIDIA GPU DRM kernel module");
+@@ -718,7 +718,7 @@ static void nvkms_kthread_q_callback(void *arg)
+-        del_timer_sync(&timer->kernel_timer);
++        timer_delete_sync(&timer->kernel_timer);
+@@ -1740,7 +1740,7 @@ restart:
+-            if (del_timer_sync(&timer->kernel_timer) == 1) {
++            if (timer_delete_sync(&timer->kernel_timer) == 1) {
+@@ -1778,6 +1778,7 @@ restart:
++MODULE_DESCRIPTION("NVIDIA GPU modeset kernel module");
+@@ -36,6 +36,8 @@
++#include <linux/version.h>
++
+@@ -812,6 +814,13 @@ static int uvm_mmap(struct file *filp, struct vm_area_struct *vma)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++    // Rel. commit "mm: uninline the main body of vma_start_write()" (Suren Baghdasaryan, 13 Feb 2025)
++    printk(KERN_WARNING "[NVIDIA] Unable to call vm_flags_(set|clear) on "
++           "%s on Linux >=6.15, for more information see %s.\n", __func__,
++           "https://gist.github.com/joanbm/def2bf57ed7a799c1d84a67606459314");
++    return -ENOTSUPP;
++#endif
+@@ -1129,6 +1138,7 @@ static void __exit uvm_exit_entry(void)
++MODULE_DESCRIPTION("NVIDIA GPU UVM kernel module");
+@@ -13,6 +13,7 @@
++MODULE_DESCRIPTION("NVIDIA GPU frontend kernel module");
+@@ -15,6 +15,8 @@
++#include <linux/version.h>
++
+@@ -448,7 +450,11 @@ static int nvidia_mmap_numa(
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 15, 0)
++    // Rel. commit "mm: uninline the main body of vma_start_write()" (Suren Baghdasaryan, 13 Feb 2025)
++    // This call isn't necessary because vm_insert_page already sets VM_MIXEDMAP
++#endif
+@@ -3838,7 +3838,7 @@ int NV_API_CALL nv_stop_rc_timer(
+-    del_timer_sync(&nvl->rc_timer.kernel_timer);
++    timer_delete_sync(&nvl->rc_timer.kernel_timer);
+@@ -3882,7 +3882,7 @@ void NV_API_CALL nv_stop_snapshot_timer(void)
+-        del_timer_sync(&nvl->snapshot_timer.kernel_timer);
++        timer_delete_sync(&nvl->snapshot_timer.kernel_timer);
+-- 
+################ nvidia-470xx-fix-linux-6.17.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sat, 26 Jul 2025 21:19:03 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 6.17-rc1
+---
+@@ -140,6 +140,10 @@ static void nv_drm_output_poll_changed(struct drm_device *dev)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++    // Rel. commit. "drm: Pass the format info to .fb_create()" (Ville Syrjälä, 1 Jul 2025)
++    const struct drm_format_info *info,
++#endif
+@@ -155,6 +159,10 @@ static struct drm_framebuffer *nv_drm_framebuffer_create(
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++            // Rel. commit. "drm: Allow the caller to pass in the format info to drm_helper_mode_fill_fb_struct()" (Ville Syrjälä, 1 Jul 2025)
++            info,
++#endif
+@@ -33,6 +33,7 @@
++#include <linux/version.h>
+@@ -184,6 +185,10 @@ static int nv_drm_framebuffer_init(struct drm_device *dev,
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++    // Rel. commit. "drm: Allow the caller to pass in the format info to drm_helper_mode_fill_fb_struct()" (Ville Syrjälä, 1 Jul 2025)
++    const struct drm_format_info *info,
++#endif
+@@ -237,6 +242,10 @@ struct drm_framebuffer *nv_drm_internal_framebuffer_create(
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++        // Rel. commit. "drm: Allow the caller to pass in the format info to drm_helper_mode_fill_fb_struct()" (Ville Syrjälä, 1 Jul 2025)
++        info,
++#endif
+@@ -35,6 +35,8 @@
++#include <linux/version.h>
++
+@@ -59,6 +61,10 @@ static inline struct nv_drm_framebuffer *to_nv_framebuffer(
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++    // Rel. commit. "drm: Allow the caller to pass in the format info to drm_helper_mode_fill_fb_struct()" (Ville Syrjälä, 1 Jul 2025)
++    const struct drm_format_info *info,
++#endif
+-- 
+################ nvidia-470xx-fix-linux-6.19-part1.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 26 Oct 2025 11:24:50 +0000
+Subject: [PATCH 1/2] Tentative fix for NVIDIA 470.256.02 driver for Linux
+---
+@@ -310,7 +310,7 @@ static int nv_drm_plane_atomic_check(struct drm_plane *plane,
+-    nv_drm_for_each_crtc_in_state(plane_state->state, crtc, crtc_state, i) {
++    for_each_new_crtc_in_state(plane_state->state, crtc, crtc_state, i) {
+@@ -634,8 +634,8 @@ static int nv_drm_crtc_atomic_check(struct drm_crtc *crtc,
+-        nv_drm_for_each_connector_in_state(crtc_state->state,
+-                                           connector, connector_state, j) {
++        for_each_new_connector_in_state(crtc_state->state,
++                                        connector, connector_state, j) {
+@@ -616,13 +616,13 @@ void nv_drm_master_drop(struct drm_device *dev, struct drm_file *file_priv)
+-    if ((err = nv_drm_atomic_helper_disable_all(
++    if ((err = drm_atomic_helper_disable_all(
+-            "nv_drm_atomic_helper_disable_all failed with error code %d !",
++            "drm_atomic_helper_disable_all failed with error code %d !",
+@@ -64,141 +64,4 @@ static void __nv_drm_framebuffer_put(struct drm_framebuffer *fb)
+-/*
+- * drm_atomic_helper_disable_all() has been added by commit
+- * 1494276000db789c6d2acd85747be4707051c801, which is Signed-off-by:
+- *     Thierry Reding <treding@nvidia.com>
+- *     Daniel Vetter <daniel.vetter@ffwll.ch>
+- *
+- * drm_atomic_helper_disable_all() is copied from
+- * linux/drivers/gpu/drm/drm_atomic_helper.c and modified to use
+- * nv_drm_for_each_crtc instead of drm_for_each_crtc to loop over all crtcs,
+- * use nv_drm_for_each_*_in_state instead of for_each_connector_in_state to loop
+- * over all modeset object states, and use drm_atomic_state_free() if
+- * drm_atomic_state_put() is not available.
+- *
+- * drm_atomic_helper_disable_all() is copied from
+- *     linux/drivers/gpu/drm/drm_atomic_helper.c @
+- *     49d70aeaeca8f62b72b7712ecd1e29619a445866, which has the following
+- * copyright and license information:
+- *
+- * Copyright (C) 2014 Red Hat
+- * Copyright (C) 2014 Intel Corp.
+- *
+- * Permission is hereby granted, free of charge, to any person obtaining a
+- * copy of this software and associated documentation files (the "Software"),
+- * to deal in the Software without restriction, including without limitation
+- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+- * and/or sell copies of the Software, and to permit persons to whom the
+- * Software is furnished to do so, subject to the following conditions:
+- *
+- * The above copyright notice and this permission notice shall be included in
+- * all copies or substantial portions of the Software.
+- *
+- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+- * OTHER DEALINGS IN THE SOFTWARE.
+- *
+- * Authors:
+- * Rob Clark <robdclark@gmail.com>
+- * Daniel Vetter <daniel.vetter@ffwll.ch>
+- */
+-int nv_drm_atomic_helper_disable_all(struct drm_device *dev,
+-                                     struct drm_modeset_acquire_ctx *ctx)
+-{
+-    struct drm_atomic_state *state;
+-    struct drm_connector_state *conn_state;
+-    struct drm_connector *conn;
+-    struct drm_plane_state *plane_state;
+-    struct drm_plane *plane;
+-    struct drm_crtc_state *crtc_state;
+-    struct drm_crtc *crtc;
+-    unsigned plane_mask = 0;
+-    int ret, i;
+-
+-    state = drm_atomic_state_alloc(dev);
+-    if (!state)
+-        return -ENOMEM;
+-
+-    state->acquire_ctx = ctx;
+-
+-    nv_drm_for_each_crtc(crtc, dev) {
+-        crtc_state = drm_atomic_get_crtc_state(state, crtc);
+-        if (IS_ERR(crtc_state)) {
+-            ret = PTR_ERR(crtc_state);
+-            goto free;
+-        }
+-
+-        crtc_state->active = false;
+-
+-        ret = drm_atomic_set_mode_prop_for_crtc(crtc_state, NULL);
+-        if (ret < 0)
+-            goto free;
+-
+-        ret = drm_atomic_add_affected_planes(state, crtc);
+-        if (ret < 0)
+-            goto free;
+-
+-        ret = drm_atomic_add_affected_connectors(state, crtc);
+-        if (ret < 0)
+-            goto free;
+-    }
+-
+-    nv_drm_for_each_connector_in_state(state, conn, conn_state, i) {
+-        ret = drm_atomic_set_crtc_for_connector(conn_state, NULL);
+-        if (ret < 0)
+-            goto free;
+-    }
+-
+-    nv_drm_for_each_plane_in_state(state, plane, plane_state, i) {
+-        ret = drm_atomic_set_crtc_for_plane(plane_state, NULL);
+-        if (ret < 0)
+-            goto free;
+-
+-        drm_atomic_set_fb_for_plane(plane_state, NULL);
+-        plane_mask |= NVBIT(drm_plane_index(plane));
+-        plane->old_fb = plane->fb;
+-    }
+-
+-    ret = drm_atomic_commit(state);
+-free:
+-    if (plane_mask) {
+-        drm_for_each_plane_mask(plane, dev, plane_mask) {
+-            if (ret == 0) {
+-                plane->fb = NULL;
+-                plane->crtc = NULL;
+-
+-                WARN_ON(plane->state->fb);
+-                WARN_ON(plane->state->crtc);
+-
+-                if (plane->old_fb)
+-                    __nv_drm_framebuffer_put(plane->old_fb);
+-           }
+-           plane->old_fb = NULL;
+-       }
+-    }
+-
+-#if defined(NV_DRM_ATOMIC_STATE_REF_COUNTING_PRESENT)
+-    drm_atomic_state_put(state);
+-#else
+-    if (ret != 0) {
+-        drm_atomic_state_free(state);
+-    } else {
+-        /*
+-         * In case of success, drm_atomic_commit() takes care to cleanup and
+-         * free @state.
+-         *
+-         * Comment placed above drm_atomic_commit() says: The caller must not
+-         * free or in any other way access @state. If the function fails then
+-         * the caller must clean up @state itself.
+-         */
+-    }
+-#endif
+-    return ret;
+-}
+-
+@@ -156,127 +156,6 @@ nv_drm_prime_pages_to_sg(struct drm_device *dev,
+-int nv_drm_atomic_helper_disable_all(struct drm_device *dev,
+-                                     struct drm_modeset_acquire_ctx *ctx);
+-
+-/*
+- * for_each_connector_in_state(), for_each_crtc_in_state() and
+- * for_each_plane_in_state() were added by kernel commit
+- * df63b9994eaf942afcdb946d27a28661d7dfbf2a which was Signed-off-by:
+- *      Ander Conselvan de Oliveira <ander.conselvan.de.oliveira@intel.com>
+- *      Daniel Vetter <daniel.vetter@ffwll.ch>
+- *
+- * for_each_connector_in_state(), for_each_crtc_in_state() and
+- * for_each_plane_in_state() were copied from
+- *      include/drm/drm_atomic.h @
+- *      21a01abbe32a3cbeb903378a24e504bfd9fe0648
+- * which has the following copyright and license information:
+- *
+- * Copyright (C) 2014 Red Hat
+- * Copyright (C) 2014 Intel Corp.
+- *
+- * Permission is hereby granted, free of charge, to any person obtaining a
+- * copy of this software and associated documentation files (the "Software"),
+- * to deal in the Software without restriction, including without limitation
+- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+- * and/or sell copies of the Software, and to permit persons to whom the
+- * Software is furnished to do so, subject to the following conditions:
+- *
+- * The above copyright notice and this permission notice shall be included in
+- * all copies or substantial portions of the Software.
+- *
+- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+- * OTHER DEALINGS IN THE SOFTWARE.
+- *
+- * Authors:
+- * Rob Clark <robdclark@gmail.com>
+- * Daniel Vetter <daniel.vetter@ffwll.ch>
+- */
+-
+-/**
+- * nv_drm_for_each_connector_in_state - iterate over all connectors in an
+- * atomic update
+- * @__state: &struct drm_atomic_state pointer
+- * @connector: &struct drm_connector iteration cursor
+- * @connector_state: &struct drm_connector_state iteration cursor
+- * @__i: int iteration cursor, for macro-internal use
+- *
+- * This iterates over all connectors in an atomic update. Note that before the
+- * software state is committed (by calling drm_atomic_helper_swap_state(), this
+- * points to the new state, while afterwards it points to the old state. Due to
+- * this tricky confusion this macro is deprecated.
+- */
+-#if !defined(for_each_connector_in_state)
+-#define nv_drm_for_each_connector_in_state(__state,                         \
+-                                           connector, connector_state, __i) \
+-       for ((__i) = 0;                                                      \
+-            (__i) < (__state)->num_connector &&                             \
+-            ((connector) = (__state)->connectors[__i].ptr,                  \
+-            (connector_state) = (__state)->connectors[__i].state, 1);       \
+-            (__i)++)                                                        \
+-               for_each_if (connector)
+-#else
+-#define nv_drm_for_each_connector_in_state(__state,                         \
+-                                           connector, connector_state, __i) \
+-    for_each_connector_in_state(__state, connector, connector_state, __i)
+-#endif
+-
+-
+-/**
+- * nv_drm_for_each_crtc_in_state - iterate over all CRTCs in an atomic update
+- * @__state: &struct drm_atomic_state pointer
+- * @crtc: &struct drm_crtc iteration cursor
+- * @crtc_state: &struct drm_crtc_state iteration cursor
+- * @__i: int iteration cursor, for macro-internal use
+- *
+- * This iterates over all CRTCs in an atomic update. Note that before the
+- * software state is committed (by calling drm_atomic_helper_swap_state(), this
+- * points to the new state, while afterwards it points to the old state. Due to
+- * this tricky confusion this macro is deprecated.
+- */
+-#if !defined(for_each_crtc_in_state)
+-#define nv_drm_for_each_crtc_in_state(__state, crtc, crtc_state, __i) \
+-       for ((__i) = 0;                                                \
+-            (__i) < (__state)->dev->mode_config.num_crtc &&           \
+-            ((crtc) = (__state)->crtcs[__i].ptr,                      \
+-            (crtc_state) = (__state)->crtcs[__i].state, 1);           \
+-            (__i)++)                                                  \
+-               for_each_if (crtc_state)
+-#else
+-#define nv_drm_for_each_crtc_in_state(__state, crtc, crtc_state, __i) \
+-    for_each_crtc_in_state(__state, crtc, crtc_state, __i)
+-#endif
+-
+-/**
+- * nv_drm_for_each_plane_in_state - iterate over all planes in an atomic update
+- * @__state: &struct drm_atomic_state pointer
+- * @plane: &struct drm_plane iteration cursor
+- * @plane_state: &struct drm_plane_state iteration cursor
+- * @__i: int iteration cursor, for macro-internal use
+- *
+- * This iterates over all planes in an atomic update. Note that before the
+- * software state is committed (by calling drm_atomic_helper_swap_state(), this
+- * points to the new state, while afterwards it points to the old state. Due to
+- * this tricky confusion this macro is deprecated.
+- */
+-#if !defined(for_each_plane_in_state)
+-#define nv_drm_for_each_plane_in_state(__state, plane, plane_state, __i) \
+-       for ((__i) = 0;                                                   \
+-            (__i) < (__state)->dev->mode_config.num_total_plane &&       \
+-            ((plane) = (__state)->planes[__i].ptr,                       \
+-            (plane_state) = (__state)->planes[__i].state, 1);            \
+-            (__i)++)                                                     \
+-               for_each_if (plane_state)
+-#else
+-#define nv_drm_for_each_plane_in_state(__state, plane, plane_state, __i) \
+-    for_each_plane_in_state(__state, plane, plane_state, __i)
+-#endif
+-
+@@ -86,9 +86,9 @@ void nv_drm_atomic_state_free(struct drm_atomic_state *state)
+-                                       struct drm_crtc_state *old_crtc_state)
++                                       struct drm_crtc_state *old_crtc_state,
++                                       struct drm_crtc_state *new_crtc_state)
+-    struct drm_crtc_state *new_crtc_state = crtc->state;
+@@ -107,7 +107,7 @@ static bool __will_generate_flip_event(struct drm_crtc *crtc,
+-    nv_drm_for_each_plane_in_state(old_crtc_state->state,
++    for_each_old_plane_in_state(old_crtc_state->state,
+@@ -166,13 +166,13 @@ static int __nv_drm_get_syncpt_data(
++    struct drm_crtc_state *new_crtc_state,
+-    struct drm_crtc_state *new_crtc_state = crtc->state;
+@@ -188,14 +188,12 @@ static int __nv_drm_get_syncpt_data(
+-    nv_drm_for_each_plane_in_state(old_crtc_state->state, plane, old_plane_state, i) {
++    for_each_oldnew_plane_in_state(old_crtc_state->state, plane, old_plane_state, new_plane_state, i) {
+-        new_plane_state = plane->state;
+-
+@@ -262,21 +260,14 @@ nv_drm_atomic_apply_modeset_config(struct drm_device *dev,
+-    struct drm_crtc_state *crtc_state;
++    struct drm_crtc_state *old_crtc_state, *new_crtc_state;
+-    nv_drm_for_each_crtc_in_state(state, crtc, crtc_state, i) {
+-        /*
+-         * When committing a state, the new state is already stored in
+-         * crtc->state. When checking a proposed state, the proposed state is
+-         * stored in crtc_state.
+-         */
+-        struct drm_crtc_state *new_crtc_state =
+-                               commit ? crtc->state : crtc_state;
++    for_each_oldnew_crtc_in_state(state, crtc, old_crtc_state, new_crtc_state, i) {
+@@ -285,7 +276,6 @@ nv_drm_atomic_apply_modeset_config(struct drm_device *dev,
+-            struct drm_crtc_state *old_crtc_state = crtc_state;
+@@ -297,7 +287,7 @@ nv_drm_atomic_apply_modeset_config(struct drm_device *dev,
+-            if (__will_generate_flip_event(crtc, old_crtc_state)) {
++            if (__will_generate_flip_event(crtc, old_crtc_state, new_crtc_state)) {
+@@ -322,10 +312,12 @@ nv_drm_atomic_apply_modeset_config(struct drm_device *dev,
+-        nv_drm_for_each_crtc_in_state(state, crtc, crtc_state, i) {
++        for_each_oldnew_crtc_in_state(state, crtc, old_crtc_state,
++                                      new_crtc_state, i) {
+-            ret = __nv_drm_get_syncpt_data(
+-                      nv_dev, crtc, crtc_state, requested_config, &reply_config);
++            ret = __nv_drm_get_syncpt_data(nv_dev, crtc,
++                                           old_crtc_state, new_crtc_state,
++                                           requested_config, &reply_config);
+@@ -410,7 +402,7 @@ int nv_drm_atomic_commit(struct drm_device *dev,
+-    struct drm_crtc_state *crtc_state = NULL;
++    struct drm_crtc_state *new_crtc_state = NULL;
+@@ -420,7 +412,7 @@ int nv_drm_atomic_commit(struct drm_device *dev,
+-        nv_drm_for_each_crtc_in_state(state, crtc, crtc_state, i) {
++        for_each_new_crtc_in_state(state, crtc, new_crtc_state, i) {
+@@ -494,10 +486,10 @@ int nv_drm_atomic_commit(struct drm_device *dev,
+-    nv_drm_for_each_crtc_in_state(state, crtc, crtc_state, i) {
++    for_each_new_crtc_in_state(state, crtc, new_crtc_state, i) {
+-            to_nv_crtc_state(crtc->state);
++            to_nv_crtc_state(new_crtc_state);
+-- 
+################ nvidia-470xx-fix-linux-6.19-part2.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 7 Dec 2025 20:35:30 +0000
+Subject: [PATCH 2/2] Tentative fix for NVIDIA 470.256.02 driver for Linux
+---
+@@ -28,8 +28,9 @@ void nv_memdbg_exit(void);
+-#define NV_MEMDBG_ADD(ptr, size)
+-#define NV_MEMDBG_REMOVE(ptr, size)
++// NB: Using while(0) to avoid -Wempty-body warnings
++#define NV_MEMDBG_ADD(ptr, size) while(0)
++#define NV_MEMDBG_REMOVE(ptr, size) while(0)
+@@ -31,6 +31,12 @@
++#include <linux/version.h>
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
++// Rel. commit "treewide: Remove in_irq()" (Matthew Wilcox, 24 Oct 2025)
++#define in_hardirq in_irq
++#endif
++
+@@ -141,7 +147,7 @@ static inline NV_STATUS nv_sleep_us(unsigned int us)
+-    if (in_irq() && (us > NV_MAX_ISR_DELAY_US))
++    if (in_hardirq() && (us > NV_MAX_ISR_DELAY_US))
+@@ -187,7 +193,7 @@ static inline NV_STATUS nv_sleep_ms(unsigned int ms)
+-    if (in_irq() && (ms > NV_MAX_ISR_DELAY_MS))
++    if (in_hardirq() && (ms > NV_MAX_ISR_DELAY_MS))
+@@ -208,6 +208,11 @@ build_cflags() {
++
++    # Rel. commit "Kbuild: enable -fms-extensions" (Rasmus Villemoes, 20 Oct 2025)
++    # Enable the flags since the Linux headers use those extensions in some structs
++    # See https://www.phoronix.com/news/Linux-6.19-Patch-Would-MS-Ext
++    CFLAGS="$CFLAGS -fms-extensions"
+@@ -5013,7 +5018,11 @@ compile_test() {
+-                return offsetof(struct vm_area_struct, __vm_flags);
++                // Rel. commit 'mm: introduce VMA flags bitmap type' (Lorenzo Stoakes, 14 Nov 2025)
++                // Check for the const-ness of vm_flags directly: If vm_flags
++                // is not const, _Generic doesn't match and the build fails)
++                struct vm_area_struct vma;
++                return _Generic(&vma.vm_flags, const typeof(vma.vm_flags) *: 1);
+@@ -39,6 +39,9 @@
++// Rel. commit "drm/mm: replace drm_print.h include with a forward declaration" (Jani Nikula, 29 Oct 2025)
++#include <drm/drm_print.h>
++
+@@ -12,6 +12,7 @@
++#include <linux/version.h>
+@@ -764,7 +765,13 @@ static NvBool nv_dma_is_map_resource_implemented
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 19, 0)
++    // Rel. commit "dma-mapping: remove unused mapping resource callbacks" (Leon Romanovsky, 15 Oct 2025)
++    // https://lore.kernel.org/all/20251015-remove-map-page-v5-0-3bbfe3a25cdf@kernel.org/
++    return (ops->map_phys != NULL);
++#else
++#endif
+@@ -229,7 +229,7 @@ NvBool NV_API_CALL os_semaphore_may_sleep(void)
+-    return (in_irq());
++    return (in_hardirq());
+-- 
+################ nvidia-470xx-fix-linux-7.0.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 15 Feb 2026 11:31:28 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 7.0-rc1
+---
+@@ -223,6 +223,9 @@ static inline uid_t __kuid_val(uid_t uid)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 20, 0)
++#include <linux/sysfb.h>            /* sysfb_primary_display            */
++#endif
+@@ -89,11 +89,12 @@ nv_dma_fence_default_wait(nv_dma_fence_t *fence,
+-static inline int nv_dma_fence_signal(nv_dma_fence_t *fence) {
++// Rel. commit "dma-buf/dma-fence: Remove return code of signaling-functions" (Philipp Stanner, 1 Dec 2025)
++static inline void nv_dma_fence_signal(nv_dma_fence_t *fence) {
+-    return fence_signal(fence);
++    fence_signal(fence);
+-    return dma_fence_signal(fence);
++    dma_fence_signal(fence);
+@@ -5639,8 +5639,15 @@ void NV_API_CALL nv_get_screen_info(
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 20, 0)
++    // Rel. commit "sysfb: Replace screen_info with sysfb_primary_display" (Thomas Zimmermann, 26 Nov 2025)
++    const struct screen_info *si = &sysfb_primary_display.screen;
++#elif NV_CHECK_EXPORT_SYMBOL(screen_info)
++    const struct screen_info *si = &screen_info;
++#endif
+-#if NV_CHECK_EXPORT_SYMBOL(screen_info)
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 20, 0)) || \
++    NV_CHECK_EXPORT_SYMBOL(screen_info)
+@@ -5648,21 +5655,21 @@ void NV_API_CALL nv_get_screen_info(
+-    if (screen_info.orig_video_isVGA > 1)
++    if (si->orig_video_isVGA > 1)
+-        NvU64 physAddr = screen_info.lfb_base;
++        NvU64 physAddr = si->lfb_base;
+-        physAddr |= (NvU64)screen_info.ext_lfb_base << 32;
++        physAddr |= (NvU64)si->ext_lfb_base << 32;
+-            *pFbWidth = screen_info.lfb_width;
+-            *pFbHeight = screen_info.lfb_height;
+-            *pFbDepth = screen_info.lfb_depth;
+-            *pFbPitch = screen_info.lfb_linelength;
++            *pFbWidth = si->lfb_width;
++            *pFbHeight = si->lfb_height;
++            *pFbDepth = si->lfb_depth;
++            *pFbPitch = si->lfb_linelength;
+-- 
+################ nvidia-470xx-fix-linux-7.2-part1.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Thu, 18 Jun 2026 05:51:38 +0000
+Subject: [PATCH 1/2] Tentative fix for NVIDIA 470.256.02 driver for Linux
+---
+@@ -1927,7 +1927,7 @@ compile_test() {
+-            # ("drm/atomic: Allow drivers to subclass drm_atomic_state, v3") in
++            # ("drm/atomic: Allow drivers to subclass drm_atomic_commit, v3") in
+@@ -3010,23 +3010,23 @@ compile_test() {
+-        drm_atomic_state_ref_counting)
++        drm_atomic_commit_ref_counting)
+-            # Determine if functions drm_atomic_state_get/put() are
++            # Determine if functions drm_atomic_commit_get/put() are
+-            # drm_atomic_state") in v4.10 (2016-10-14)
++            # drm_atomic_commit") in v4.10 (2016-10-14)
+-            void conftest_drm_atomic_state_get(void) {
+-                drm_atomic_state_get();
++            void conftest_drm_atomic_commit_get(void) {
++                drm_atomic_commit_get();
+-            compile_check_conftest "$CODE" "NV_DRM_ATOMIC_STATE_REF_COUNTING_PRESENT" "" "functions"
++            compile_check_conftest "$CODE" "NV_DRM_ATOMIC_COMMIT_REF_COUNTING_PRESENT" "" "functions"
+@@ -3627,7 +3627,7 @@ compile_test() {
+-                    struct drm_atomic_state *state,
++                    struct drm_atomic_commit *state,
+@@ -3646,7 +3646,7 @@ compile_test() {
+-                    struct drm_atomic_state *state,
++                    struct drm_atomic_commit *state,
+@@ -4554,10 +4554,10 @@ compile_test() {
+-        drm_crtc_atomic_check_has_atomic_state_arg)
++        drm_crtc_atomic_check_has_atomic_commit_arg)
+-            # argument of 'struct drm_atomic_state' type.
++            # argument of 'struct drm_atomic_commit' type.
+@@ -4573,10 +4573,10 @@ compile_test() {
+-            typeof(*funcs->atomic_check) conftest_drm_crtc_atomic_check_has_atomic_state_arg;
++            typeof(*funcs->atomic_check) conftest_drm_crtc_atomic_check_has_atomic_commit_arg;
+-            int conftest_drm_crtc_atomic_check_has_atomic_state_arg(
+-                    struct drm_crtc *crtc, struct drm_atomic_state *state) {
++            int conftest_drm_crtc_atomic_check_has_atomic_commit_arg(
++                    struct drm_crtc *crtc, struct drm_atomic_commit *state) {
+@@ -4585,9 +4585,9 @@ compile_test() {
+-                echo "#define NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG" | append_conftest "types"
++                echo "#define NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG" | append_conftest "types"
+-                echo "#undef NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG" | append_conftest "types"
++                echo "#undef NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG" | append_conftest "types"
+@@ -4716,10 +4716,10 @@ compile_test() {
+-        drm_plane_atomic_check_has_atomic_state_arg)
++        drm_plane_atomic_check_has_atomic_commit_arg)
+-            # argument of 'struct drm_atomic_state' type.
++            # argument of 'struct drm_atomic_commit' type.
+@@ -4735,10 +4735,10 @@ compile_test() {
+-            typeof(*funcs->atomic_check) conftest_drm_plane_atomic_check_has_atomic_state_arg;
++            typeof(*funcs->atomic_check) conftest_drm_plane_atomic_check_has_atomic_commit_arg;
+-            int conftest_drm_plane_atomic_check_has_atomic_state_arg(
+-                    struct drm_plane *plane, struct drm_atomic_state *state) {
++            int conftest_drm_plane_atomic_check_has_atomic_commit_arg(
++                    struct drm_plane *plane, struct drm_atomic_commit *state) {
+@@ -4747,9 +4747,9 @@ compile_test() {
+-                echo "#define NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG" | append_conftest "types"
++                echo "#define NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG" | append_conftest "types"
+-                echo "#undef NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG" | append_conftest "types"
++                echo "#undef NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG" | append_conftest "types"
+@@ -288,15 +288,15 @@ static bool __is_async_flip_requested(const struct drm_plane *plane,
+-#if defined(NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG)
++#if defined(NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG)
+-                                     struct drm_atomic_state *state)
++                                     struct drm_atomic_commit *state)
+-#if defined(NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG)
++#if defined(NV_DRM_PLANE_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG)
+@@ -599,15 +599,15 @@ static int head_modeset_config_attach_connector(
+-#if defined(NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG)
++#if defined(NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG)
+-                                    struct drm_atomic_state *state)
++                                    struct drm_atomic_commit *state)
+-#if defined(NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_STATE_ARG)
++#if defined(NV_DRM_CRTC_ATOMIC_CHECK_HAS_ATOMIC_COMMIT_ARG)
+@@ -42,23 +42,23 @@
+-struct nv_drm_atomic_state {
++struct nv_drm_atomic_commit {
+-    struct drm_atomic_state base;
++    struct drm_atomic_commit base;
+-static inline struct nv_drm_atomic_state *to_nv_atomic_state(
+-    struct drm_atomic_state *state)
++static inline struct nv_drm_atomic_commit *to_nv_atomic_commit(
++    struct drm_atomic_commit *state)
+-    return container_of(state, struct nv_drm_atomic_state, base);
++    return container_of(state, struct nv_drm_atomic_commit, base);
+-struct drm_atomic_state *nv_drm_atomic_state_alloc(struct drm_device *dev)
++struct drm_atomic_commit *nv_drm_atomic_state_alloc(struct drm_device *dev)
+-    struct nv_drm_atomic_state *nv_state =
++    struct nv_drm_atomic_commit *nv_state =
+-    if (nv_state == NULL || drm_atomic_state_init(dev, &nv_state->base) < 0) {
++    if (nv_state == NULL || drm_atomic_commit_init(dev, &nv_state->base) < 0) {
+@@ -66,16 +66,16 @@ struct drm_atomic_state *nv_drm_atomic_state_alloc(struct drm_device *dev)
+-void nv_drm_atomic_state_clear(struct drm_atomic_state *state)
++void nv_drm_atomic_state_clear(struct drm_atomic_commit *state)
+-    drm_atomic_state_default_clear(state);
++    drm_atomic_commit_default_clear(state);
+-void nv_drm_atomic_state_free(struct drm_atomic_state *state)
++void nv_drm_atomic_state_free(struct drm_atomic_commit *state)
+-    struct nv_drm_atomic_state *nv_state =
+-                    to_nv_atomic_state(state);
+-    drm_atomic_state_default_release(state);
++    struct nv_drm_atomic_commit *nv_state =
++                    to_nv_atomic_commit(state);
++    drm_atomic_commit_default_release(state);
+@@ -252,12 +252,12 @@ static int __nv_drm_get_syncpt_data(
+-                                   struct drm_atomic_state *state,
++                                   struct drm_atomic_commit *state,
+-        &(to_nv_atomic_state(state)->config);
++        &(to_nv_atomic_commit(state)->config);
+@@ -328,7 +328,7 @@ nv_drm_atomic_apply_modeset_config(struct drm_device *dev,
+-                        struct drm_atomic_state *state)
++                        struct drm_atomic_commit *state)
+@@ -395,7 +395,7 @@ static void __nv_drm_handle_flip_event(struct nv_drm_crtc *nv_crtc)
+-                         struct drm_atomic_state *state,
++                         struct drm_atomic_commit *state,
+@@ -571,7 +571,7 @@ int nv_drm_atomic_commit(struct drm_device *dev,
+-#if defined(NV_DRM_ATOMIC_STATE_REF_COUNTING_PRESENT)
++#if defined(NV_DRM_ATOMIC_COMMIT_REF_COUNTING_PRESENT)
+@@ -30,17 +30,17 @@
+-struct drm_atomic_state;
++struct drm_atomic_commit;
+-struct drm_atomic_state *nv_drm_atomic_state_alloc(struct drm_device *dev);
+-void nv_drm_atomic_state_clear(struct drm_atomic_state *state);
+-void nv_drm_atomic_state_free(struct drm_atomic_state *state);
++struct drm_atomic_commit *nv_drm_atomic_state_alloc(struct drm_device *dev);
++void nv_drm_atomic_state_clear(struct drm_atomic_commit *state);
++void nv_drm_atomic_state_free(struct drm_atomic_commit *state);
+-                        struct drm_atomic_state *state);
++                        struct drm_atomic_commit *state);
+-                         struct drm_atomic_state *state, bool nonblock);
++                         struct drm_atomic_commit *state, bool nonblock);
+@@ -62,7 +62,7 @@ NV_CONFTEST_FUNCTION_COMPILE_TESTS += drm_reinit_primary_mode_group
+-NV_CONFTEST_FUNCTION_COMPILE_TESTS += drm_atomic_state_ref_counting
++NV_CONFTEST_FUNCTION_COMPILE_TESTS += drm_atomic_commit_ref_counting
+@@ -110,9 +110,9 @@ NV_CONFTEST_TYPE_COMPILE_TESTS += drm_driver_master_set_has_int_return_type
+-NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_atomic_check_has_atomic_state_arg
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_crtc_atomic_check_has_atomic_commit_arg
+-NV_CONFTEST_TYPE_COMPILE_TESTS += drm_plane_atomic_check_has_atomic_state_arg
++NV_CONFTEST_TYPE_COMPILE_TESTS += drm_plane_atomic_check_has_atomic_commit_arg
+-- 
+################ nvidia-470xx-fix-linux-7.2-part2.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Thu, 18 Jun 2026 05:55:31 +0000
+Subject: [PATCH 2/2] Tentative fix for NVIDIA 470.256.02 driver for Linux
+---
+@@ -1927,7 +1927,7 @@ compile_test() {
+-            # ("drm/atomic: Allow drivers to subclass drm_atomic_commit, v3") in
++            # ("drm/atomic: Allow drivers to subclass drm_atomic_state, v3") in
+@@ -3016,12 +3016,19 @@ compile_test() {
+-            # drm_atomic_commit") in v4.10 (2016-10-14)
++            # drm_atomic_state") in v4.10 (2016-10-14)
++            #include <linux/version.h>
++
++            // Rel. commit \"drm: Rename struct drm_atomic_state to drm_atomic_commit\" (Maxime Ripard, 27 Apr 2026)
++            #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 2, 0)
++            #define drm_atomic_commit_get drm_atomic_state_get
++            #endif
++
+@@ -3626,6 +3633,13 @@ compile_test() {
++            #include <linux/version.h>
++
++            // Rel. commit \"drm: Rename struct drm_atomic_state to drm_atomic_commit\" (Maxime Ripard, 27 Apr 2026)
++            #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 2, 0)
++            #define drm_atomic_commit drm_atomic_state
++            #endif
++
+@@ -3645,6 +3659,13 @@ compile_test() {
++            #include <linux/version.h>
++
++            // Rel. commit \"drm: Rename struct drm_atomic_state to drm_atomic_commit\" (Maxime Ripard, 27 Apr 2026)
++            #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 2, 0)
++            #define drm_atomic_commit drm_atomic_state
++            #endif
++
+@@ -4571,6 +4592,12 @@ compile_test() {
++            #include <linux/version.h>
++
++            // Rel. commit \"drm: Rename struct drm_atomic_state to drm_atomic_commit\" (Maxime Ripard, 27 Apr 2026)
++            #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 2, 0)
++            #define drm_atomic_commit drm_atomic_state
++            #endif
+@@ -4733,6 +4760,12 @@ compile_test() {
++            #include <linux/version.h>
++
++            // Rel. commit \"drm: Rename struct drm_atomic_state to drm_atomic_commit\" (Maxime Ripard, 27 Apr 2026)
++            #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 2, 0)
++            #define drm_atomic_commit drm_atomic_state
++            #endif
+@@ -25,6 +25,17 @@
++#include <linux/version.h>
++
++// Rel. commit "drm: Rename struct drm_atomic_state to drm_atomic_commit" (Maxime Ripard, 27 Apr 2026)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 2, 0)
++#define drm_atomic_commit                 drm_atomic_state
++#define drm_atomic_commit_init            drm_atomic_state_init
++#define drm_atomic_commit_free            drm_atomic_state_free
++#define drm_atomic_commit_default_clear   drm_atomic_state_default_clear
++#define drm_atomic_commit_default_release drm_atomic_state_default_release
++#endif
++
+-- 
+################ nvidia-470xx-fix-linux-7.2-part3.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sat, 20 Jun 2026 12:00:00 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 7.2-rc1
+---
+@@ -388,7 +388,18 @@ int nvkms_strcmp(const char *s1, const char *s2)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
++    // Rel. commit "string: Remove strncpy() from the kernel" (Kees Cook, 18 Jun 2026)
++    // Open-coded strncpy().
++    size_t i;
++    for (i = 0; i < n && src[i] != '\0'; i++)
++        dest[i] = src[i];
++    for (; i < n; i++)
++        dest[i] = '\0';
++    return dest;
++#else
++#endif
+@@ -2925,7 +2925,12 @@ static NV_STATUS init_chunk_split_cache_level(uvm_pmm_gpu_t *pmm, size_t level)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
++                // Rel. commit "string: Remove strncpy() from the kernel" (Kees Cook, 18 Jun 2026)
++                strscpy(chunk_split_cache[level].name, "uvm_gpu_chunk_t", sizeof(chunk_split_cache[level].name));
++#else
++#endif
+@@ -2011,7 +2011,13 @@ nvswitch_os_read_registry_dword
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
++    // Rel. commit "string: Remove strncpy() from the kernel" (Kees Cook, 18 Jun 2026)
++    // The source range holds no NUL, so this is an exact-length copy.
++    memcpy(regkey_val, regkey_val_start, regkey_val_len);
++#else
++#endif
+@@ -2327,7 +2333,18 @@ nvswitch_os_strncpy
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
++    // Rel. commit "string: Remove strncpy() from the kernel" (Kees Cook, 18 Jun 2026)
++    // Open-coded strncpy().
++    NvLength i;
++    for (i = 0; i < length && src[i] != '\0'; i++)
++        dest[i] = src[i];
++    for (; i < length; i++)
++        dest[i] = '\0';
++    return dest;
++#else
++#endif
+@@ -645,8 +645,13 @@ NvU32 NV_API_CALL os_get_current_process(void)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
++    // Rel. commit "string: Remove strncpy() from the kernel" (Kees Cook, 18 Jun 2026)
++    strscpy(buf, current->comm, len);
++#else
++#endif
+-- 
+################ nvidia-470xx-fix-linux-7.3.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 12 Jul 2026 15:45:19 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 7.3-rc1
+---
+@@ -22,6 +22,8 @@ static NV_STATUS   nv_acpi_extract_buffer  (const union acpi_object *, void *, N
++// Rel. commit "ACPI: bus: Eliminate struct acpi_driver" (Rafael J. Wysocki, 1 Jul 2026)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)
+@@ -33,12 +35,15 @@ static int         nv_acpi_remove(struct acpi_device *device);
++#endif
++// Rel. commit "ACPI: bus: Eliminate struct acpi_driver" (Rafael J. Wysocki, 1 Jul 2026)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)
+@@ -51,6 +56,7 @@ static const struct acpi_device_id nv_video_device_ids[] = {
++#endif
+@@ -76,6 +82,8 @@ static NvBool battery_present = NV_FALSE;
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)
++// Rel. commit "ACPI: bus: Eliminate struct acpi_driver" (Rafael J. Wysocki, 1 Jul 2026)
+@@ -85,6 +93,7 @@ static const struct acpi_driver nv_acpi_driver_template = {
++#endif
+@@ -146,6 +155,7 @@ void nv_acpi_unregister_notifier(nv_linux_state_t *nvl)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)
+@@ -497,6 +507,22 @@ static void nv_acpi_event(acpi_handle handle, u32 event_type, void *data)
++#else
++// Rel. commit "ACPI: bus: Eliminate struct acpi_driver" (Rafael J. Wysocki, 1 Jul 2026)
++// The old API (struct acpi_driver, acpi_bus_register_driver, etc.) is removed
++// and the replacement (struct platform_driver, platform_driver_register) is
++// GPL-only, so remove this; It only impacts laptop hotkey handling rather than
++// any critical function of the driver.
++int nv_acpi_init(void)
++{
++    return 0;
++}
++
++int nv_acpi_uninit(void)
++{
++    return 0;
++}
++#endif
+-- 
+################ nvidia-470xx-fix-linux-7.4.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 20 Sep 2026 10:10:06 +0000
+Subject: [PATCH] Tentative fix for NVIDIA 470.256.02 driver for Linux 7.4-rc1
+---
+@@ -21,6 +21,7 @@
++#include <linux/version.h>
+@@ -439,9 +440,14 @@ static const struct drm_plane_funcs nv_plane_funcs = {
+-    .reset                  = drm_atomic_helper_plane_reset,
++// Rel. commit "drm/plane: Remove reset" (Maxime Ripard, 16 Sep 2026)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0)
++    .reset                  = drm_atomic_helper_plane_reset,
++#else
++    .atomic_create_state    = drm_atomic_helper_plane_create_state,
++#endif
+@@ -557,8 +563,13 @@ static void nv_drm_atomic_crtc_destroy_state(struct drm_crtc *crtc,
+-    .reset                  = drm_atomic_helper_crtc_reset,
++// Rel. commit "drm/crtc: Remove reset" (Maxime Ripard, 15 Sep 2026)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0)
++    .reset                  = drm_atomic_helper_crtc_reset,
++#else
++    .atomic_create_state    = drm_atomic_helper_crtc_create_state,
++#endif
+-- 
+################ nvidia-470xx-fix-clang.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 25 Oct 2026 17:29:13 +0000
+Subject: [PATCH] Fix build with Clang
+- Clang seems to treat -Wstrict-prototypes more strictly than GCC,
+- For Clang, we can't use __GNUC__ to the check that the driver
+- Remove the -MD argument Clang complains about.
+---
+@@ -75,7 +75,7 @@ $(foreach _module, $(NV_KERNEL_MODULES), \
+-ccflags-y += -Wall -MD $(DEFINES) $(INCLUDES) -Wno-cast-qual -Wno-error -Wno-format-extra-args
++ccflags-y += -Wall $(DEFINES) $(INCLUDES) -Wno-cast-qual -Wno-error -Wno-format-extra-args
+@@ -1047,7 +1047,7 @@ compile_test() {
+-            void conftest_mdev_uuid() {
++            void conftest_mdev_uuid(void) {
+@@ -1080,7 +1080,7 @@ compile_test() {
+-            void conftest_mdev_dev() {
++            void conftest_mdev_dev(void) {
+@@ -1097,7 +1097,7 @@ compile_test() {
+-            void conftest_mdev_get_type_group_id() {
++            void conftest_mdev_get_type_group_id(void) {
+@@ -1130,7 +1130,7 @@ compile_test() {
+-            void conftest_mdev_parent_dev() {
++            void conftest_mdev_parent_dev(void) {
+@@ -1147,7 +1147,7 @@ compile_test() {
+-            void conftest_mdev_from_dev() {
++            void conftest_mdev_from_dev(void) {
+@@ -1164,7 +1164,7 @@ compile_test() {
+-            void conftest_mdev_set_iommu_device() {
++            void conftest_mdev_set_iommu_device(void) {
+@@ -1199,7 +1199,7 @@ compile_test() {
+-            void conftest_pci_irq_vector_helpers() {
++            void conftest_pci_irq_vector_helpers(void) {
+@@ -1700,7 +1700,7 @@ compile_test() {
+-                void conftest_of_get_property() {
++                void conftest_of_get_property(void) {
+@@ -1734,7 +1734,7 @@ compile_test() {
+-                void conftest_of_find_node_by_phandle() {
++                void conftest_of_find_node_by_phandle(void) {
+@@ -1772,7 +1772,7 @@ compile_test() {
+-                void conftest_of_node_to_nid() {
++                void conftest_of_node_to_nid(void) {
+@@ -1792,7 +1792,7 @@ compile_test() {
+-            void conftest_pnv_pci_get_npu_dev() {
++            void conftest_pnv_pci_get_npu_dev(void) {
+@@ -1808,7 +1808,7 @@ compile_test() {
+-            void conftest_node_end_pfn() {
++            void conftest_node_end_pfn(void) {
+@@ -1899,7 +1899,7 @@ compile_test() {
+-            void conftest_vm_insert_pfn_prot() {
++            void conftest_vm_insert_pfn_prot(void) {
+@@ -1915,7 +1915,7 @@ compile_test() {
+-            void conftest_vmf_insert_pfn_prot() {
++            void conftest_vmf_insert_pfn_prot(void) {
+@@ -2278,7 +2278,7 @@ compile_test() {
+-            void conftest_vzalloc() {
++            void conftest_vzalloc(void) {
+@@ -2417,7 +2417,7 @@ compile_test() {
+-            void conftest_bitmap_clear() {
++            void conftest_bitmap_clear(void) {
+@@ -2434,7 +2434,7 @@ compile_test() {
+-            void conftest_pci_stop_and_remove_bus_device() {
++            void conftest_pci_stop_and_remove_bus_device(void) {
+@@ -2451,7 +2451,7 @@ compile_test() {
+-            void conftest_pci_remove_bus_device() {
++            void conftest_pci_remove_bus_device(void) {
+@@ -3787,7 +3787,7 @@ compile_test() {
+-                void conftest_of_find_matching_node() {
++                void conftest_of_find_matching_node(void) {
+@@ -5231,8 +5231,18 @@ case "$5" in
++        # For GCC, __GNUC__ / __GNUC_MINOR__ matches the compiler version.
++        # For Clang, it doesn't, so we need to check against its macros directly.
++        if echo "${kernel_cc_string}" | grep -q clang; then
++            cc_major_macro=__clang_major__
++            cc_minor_macro=__clang_minor__
++        else
++            cc_major_macro=__GNUC__
++            cc_minor_macro=__GNUC_MINOR__
++        fi
++
+-        #if (__GNUC__ != ${kernel_cc_major}) || (__GNUC_MINOR__ != ${kernel_cc_minor})
++        #if (${cc_major_macro} != ${kernel_cc_major}) || (${cc_minor_macro} != ${kernel_cc_minor})
+@@ -34,7 +34,7 @@ static int uvm_debug_prints = UVM_IS_DEBUG() || UVM_IS_DEVELOP();
+-bool uvm_debug_prints_enabled()
++bool uvm_debug_prints_enabled(void)
+@@ -1524,7 +1524,7 @@ bool uvm_va_space_has_access_counter_migrations(uvm_va_space_t *va_space)
+-NV_STATUS uvm_perf_access_counters_init()
++NV_STATUS uvm_perf_access_counters_init(void)
+@@ -1535,7 +1535,7 @@ NV_STATUS uvm_perf_access_counters_init()
+-void uvm_perf_access_counters_exit()
++void uvm_perf_access_counters_exit(void)
+@@ -334,7 +334,7 @@ bool __uvm_check_all_unlocked(uvm_thread_context_lock_t *uvm_context)
+-bool __uvm_thread_check_all_unlocked()
++bool __uvm_thread_check_all_unlocked(void)
+@@ -792,7 +792,7 @@ static NV_STATUS uvm_migrate_release_user_sem(const UVM_MIGRATE_PARAMS *params,
+-NV_STATUS uvm_migrate_init()
++NV_STATUS uvm_migrate_init(void)
+@@ -818,7 +818,7 @@ NV_STATUS uvm_migrate_init()
+-void uvm_migrate_exit()
++void uvm_migrate_exit(void)
+@@ -976,7 +976,7 @@ NV_STATUS uvm_migrate_pageable(uvm_va_space_t *va_space,
+-NV_STATUS uvm_migrate_pageable_init()
++NV_STATUS uvm_migrate_pageable_init(void)
+@@ -985,7 +985,7 @@ NV_STATUS uvm_migrate_pageable_init()
+-void uvm_migrate_pageable_exit()
++void uvm_migrate_pageable_exit(void)
+@@ -28,7 +28,7 @@
+-NV_STATUS uvm_perf_heuristics_init()
++NV_STATUS uvm_perf_heuristics_init(void)
+@@ -47,7 +47,7 @@ NV_STATUS uvm_perf_heuristics_init()
+-void uvm_perf_heuristics_exit()
++void uvm_perf_heuristics_exit(void)
+@@ -460,7 +460,7 @@ void uvm_perf_prefetch_unload(uvm_va_space_t *va_space)
+-NV_STATUS uvm_perf_prefetch_init()
++NV_STATUS uvm_perf_prefetch_init(void)
+@@ -498,7 +498,7 @@ NV_STATUS uvm_perf_prefetch_init()
+-void uvm_perf_prefetch_exit()
++void uvm_perf_prefetch_exit(void)
+@@ -1952,7 +1952,7 @@ NV_STATUS uvm_perf_thrashing_register_gpu(uvm_va_space_t *va_space, uvm_gpu_t *g
+-NV_STATUS uvm_perf_thrashing_init()
++NV_STATUS uvm_perf_thrashing_init(void)
+@@ -2011,7 +2011,7 @@ error:
+-void uvm_perf_thrashing_exit()
++void uvm_perf_thrashing_exit(void)
+@@ -46,7 +46,7 @@ static struct proc_dir_entry *uvm_proc_dir;
+-NV_STATUS uvm_procfs_init()
++NV_STATUS uvm_procfs_init(void)
+@@ -66,7 +66,7 @@ NV_STATUS uvm_procfs_init()
+-void uvm_procfs_exit()
++void uvm_procfs_exit(void)
+@@ -95,12 +95,12 @@ void uvm_procfs_destroy_entry(struct proc_dir_entry *entry)
+-struct proc_dir_entry *uvm_procfs_get_gpu_base_dir()
++struct proc_dir_entry *uvm_procfs_get_gpu_base_dir(void)
+-struct proc_dir_entry *uvm_procfs_get_cpu_base_dir()
++struct proc_dir_entry *uvm_procfs_get_cpu_base_dir(void)
+@@ -242,12 +242,12 @@ NV_STATUS __uvm_push_begin_acquire_on_channel_with_info(uvm_channel_t *channel,
+-bool uvm_push_info_is_tracking_descriptions()
++bool uvm_push_info_is_tracking_descriptions(void)
+-bool uvm_push_info_is_tracking_acquires()
++bool uvm_push_info_is_tracking_acquires(void)
+@@ -101,7 +101,7 @@ static DEFINE_PER_CPU(uvm_thread_context_lock_acquired_t, interrupt_thread_conte
+-bool uvm_thread_context_wrapper_is_used()
++bool uvm_thread_context_wrapper_is_used(void)
+@@ -2141,7 +2141,7 @@ NV_STATUS uvm_api_tools_get_processor_uuid_table(UVM_TOOLS_GET_PROCESSOR_UUID_TA
+-void uvm_tools_flush_events()
++void uvm_tools_flush_events(void)
+@@ -571,7 +571,7 @@ void nvlink_assert(int cond)
+-void * nvlink_allocLock()
++void * nvlink_allocLock(void)
+@@ -1078,14 +1078,14 @@ void NV_API_CALL os_dbg_breakpoint(void)
+-NvU32 NV_API_CALL os_get_cpu_number()
++NvU32 NV_API_CALL os_get_cpu_number(void)
+-NvU32 NV_API_CALL os_get_cpu_count()
++NvU32 NV_API_CALL os_get_cpu_count(void)
+@@ -1100,7 +1100,7 @@ NvBool NV_API_CALL os_is_efi_enabled(void)
+-void NV_API_CALL os_dump_stack()
++void NV_API_CALL os_dump_stack(void)
+-- 
+################ disable-objtool-override.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Mon, 16 Feb 2026 01:07:18 +0000
+Subject: [PATCH] Disable final processing of .o files with binary blobs
+---
+@@ -55,6 +55,20 @@ ifeq ($(NV_UNDEF_BEHAVIOR_SANITIZER),1)
++# This is an *ugly* hack to disable objtool during the final processing of the
++# objects that embed the proprietary blobs. Objtool can't process them, as they
++# do not follow the requirements of current kernels, including support for
++# critical security features. In Ubuntu 26.04+, this causes a build error.
++# Disable it at your own risk. Note that the MIT license applies:
++# THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++# SOFTWARE.
++nvidia.o nvidia-modeset.o: override objtool-enabled =
++
+-- 
+################ enable-drm-modeset-by-default.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 31 Aug 2025 14:09:49 +0000
+Subject: [PATCH] Enable nvidia-drm.modeset=1 by default
+---
+@@ -41,8 +41,8 @@
+-    "Enable atomic kernel modesetting (1 = enable, 0 = disable (default))");
+-bool nv_drm_modeset_module_param = false;
++    "Enable atomic kernel modesetting (1 = enable (default), 0 = disable)");
++bool nv_drm_modeset_module_param = true;
+-- 
+################ nvidia-470xx-fix-linux-6.15-followup.patch
+From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
+Date: Sun, 18 Oct 2026 19:47:42 +0000
+Subject: [PATCH] Shim timer_delete_sync for old kernels
+---
+@@ -64,4 +64,9 @@ static inline void nv_timer_setup(struct nv_timer *nv_timer,
++#if !defined(NV_TIMER_DELETE_SYNC_PRESENT)
++// Rel. commit "treewide: Switch/rename to timer_delete[_sync]()" (Thomas Gleixner, 5 Apr 2025)
++#define timer_delete_sync(timer) del_timer_sync(timer)
++#endif
++
+@@ -3297,6 +3297,22 @@ compile_test() {
++        timer_delete_sync)
++            #
++            # Determine if the function timer_delete_sync() is present.
++            #
++            # Added by commit "treewide: Switch/rename to timer_delete[_sync]()"
++            # (Thomas Gleixner, 5 Apr 2025), and backported to some stable
++            # kernels. Older kernels only have del_timer_sync().
++            #
++            CODE="
++            #include <linux/timer.h>
++            int conftest_timer_delete_sync(void) {
++                return timer_delete_sync();
++            }"
++            compile_check_conftest "$CODE" "NV_TIMER_DELETE_SYNC_PRESENT" "" "functions"
++        ;;
++
+@@ -39,6 +39,7 @@
++#include "nv-timer.h"
+@@ -97,6 +97,7 @@ NV_CONFTEST_FUNCTION_COMPILE_TESTS += pde_data
++NV_CONFTEST_FUNCTION_COMPILE_TESTS += timer_delete_sync
+@@ -92,6 +92,7 @@ NV_CONFTEST_FUNCTION_COMPILE_TESTS += vmf_insert_pfn
++NV_CONFTEST_FUNCTION_COMPILE_TESTS += timer_delete_sync
+@@ -143,6 +143,7 @@ NV_CONFTEST_FUNCTION_COMPILE_TESTS += dma_map_resource
++NV_CONFTEST_FUNCTION_COMPILE_TESTS += timer_delete_sync
+-- 

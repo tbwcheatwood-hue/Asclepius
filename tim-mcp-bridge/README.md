@@ -1,0 +1,127 @@
+# tim-mcp-bridge
+
+A stdio [MCP](https://modelcontextprotocol.io) server that gives AI assistants
+(Gemini CLI, Freebuff) real access to the JAWBS workspace: project listing, file
+reads, git status/diffs, task discovery and execution, and dev-server control.
+
+It does not have a UI, a database or a network listener. Clients spawn it as a
+child process and speak JSON-RPC over stdin/stdout.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/bridge/server.py` | MCP tool surface (17 tools) |
+| `src/bridge/workspace.py` | Path scoping, policy, audit, task execution |
+| `scripts/run_bridge.sh` (repo root) | Launcher every client is configured to spawn |
+| `tests/` | Contract tests: real files, real subprocesses |
+
+## Setup
+
+```bash
+cd tim-mcp-bridge
+python3 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+```
+
+## Test
+
+```bash
+cd tim-mcp-bridge
+./.venv/bin/python -m pytest tests -q
+```
+
+## Run
+
+Normally a client spawns it. To inspect the tool surface by hand:
+
+```bash
+../scripts/run_bridge.sh --selftest   # prints tools and policy as JSON
+../scripts/run_bridge.sh              # speaks MCP on stdin/stdout
+```
+
+## Why this is not built on `mcp-lite`
+
+[fiberplane/mcp-lite](https://github.com/fiberplane/mcp-lite) is a TypeScript,
+fetch-first MCP server framework. It was evaluated and not adopted, because
+replacing this server with it would lose working integration:
+
+- **Transport.** mcp-lite documents an HTTP + SSE transport built on the Fetch
+  API; it does not offer a stdio transport. Gemini CLI and Freebuff on this
+  machine spawn `run_bridge.sh` and speak JSON-RPC over stdin/stdout. That is
+  the integration that works today and is what `tests/` and `scripts/mcp_probe.py`
+  exercise.
+- **Protocol version.** mcp-lite negotiates `2025-06-18` and `2025-03-26`. The
+  official Python SDK used here negotiates `2025-11-25`, the version the
+  installed Gemini CLI (0.72.1) actually speaks; `scripts/mcp_probe.py` prints it
+  on every run.
+- **Runtime.** The tools operate on a Python workspace layer, the Python IDE
+  backend and Python task runner (`workspace.py`, 14 contract tests). A
+  TypeScript core would add a second runtime and a rewrite of that policy code
+  without adding a protocol feature we need.
+
+The HTTP surface Google Connected Apps needs already exists in
+`src/bridge/http_readonly.py` and is read-only by construction, so there is no
+remaining gap a fetch-style framework would close.
+
+## Remote read-only surface (Gemini Connected Apps)
+
+Gemini Web and the Gemini mobile app can only reach an MCP server over public
+HTTPS with Streamable HTTP and OAuth 2.1, which this stdio bridge is not. A
+separate, read-only surface covers that case without touching the CLI setup:
+
+```bash
+BRIDGE_HTTP_OWNER_SECRET="…" ../scripts/run_bridge_http.sh   # 127.0.0.1:8790/mcp
+../scripts/run_bridge_http.sh --selftest                      # print the surface
+```
+
+It registers only the read-only tools (the four write/execute tools do not
+exist on that server), requires a bearer token on every request, and needs the
+owner secret to approve consent. Setup, tunnel options and what is still blocked are in [docs/GEMINI_CONNECTED_APPS.md](docs/GEMINI_CONNECTED_APPS.md).
+
+ChatGPT custom MCP servers use the same read-only surface: the OAuth server also
+accepts ChatGPT's connector callbacks, advertises RFC 9207 issuer identification
+and `offline_access`, and serves the path-suffixed resource metadata. Endpoint,
+account requirements, persistence and the probe are in
+[docs/CHATGPT_PLUGIN.md](docs/CHATGPT_PLUGIN.md).
+
+## Tools
+
+Read-only (always available):
+
+`bridge_health`, `bridge_capabilities`, `system_status`, `ide_status`,
+`ide_list_projects`, `ide_detect_languages`, `ide_search`, `ide_list_files`,
+`ide_read_file`, `ide_list_tasks`,
+`ide_git_status`, `ide_git_diff`, `ide_read_output`, `service_status`,
+`lm_studio_models`
+
+`ide_detect_languages` reports languages found in source files, project markers,
+and available local runtimes. `ide_list_tasks` discovers manifest scripts and
+native test/build tasks for Python, JavaScript/TypeScript, Rust, Go, C/C++, PHP,
+Ruby, Java/Kotlin, .NET, Swift, Dart, Elixir, Julia, and Haskell projects.
+`ide_search` searches workspace text files while skipping protected and build
+directories.
+
+Write/execute (need `approve=true` **and** `BRIDGE_READ_ONLY=false`):
+
+`ide_write_file`, `ide_run_task`, `ide_start_server`, `ide_stop_server`
+
+## Policy
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `BRIDGE_READ_ONLY` | `true` | blocks every write/execute tool |
+| `BRIDGE_KILL_SWITCH` | `false` | refuses every tool except `bridge_health` |
+| `BRIDGE_WRITE_ALLOW` | `mcp-integration-test` | comma-separated top-level projects writes may touch |
+| `BRIDGE_WORKSPACE` | repo root | the only tree the bridge can see |
+| `BRIDGE_IDE_URL` | `http://127.0.0.1:8787` | IDE backend probed by `ide_status` |
+
+Every allow and deny is appended to `data/bridge_audit.jsonl`; task results are
+kept in `data/bridge_runs.jsonl`. `.env`, `.git`, `.venv`, `node_modules` and key
+material are never readable, and `service_status` only probes loopback.
+
+A refusal is a normal result, never an exception the model has to guess at:
+
+```json
+{"ok": false, "tool": "ide_write_file", "error": {"code": "APPROVAL_REQUIRED", "message": "..."}}
+```

@@ -33,6 +33,11 @@ Q_MIN = 0.1
 Q_MAX = 20.0
 PREAMP_MIN = -24.0
 PREAMP_MAX = 12.0
+#: Limiter ceiling in dBFS (0.0 = brickwall at full scale).
+LIMITER_DB_MIN = -24.0
+LIMITER_DB_MAX = 0.0
+#: Frequency snap resolution (divisions per octave, anchored at 1 kHz).
+SNAP_DIVISIONS = 24
 MAX_BANDS = 32
 DEFAULT_SAMPLE_RATE = 48_000
 SLOPES: tuple[int, ...] = (6, 12, 24)
@@ -62,6 +67,15 @@ def db_to_linear(db: float) -> float:
 def linear_to_db(linear: float) -> float:
     """Convert a linear gain factor to decibels (``-inf`` becomes a floor)."""
     return float(20.0 * math.log10(max(linear, 1e-12)))
+
+
+def snap_frequency(freq: float, divisions: int = SNAP_DIVISIONS) -> float:
+    """Snap *freq* to a musical (equal-tempered) grid anchored at 1 kHz."""
+    if freq <= 0 or not math.isfinite(freq):
+        return FREQ_MIN
+    octaves = math.log2(freq / 1000.0)
+    snapped = 1000.0 * (2.0 ** (round(octaves * divisions) / divisions))
+    return clamp(snapped, FREQ_MIN, FREQ_MAX)
 
 
 # --------------------------------------------------------------------------- #
@@ -285,6 +299,13 @@ class Band:
     def clear_overrides(self) -> None:
         self.gain_l = self.gain_r = self.gain_m = self.gain_s = None
 
+    def reset(self, *, freq: float = 1000.0) -> None:
+        """Restore neutral settings for this band, keeping its type and id."""
+        self.freq = clamp(float(freq), FREQ_MIN, FREQ_MAX)
+        self.gain = 0.0
+        self.q = 1.0 if self.type.uses_gain else 0.707
+        self.clear_overrides()
+
     # -- helpers ----------------------------------------------------------- #
     def copy(self) -> Band:
         return replace(self)
@@ -339,6 +360,7 @@ class EQState:
     preamp: float = 0.0
     auto_gain: bool = True
     limiter: bool = False
+    limiter_threshold: float = 0.0
     bypass: bool = False
     channel_mode: ChannelMode = ChannelMode.STEREO
     view: ViewMode = ViewMode.PARAMETRIC
@@ -356,6 +378,9 @@ class EQState:
             except ValueError:
                 self.view = ViewMode.PARAMETRIC
         self.preamp = clamp(float(self.preamp), PREAMP_MIN, PREAMP_MAX)
+        self.limiter_threshold = clamp(
+            float(self.limiter_threshold), LIMITER_DB_MIN, LIMITER_DB_MAX
+        )
         if self.graphic_size not in GRAPHIC_SIZES:
             self.graphic_size = 10
 
@@ -465,6 +490,9 @@ class EQState:
             "preamp": round(self.preamp, 4),
             "auto_gain": bool(self.auto_gain),
             "limiter": bool(self.limiter),
+            "limiter_threshold": round(
+                clamp(float(self.limiter_threshold), LIMITER_DB_MIN, LIMITER_DB_MAX), 3
+            ),
             "bypass": bool(self.bypass),
             "channel_mode": self.channel_mode.value,
             "view": self.view.value,
@@ -479,6 +507,7 @@ class EQState:
             preamp=float(data.get("preamp", 0.0)),
             auto_gain=bool(data.get("auto_gain", True)),
             limiter=bool(data.get("limiter", False)),
+            limiter_threshold=float(data.get("limiter_threshold", 0.0) or 0.0),
             bypass=bool(data.get("bypass", False)),
             channel_mode=data.get("channel_mode", ChannelMode.STEREO.value),
             view=data.get("view", ViewMode.PARAMETRIC.value),

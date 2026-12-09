@@ -1,0 +1,68 @@
+--- 2026-02-24 | ChunkyPanda03 | [open] Unable to pass gpu to docker container
+After a day to debugging I have narrowed it down to that the nvidia driver is unable to properly talk to docker containers. I was able to do this on an older version of the linux kernel however I can not get it to calculate or encode anything anymore on linux 6.17.9 and basically all I can do is run nvidia-smi. Everything else is working in normal userland and I have just found this edge case so you are doing god's work thank you very much. I found this when writing up a jellyfin container that can utilize my tesla k80. I provide the docker file as a template for a more modern cuda 11.4 devel container since nvidia no longer makes any new ones. Feel free to use this to play around with older kepler cards in docker.
+
+```Docker
+# syntax=docker/dockerfile:1
+
+FROM ghcr.io/linuxserver/baseimage-ubuntu:noble
+
+# set version label
+ARG BUILD_DATE
+ARG VERSION
+ARG JELLYFIN_RELEASE
+LABEL build_version="Linuxserver.io version:- ${VERSION} Build-date:- ${BUILD_DATE}"
+LABEL maintainer="thelamer"
+
+# environment settings
+ARG DEBIAN_FRONTEND="noninteractive"
+ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
+# https://github.com/dlemstra/Magick.NET/issues/707#issuecomment-785351620
+ENV MALLOC_TRIM_THRESHOLD_=131072
+ENV ATTACHED_DEVICES_PERMS="/dev/dri /dev/dvb /dev/vchiq /dev/vc-mem /dev/video1? -type c"
+
+RUN \
+  apt update && apt-get install curl -y &&\
+  curl -s https://repo.jellyfin.org/ubuntu/jellyfin_team.gpg.key | gpg --dearmor | tee /usr/share/keyrings/jellyfin.gpg >/dev/null && \
+  echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/jellyfin.gpg] https://repo.jellyfin.org/ubuntu noble main' > /etc/apt/sources.list.d/jellyfin.list && \
+  if [ -z ${JELLYFIN_RELEASE+x} ]; then \
+    JELLYFIN_RELEASE=$(curl -sX GET https://repo.jellyfin.org/ubuntu/dists/noble/main/binary-amd64/Pa
+[...truncated 2482 chars...]
+
+--- comments:
+--- 2026-02-24 | ChunkyPanda03 | (comment)
+A quick way to check if it is my fault would be to quickly build the docker container boot into it and grab and run the cuda 11.4 samples https://github.com/NVIDIA/cuda-samples as that is what I did and I could not run them.
+
+--- 2026-02-24 | ChunkyPanda03 | (comment)
+Hey update I got it to work by using the cuda container toolkit and explicitly giving it access to the hardware. I still don't know if this is a configuration issue on my half however I am glad I figured out this workaround.
+
+``` Compose
+  jellyfin:
+    image: jellyfin-cuda114:latest #lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin
+    hostname: jellyfin
+    devices:
+      - /dev/dri:/dev/dri
+      - /dev/nvidia0:/dev/nvidia0
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools:/dev/nvidia-uvm-tools
+      - /dev/nvidia1:/dev/nvidia1
+    environment:
+      - PUID=${PUID-1000}
+      - PGID=${PGID-1000}
+      - TZ=${TZ}
+      - JELLYFIN_PublishedServerUrl=${JELLYFIN_PUBLISHED_URL} #optional
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    volumes:
+     # - /mnt/shrekporn/media/jellyfin-ffmpeg:/usr/lib/jellyfin-ffmpeg
+      - /mnt/shrekporn/media:/media
+      - ${DATA_PATH}/jelly:/config
+      - ${MOVIES_SOURCE_PATH}:/data/movies
+      - ${TV_SHOWS_SOURCE_PATH}:/data/tvshows
+     # - ${DATA_PATH}/jelly/jellyfin-ffmpeg:/usr/lib/jellyfin-ffmpeg
+    ports:
+      - 8095:8096
+      - 8921:89
+[...truncated 536 chars...]
+

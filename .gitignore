@@ -1,19 +1,34 @@
-assistant/secrets/
-assistant/data/
-assistant/repairs/
-assistant/jarvis-venv/
-assistant/backend/.venv/
-assistant/web/node_modules/
-assistant/web/dist/
-assistant/config/tp.yml
-vendor/MedTracker/.venv/
-vendor/MedTracker/medtracker.db
-vendor/fasten-onprem/
 **/__pycache__/
 **/.pytest_cache/
+.venv/
+/data/
 *.sqlite
 *.db
+*.log
 *.pem
 .env
 *.env
-!assistant/config/*.env.example
+.secrets/
+
+# build outputs
+**/target/
+**/node_modules/
+**/dist/
+**/build/
+
+# downloaded and extracted trees (k80 investigation)
+k80-investig/jammy-kernel-*-root/
+k80-investig/jammy-kernel-*-extracted/
+k80-investig/jammy-kernel-*-debs/
+k80-investig/nvidia-src/
+k80-investig/nvidia-src-objtool-test/
+k80-investig/llamacpp-vulkan-test/
+k80-investig/repo-*/
+k80-investig/kernel-return-thunk-source/linux-v7.0/
+k80-investig-tools/vulkan_enum
+*.so
+*.ko
+
+# vendor installers and apt indices
+*.run
+Packages.xz

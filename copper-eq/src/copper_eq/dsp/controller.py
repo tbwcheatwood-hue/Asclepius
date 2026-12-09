@@ -86,6 +86,7 @@ class PipeWireController:
         self._unit: str | None = None
         self._sink_id: int | None = None
         self._sink_stamp = 0.0
+        self._restart_failures: list[float] = []
 
     # ------------------------------------------------------------------ #
     # discovery
@@ -183,10 +184,36 @@ class PipeWireController:
         return result.ok
 
     def restart_chain(self) -> CommandResult:
+        """Restart the chain, with a circuit breaker for a service that keeps dying."""
         self._sink_id = None
-        return self._run(
+        now = time.monotonic()
+        self._restart_failures = [
+            stamp for stamp in self._restart_failures if now - stamp < 120.0
+        ]
+        if len(self._restart_failures) >= 3:
+            unit = self.service_unit()
+            return CommandResult(
+                False,
+                "",
+                f"refusing to restart {unit}: 3 failed attempts in 2 minutes "
+                f"(check journalctl --user -u {unit})",
+            )
+        result = self._run(
             ["systemctl", "--user", "restart", self.service_unit()], COMMAND_TIMEOUT
         )
+        if not result.ok:
+            self._restart_failures.append(now)
+        else:
+            self._restart_failures.clear()
+        return result
+
+    def ensure_routing(self, preferred: str | None = None) -> list[tuple[str, bool]]:
+        """Self-heal a dead chain: never leave the default sink pointing at it."""
+        if self.chain_running() or not self.is_chain_default():
+            return []
+        steps = self.release(preferred)
+        steps.append(("chain unavailable: default output restored to hardware", True))
+        return steps
 
     def stop_chain(self) -> CommandResult:
         self._sink_id = None
@@ -218,6 +245,11 @@ class PipeWireController:
             text = filter_chain.render_conf(state, target_sink=target_sink, rate=rate)
         except ValueError as exc:
             return CommandResult(False, "", str(exc))
+        problems = filter_chain.validate_conf_text(text)
+        if problems:
+            return CommandResult(
+                False, "", "refusing to write an invalid configuration: " + "; ".join(problems)
+            )
         path = self.paths.chain_conf
         try:
             path.parent.mkdir(parents=True, exist_ok=True)

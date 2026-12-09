@@ -32,6 +32,7 @@ are applied without ever restarting the chain.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -149,6 +150,13 @@ def _stage_name(band: Band, role: str, stage: int) -> str:
 # --------------------------------------------------------------------------- #
 
 
+def limiter_ceiling(state: EQState) -> float:
+    """Linear clamp ceiling: the threshold when the limiter is on, else open."""
+    if not state.limiter:
+        return LIMITER_OPEN
+    return db_to_linear(state.limiter_threshold)
+
+
 def _control_for(band: Band, role: str, rate: int) -> dict[str, float]:
     """Initial control values for a ``bq_*`` node."""
     control: dict[str, float] = {"Freq": float(band.freq), "Q": float(band.q)}
@@ -213,16 +221,8 @@ def _add_chain(
         if stages:
             graph.band_nodes[(band.id, role)] = stages
 
-    nodes.append(
-        NodeSpec(
-            limiter,
-            "clamp",
-            {
-                "Min": -LIMITER_CLOSED if state.limiter else -LIMITER_OPEN,
-                "Max": LIMITER_CLOSED if state.limiter else LIMITER_OPEN,
-            },
-        )
-    )
+    ceiling = limiter_ceiling(state)
+    nodes.append(NodeSpec(limiter, "clamp", {"Min": -ceiling, "Max": ceiling}))
     links.append((previous, f"{limiter}:In"))
 
     wet = 0.0 if state.bypass else 1.0
@@ -314,7 +314,7 @@ def live_parameters(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> list[tup
     params: list[tuple[str, str, float]] = []
     preamp = db_to_linear(state.effective_preamp())
     wet = 0.0 if state.bypass else 1.0
-    ceiling = LIMITER_CLOSED if state.limiter else LIMITER_OPEN
+    ceiling = limiter_ceiling(state)
 
     for role in state.roles:
         suffix = _suffix(role)
@@ -346,6 +346,40 @@ def live_parameters(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> list[tup
                     if band.type.uses_gain:
                         params.append((name, "Gain", float(band.gain_for(role))))
     return params
+
+
+def validate_conf_text(text: str) -> list[str]:
+    """Cheap structural check of a rendered configuration before it is written.
+
+    Catches unbalanced spa-json, missing sections, links to nodes that do not
+    exist and non-finite numbers - the failure modes that make PipeWire load a
+    broken graph (and leave the user without audio).
+    """
+    problems: list[str] = []
+    for opener, closer in (("{", "}"), ("[", "]")):
+        if text.count(opener) != text.count(closer):
+            problems.append(f"unbalanced {opener}{closer}")
+    for required in (
+        "context.modules",
+        "libpipewire-module-filter-chain",
+        "filter.graph",
+        "audio.channels",
+        "capture.props",
+        "playback.props",
+    ):
+        if required not in text:
+            problems.append(f"missing {required}")
+    names = set(re.findall(r"name = ([A-Za-z0-9_.-]+) label = ", text))
+    for output, sink in re.findall(r'\{ output = "([^"]+)" input = "([^"]+)" \}', text):
+        for port in (output, sink):
+            node = port.split(":", 1)[0]
+            if node not in names:
+                problems.append(f"link references unknown node '{node}'")
+    for token in re.findall(r"[^\s{}\[\]\"]+", text.lower()):
+        if token in ("nan", "inf", "-inf", "infinity", "-infinity"):
+            problems.append("non-finite value in configuration")
+            break
+    return problems
 
 
 def structural_signature(state: EQState) -> tuple[Any, ...]:

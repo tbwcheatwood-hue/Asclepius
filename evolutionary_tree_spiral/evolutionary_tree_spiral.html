@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Evolutionary Tree Spiral Explorer</title>
+  <style>
+    :root {
+      --bg: #080a0f;
+      --panel: rgba(14, 18, 26, 0.88);
+      --panel-border: rgba(167, 139, 250, 0.22);
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #a78bfa;
+      --accent-2: #84cc16;
+      --copper: #d97706;
+      --glass: blur(12px);
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+      touch-action: none;
+    }
+    #canvas:active { cursor: grabbing; }
+
+    /* Top HUD Bar */
+    .top-bar {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .brand-card, .search-wrap, .controls-card, .details-panel, .legend-card {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: var(--glass);
+      -webkit-backdrop-filter: var(--glass);
+      border: 1px solid var(--panel-border);
+      border-radius: var(--radius);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+
+    .brand-card {
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 52vw;
+    }
+    .brand-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    /* Breadcrumbs */
+    .breadcrumbs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .crumb {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      padding: 2px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 11px;
+      transition: all 0.15s ease;
+    }
+    .crumb:hover {
+      background: rgba(167, 139, 250, 0.2);
+      border-color: var(--accent);
+    }
+    .crumb-rank {
+      font-size: 9px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-right: 4px;
+      font-family: var(--mono);
+    }
+    .crumb-sep { color: var(--muted); font-size: 10px; }
+
+    /* Search */
+    .search-wrap {
+      position: relative;
+      width: 310px;
+      max-width: 42vw;
+      padding: 6px 10px;
+    }
+    .search-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 13px;
+      font-family: var(--sans);
+      padding: 4px 2px;
+    }
+    .search-input::placeholder { color: var(--muted); }
+    .search-results {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0; right: 0;
+      max-height: 300px;
+      overflow-y: auto;
+      background: rgba(12, 15, 22, 0.96);
+      border: 1px solid var(--panel-border);
+      border-radius: var(--radius);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
+      display: none;
+      z-index: 40;
+    }
+    .search-results.open { display: block; }
+    .search-item {
+      padding: 8px 12px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 12px;
+    }
+    .search-item:last-child { border-bottom: none; }
+    .search-item:hover, .search-item.active {
+      background: rgba(167, 139, 250, 0.16);
+    }
+    .search-item-name { font-weight: 600; color: var(--text); }
+    .search-item-sub { font-size: 11px; color: var(--muted); }
+    .search-item-rank {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* Details Panel (Right) */
+    .details-panel {
+      position: fixed;
+      top: 74px;
+      right: 14px;
+      width: 310px;
+      max-width: calc(100vw - 28px);
+      max-height: calc(100vh - 150px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 20;
+      transition: transform 0.22s ease, opacity 0.22s ease;
+    }
+    .details-panel.collapsed {
+      transform: translateX(calc(100% + 20px));
+      opacity: 0;
+      pointer-events: none;
+    }
+    .details-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .details-rank {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      display: inline-block;
+      margin-bottom: 4px;
+    }
+    .details-sci {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .details-sci.italic { font-style: italic; }
+    .details-common {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+      width: 28px; height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-family: var(--mono);
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .icon-btn:hover {
+      background: rgba(167, 139, 250, 0.2);
+      border-color: var(--accent);
+    }
+    .icon-btn:active { transform: translateY(1px); }
+
+    .details-body {
+      padding: 12px 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .stat-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat-box {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 7px;
+      padding: 7px 9px;
+    }
+    .stat-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+    .stat-val {
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+    .fact-box {
+      background: rgba(167, 139, 250, 0.07);
+      border-left: 3px solid var(--accent);
+      padding: 8px 10px;
+      border-radius: 0 6px 6px 0;
+      color: #d7dee8;
+      font-size: 12px;
+    }
+    .children-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-bottom: 6px;
+    }
+    .children-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .child-btn {
+      width: 100%;
+      text-align: left;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      padding: 6px 9px;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      transition: all 0.15s ease;
+    }
+    .child-btn:hover {
+      background: rgba(167, 139, 250, 0.16);
+      border-color: var(--accent);
+    }
+    .child-meta {
+      font-size: 10px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    /* Bottom Left Quick-Jump Legend */
+    .legend-card {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      padding: 8px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-width: calc(100vw - 240px);
+      z-index: 20;
+    }
+    .legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .legend-pill:hover {
+      background: rgba(255, 255, 255, 0.12);
+      transform: translateY(-1px);
+    }
+    .legend-swatch {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+    }
+
+    /* Bottom Right Controls */
+    .controls-card {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      z-index: 20;
+    }
+    .zoom-readout {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent);
+      min-width: 72px;
+      text-align: center;
+      padding: 0 4px;
+    }
+
+    /* Toggle panel floating button when collapsed */
+    .panel-reopen {
+      position: fixed;
+      top: 74px;
+      right: 14px;
+      z-index: 19;
+      display: none;
+    }
+    .panel-reopen.visible { display: inline-flex; }
+
+    @media (max-width: 700px) {
+      .brand-card { max-width: 55vw; }
+      .search-wrap { width: 40vw; }
+      .legend-card { display: none; }
+      .details-panel { width: calc(100vw - 28px); top: auto; bottom: 64px; max-height: 44vh; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="top-bar">
+    <div class="brand-card">
+      <div class="brand-title">
+        <span class="brand-dot"></span>
+        <span>Evolutionary Tree Spiral</span>
+      </div>
+      <div class="breadcrumbs" id="breadcrumbs"></div>
+    </div>
+
+    <div class="search-wrap">
+      <input
+        id="searchInput"
+        class="search-input"
+        type="text"
+        placeholder="Search species, genus, order, domain..."
+        autocomplete="off"
+      />
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <button id="reopenPanelBtn" class="icon-btn panel-reopen" title="Show Clade Info">i</button>
+
+  <aside class="details-panel" id="detailsPanel">
+    <div class="details-header">
+      <div>
+        <div class="details-rank" id="detailRank">ROOT</div>
+        <div class="details-sci" id="detailSci">LUCA</div>
+        <div class="details-common" id="detailCommon">Last Universal Common Ancestor</div>
+      </div>
+      <button class="icon-btn" id="closePanelBtn" title="Hide Panel">&times;</button>
+    </div>
+    <div class="details-body">
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="stat-label">Divergence</div>
+          <div class="stat-val" id="detailMya">~3,800 MYA</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Species Count</div>
+          <div class="stat-val" id="detailCount">54</div>
+        </div>
+      </div>
+      <div class="fact-box" id="detailFact"></div>
+      <div>
+        <div class="children-title" id="childrenTitle">Descendant Clades</div>
+        <div class="children-list" id="childrenList"></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="legend-card" id="legendCard"></div>
+
+  <div class="controls-card">
+    <button class="icon-btn" id="zoomOutBtn" title="Zoom Out (-)">&minus;</button>
+    <div class="zoom-readout" id="zoomReadout">1.0&times;</div>
+    <button class="icon-btn" id="zoomInBtn" title="Zoom In (+)">+</button>
+    <button class="icon-btn" id="resetBtn" title="Reset to LUCA (Esc)">&#8962;</button>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. TAXONOMIC DATASET (54 Species across all 8 Ranks)
+    // =========================================================================
+    const RANKS = [
+      "Root", "Domain", "Kingdom", "Phylum",
+      "Class", "Order", "Family", "Genus", "Species"
+    ];
+
+    const CLADE_COLORS = {
+      "LUCA": "#a78bfa",
+      "Bacteria": "#22d3ee",
+      "Archaea": "#f59e0b",
+      "Eukarya": "#a78bfa",
+      "Animalia": "#fb7185",
+      "Plantae": "#84cc16",
+      "Fungi": "#c084fc",
+      "Protista": "#38bdf8"
+    };
+
+    const CLADE_NOTES = {
+      "LUCA": "Last Universal Common Ancestor (~3.8 billion years ago): the ancient cellular population from which all Bacteria, Archaea, and Eukarya descend.",
+      "Bacteria": "Prokaryotic domain of single-celled organisms with peptidoglycan cell walls, driving global biogeochemical cycles.",
+      "Archaea": "Ancient prokaryotic domain featuring ether-linked membrane lipids; includes extremophiles and the Asgard ancestors of eukaryotes.",
+      "Eukarya": "Organisms whose cells contain a membrane-bound nucleus and mitochondria, originating from an archaeal-bacterial endosymbiosis.",
+      "Animalia": "Multicellular, heterotrophic eukaryotes with specialized tissues, collagen extracellular matrices, and generally motile life stages.",
+      "Plantae": "Photosynthetic multicellular eukaryotes with cellulose cell walls and chloroplasts derived from ancestral cyanobacteria.",
+      "Fungi": "Absorptive heterotrophs with chitin cell walls that act as Earth's primary decomposers and mycorrhizal network builders.",
+      "Protista": "Diverse paraphyletic assemblage of mostly unicellular (and some giant colonial/algal) eukaryotes outside Animals, Plants, and Fungi."
+    };
+
+    const RAW_SPECIES = [["Bacteria", "Pseudomonadati", "Pseudomonadota", "Gammaproteobacteria", "Enterobacterales", "Enterobacteriaceae", "Escherichia", "Escherichia coli", "E. coli", 140, "Model organism in molecular biology; most strains are harmless gut symbionts that produce vitamin K2."], ["Bacteria", "Pseudomonadati", "Pseudomonadota", "Gammaproteobacteria", "Vibrionales", "Vibrionaceae", "Aliivibrio", "Aliivibrio fischeri", "Bioluminescent Vibrios", 200, "Lives symbiotically inside the Hawaiian bobtail squid's light organ, using quorum sensing to glow at night."], ["Bacteria", "Bacillati", "Cyanobacteriota", "Cyanophyceae", "Nostocales", "Nostocaceae", "Anabaena", "Anabaena azollae", "Nitrogen-Fixing Cyanobacterium", 2400, "Descendant of the oxygenic photosynthesizers that triggered the Great Oxidation Event over 2.4 billion years ago."], ["Bacteria", "Bacillati", "Bacillota", "Bacilli", "Bacillales", "Bacillaceae", "Bacillus", "Bacillus subtilis", "Hay Bacillus", 1200, "Forms extraordinarily tough endospores capable of surviving extreme heat, radiation, and even space vacuum."], ["Bacteria", "Bacillati", "Actinomycetota", "Actinomycetes", "Kitasatosporales", "Streptomycetaceae", "Streptomyces", "Streptomyces griseus", "Soil Actinobacterium", 450, "Produces streptomycin and geosmin\u2014the compound responsible for the earthy smell of rain (petrichor)."], ["Bacteria", "Thermotogati", "Deinococcota", "Deinococci", "Deinococcales", "Deinococcaceae", "Deinococcus", "Deinococcus radiodurans", "Conan the Bacterium", 1800, "One of the most radiation-resistant organisms known; can reassemble a shattered genome within hours."], ["Archaea", "Methanobacteriati", "Methanobacteriota", "Thermococci", "Thermococcales", "Thermococcaceae", "Pyrococcus", "Pyrococcus furiosus", "Rushing Fireball", 2800, "Hyperthermophile thriving near hydrothermal vents at 100\u00b0C; source of high-fidelity Pfu DNA polymerase."], ["Archaea", "Methanobacteriati", "Methanobacteriota", "Halobacteria", "Halobacteriales", "Haloarculaceae", "Haloquadratum", "Haloquadratum walsbyi", "Square Halophile", 1600, "Forms paper-thin, perfectly square cells in hypersaline salt flats, buoyed by internal gas vesicles."], ["Archaea", "Thermoproteati", "Thermoproteota", "Thermoprotei", "Sulfolobales", "Sulfolobaceae", "Sulfolobus", "Sulfolobus acidocaldarius", "Acid-Hot-Spring Archaeon", 2500, "Thrives in boiling volcanic springs at pH 2\u20133, oxidizing sulfur to power its metabolism."], ["Archaea", "Promethearchaeati", "Promethearchaeota", "Promethearchaeia", "Promethearchaeales", "Promethearchaeaceae", "Prometheoarchaeum", "Prometheoarchaeum syntrophicum", "Asgard Archaeon", 2100, "An Asgard archaeon with long tentacle-like protrusions, closely related to the ancestor of all eukaryotes."], ["Eukarya", "Protista", "Amoebozoa", "Tubulinea", "Euamoebida", "Amoebidae", "Amoeba", "Amoeba proteus", "Giant Amoeba", 1200, "Moves and feeds via flowing pseudopodia; its genome is roughly 100 times larger than the human genome."], ["Eukarya", "Protista", "Ciliophora", "Oligohymenophorea", "Peniculida", "Parameciidae", "Paramecium", "Paramecium caudatum", "Slipper Ciliate", 900, "Propelled by thousands of synchronized cilia and maintains two distinct nuclei: a macronucleus and micronucleus."], ["Eukarya", "Protista", "Ochrophyta", "Phaeophyceae", "Laminariales", "Laminariaceae", "Macrocystis", "Macrocystis pyrifera", "Giant Kelp", 150, "Not a true plant\u2014this brown alga can grow up to 60 cm per day, forming towering underwater forests."], ["Eukarya", "Protista", "Bacillariophyta", "Mediophyceae", "Thalassiosirales", "Thalassiosiraceae", "Thalassiosira", "Thalassiosira pseudonana", "Marine Diatom", 190, "Encased in an intricate glass-like silica shell (frustule); diatoms generate roughly 20% of Earth's oxygen."], ["Eukarya", "Protista", "Dinoflagellata", "Dinophyceae", "Noctilucales", "Noctilucaceae", "Noctiluca", "Noctiluca scintillans", "Sea Sparkle", 250, "Produces electric-blue bioluminescent waves when disturbed by ocean currents or passing swimmers."], ["Eukarya", "Protista", "Mycetozoa", "Myxogastria", "Physarales", "Physaraceae", "Physarum", "Physarum polycephalum", "Many-Headed Slime Mold", 1000, "A single giant multinucleated cell capable of solving mazes and replicating efficient rail networks."], ["Eukarya", "Fungi", "Ascomycota", "Saccharomycetes", "Saccharomycetales", "Saccharomycetaceae", "Saccharomyces", "Saccharomyces cerevisiae", "Baker's Yeast", 100, "Single-celled fungus domesticated thousands of years ago for bread, beer, and wine fermentation."], ["Eukarya", "Fungi", "Ascomycota", "Eurotiomycetes", "Eurotiales", "Aspergillaceae", "Penicillium", "Penicillium chrysogenum", "Penicillin Mold", 150, "Natural source of penicillin, the antibiotic that revolutionized modern medicine in the 20th century."], ["Eukarya", "Fungi", "Ascomycota", "Pezizomycetes", "Pezizales", "Tuberaceae", "Tuber", "Tuber melanosporum", "Black Perigord Truffle", 140, "Subterranean mycorrhizal fungus that releases potent aromas to entice mammals to disperse its spores."], ["Eukarya", "Fungi", "Basidiomycota", "Agaricomycetes", "Agaricales", "Amanitaceae", "Amanita", "Amanita muscaria", "Fly Agaric", 90, "Iconic red-and-white-spotted ectomycorrhizal mushroom that forms symbiotic networks with birch and pine roots."], ["Eukarya", "Fungi", "Basidiomycota", "Agaricomycetes", "Agaricales", "Physalacriaceae", "Armillaria", "Armillaria ostoyae", "Humongous Fungus", 65, "A single mycelial individual in Oregon spans nearly 9 square kilometers, making it among Earth's largest organisms."], ["Eukarya", "Fungi", "Basidiomycota", "Agaricomycetes", "Polyporales", "Polyporaceae", "Trametes", "Trametes versicolor", "Turkey Tail", 120, "White-rot wood decomposer that breaks down tough lignin, recycling forest carbon back into soil."], ["Eukarya", "Plantae", "Bryophyta", "Bryopsida", "Funariales", "Funariaceae", "Physcomitrium", "Physcomitrium patens", "Spreading Earthmoss", 450, "Non-vascular land plant representing one of the earliest lineages to colonize terrestrial habitats."], ["Eukarya", "Plantae", "Polypodiophyta", "Polypodiopsida", "Polypodiales", "Pteridaceae", "Adiantum", "Adiantum capillus-veneris", "Maidenhair Fern", 360, "Reproduces via spores rather than seeds; its water-repellent fronds shed droplets completely."], ["Eukarya", "Plantae", "Ginkgophyta", "Ginkgoopsida", "Ginkgoales", "Ginkgoaceae", "Ginkgo", "Ginkgo biloba", "Maidenhair Tree", 270, "Sole living species of an ancient gymnosperm division that flourished alongside the dinosaurs."], ["Eukarya", "Plantae", "Pinophyta", "Pinopsida", "Pinales", "Cupressaceae", "Sequoia", "Sequoia sempervirens", "Coast Redwood", 140, "Tallest tree species on Earth, reaching over 115 meters by harvesting moisture directly from coastal fog."], ["Eukarya", "Plantae", "Pinophyta", "Pinopsida", "Pinales", "Pinaceae", "Pinus", "Pinus longaeva", "Great Basin Bristlecone Pine", 130, "Includes individual trees over 4,800 years old, surviving harsh high-altitude limestone slopes."], ["Eukarya", "Plantae", "Tracheophyta", "Magnoliopsida", "Fagales", "Fagaceae", "Quercus", "Quercus alba", "White Oak", 55, "Keystone hardwood of eastern North America whose acorns sustain hundreds of wildlife species."], ["Eukarya", "Plantae", "Tracheophyta", "Magnoliopsida", "Caryophyllales", "Droseraceae", "Dionaea", "Dionaea muscipula", "Venus Flytrap", 60, "Carnivorous plant native to Carolina bogs; counts two trigger-hair touches within 20 seconds before snapping shut."], ["Eukarya", "Plantae", "Tracheophyta", "Magnoliopsida", "Asterales", "Asteraceae", "Helianthus", "Helianthus annuus", "Common Sunflower", 35, "Young flower heads track the sun from east to west each day via circadian-regulated stem growth."], ["Eukarya", "Plantae", "Tracheophyta", "Liliopsida", "Poales", "Poaceae", "Oryza", "Oryza sativa", "Asian Rice", 12, "Domesticated cereal grass that serves as a staple food source for more than half the human population."], ["Eukarya", "Plantae", "Tracheophyta", "Liliopsida", "Asparagales", "Orchidaceae", "Vanilla", "Vanilla planifolia", "Vanilla Orchid", 65, "Only widely cultivated edible orchid; its cured seed pods produce natural vanillin."], ["Eukarya", "Animalia", "Porifera", "Demospongiae", "Haplosclerida", "Chalinidae", "Haliclona", "Haliclona oculata", "Mermaid's Glove Sponge", 700, "Lacks true tissues or a nervous system, yet pumps thousands of times its own volume of water daily."], ["Eukarya", "Animalia", "Cnidaria", "Hydrozoa", "Anthoathecata", "Oceaniidae", "Turritopsis", "Turritopsis dohrnii", "Immortal Jellyfish", 550, "Can revert from a mature adult medusa back to an immature polyp stage under stress, resetting its life cycle."], ["Eukarya", "Animalia", "Mollusca", "Cephalopoda", "Octopoda", "Octopodidae", "Octopus", "Octopus vulgaris", "Common Octopus", 275, "Possesses three hearts, copper-based blue blood, and two-thirds of its neurons distributed across its eight arms."], ["Eukarya", "Animalia", "Tardigrada", "Eutardigrada", "Parachela", "Hypsibiidae", "Hypsibius", "Hypsibius exemplaris", "Water Bear", 530, "Microscopic eight-legged animal that enters cryptobiosis to survive boiling, freezing, and vacuum exposure."], ["Eukarya", "Animalia", "Arthropoda", "Insecta", "Hymenoptera", "Apidae", "Apis", "Apis mellifera", "Western Honey Bee", 80, "Communicates exact flower distance and direction relative to the sun through its intricate waggle dance."], ["Eukarya", "Animalia", "Arthropoda", "Insecta", "Lepidoptera", "Nymphalidae", "Danaus", "Danaus plexippus", "Monarch Butterfly", 30, "Completes a multi-generational 4,000 km migration across North America using a sun compass and magnetic sense."], ["Eukarya", "Animalia", "Arthropoda", "Malacostraca", "Stomatopoda", "Odontodactylidae", "Odontodactylus", "Odontodactylus scyllarus", "Peacock Mantis Shrimp", 190, "Strikes prey with clubs accelerating faster than a .22 caliber bullet, creating collapsing cavitation bubbles."], ["Eukarya", "Animalia", "Echinodermata", "Asteroidea", "Forcipulatida", "Asteriidae", "Asterias", "Asterias rubens", "Common Sea Star", 480, "Moves via a hydraulic water-vascular system and can regenerate lost arms\u2014and sometimes an entire body."], ["Eukarya", "Animalia", "Chordata", "Chondrichthyes", "Lamniformes", "Lamnidae", "Carcharodon", "Carcharodon carcharias", "Great White Shark", 16, "Apex cartilaginous predator capable of detecting electromagnetic fields of prey via ampullae of Lorenzini."], ["Eukarya", "Animalia", "Chordata", "Sarcopterygii", "Coelacanthiformes", "Latimeriidae", "Latimeria", "Latimeria chalumnae", "West Indian Ocean Coelacanth", 400, "Lobe-finned fish once thought extinct for 66 million years until rediscovered off South Africa in 1938."], ["Eukarya", "Animalia", "Chordata", "Actinopterygii", "Cypriniformes", "Danionidae", "Danio", "Danio rerio", "Zebrafish", 150, "Transparent embryos allow real-time imaging of vertebrate organ development; can regenerate heart muscle."], ["Eukarya", "Animalia", "Chordata", "Amphibia", "Urodela", "Ambystomatidae", "Ambystoma", "Ambystoma mexicanum", "Axolotl", 10, "Retains juvenile gills into adulthood (neoteny) and can flawlessly regenerate entire limbs, spinal cord, and brain tissue."], ["Eukarya", "Animalia", "Chordata", "Reptilia", "Crocodilia", "Crocodylidae", "Crocodylus", "Crocodylus porosus", "Saltwater Crocodile", 85, "Largest living reptile; shares a closer common ancestor with birds than with lizards or snakes."], ["Eukarya", "Animalia", "Chordata", "Reptilia", "Testudines", "Cheloniidae", "Chelonia", "Chelonia mydas", "Green Sea Turtle", 110, "Navigates thousands of kilometers of open ocean using Earth's magnetic field to nest on its natal beach."], ["Eukarya", "Animalia", "Chordata", "Aves", "Falconiformes", "Falconidae", "Falco", "Falco peregrinus", "Peregrine Falcon", 12, "Fastest animal on Earth, reaching diving speeds over 320 km/h (200 mph) during hunting stoops."], ["Eukarya", "Animalia", "Chordata", "Aves", "Passeriformes", "Corvidae", "Corvus", "Corvus corax", "Common Raven", 18, "Displays advanced problem-solving, future planning, and tool use rivaling great apes."], ["Eukarya", "Animalia", "Chordata", "Mammalia", "Monotremata", "Ornithorhynchidae", "Ornithorhynchus", "Ornithorhynchus anatinus", "Platypus", 165, "Egg-laying mammal equipped with electroreceptors in its duck-like bill and venomous ankle spurs in males."], ["Eukarya", "Animalia", "Chordata", "Mammalia", "Proboscidea", "Elephantidae", "Loxodonta", "Loxodonta africana", "African Savanna Elephant", 7, "Largest land animal; communicates across kilometers using low-frequency infrasound felt through its feet."], ["Eukarya", "Animalia", "Chordata", "Mammalia", "Artiodactyla", "Balaenopteridae", "Balaenoptera", "Balaenoptera musculus", "Blue Whale", 5, "Largest animal ever known to have existed, with a heart the size of a compact car and calls reaching 188 dB."], ["Eukarya", "Animalia", "Chordata", "Mammalia", "Carnivora", "Canidae", "Canis", "Canis lupus", "Gray Wolf", 2, "Highly social apex pack hunter and direct wild ancestor of all domestic dogs."], ["Eukarya", "Animalia", "Chordata", "Mammalia", "Carnivora", "Felidae", "Panthera", "Panthera tigris", "Tiger", 3, "Largest living felid; each tiger's stripe pattern is as unique as a human fingerprint."], ["Eukarya", "Animalia", "Chordata", "Mammalia", "Primates", "Hominidae", "Homo", "Homo sapiens", "Modern Human", 0.3, "Bipedal primate with complex symbolic language, cumulative culture, and the capacity to map its own evolutionary tree."]];
+
+    // =========================================================================
+    // 2. BUILD HIERARCHICAL TREE
+    // =========================================================================
+    let nextId = 1;
+    function createNode(name, rankIndex, parent, extra = {}) {
+      const node = {
+        id: nextId++,
+        name,
+        rankIndex,
+        rank: RANKS[rankIndex],
+        parent,
+        children: [],
+        childMap: new Map(),
+        common: extra.common || "",
+        mya: extra.mya ?? null,
+        fact: extra.fact || CLADE_NOTES[name] || "",
+        speciesCount: 0,
+        color: "#a78bfa",
+        // Geometry computed in layout()
+        x: 0, y: 0, radius: 1, angle: 0,
+        curvePts: null
+      };
+      return node;
+    }
+
+    const root = createNode("LUCA", 0, null, {
+      common: "Last Universal Common Ancestor",
+      mya: 3800,
+      fact: CLADE_NOTES["LUCA"]
+    });
+
+    const allNodes = [root];
+
+    for (const row of RAW_SPECIES) {
+      const [dom, king, phy, cls, ord, fam, gen, sp, common, mya, fact] = row;
+      const path = [dom, king, phy, cls, ord, fam, gen, sp];
+      let curr = root;
+      for (let i = 0; i < path.length; i++) {
+        const label = path[i];
+        const rIdx = i + 1;
+        let child = curr.childMap.get(label);
+        if (!child) {
+          const isSpecies = (rIdx === 8);
+          child = createNode(label, rIdx, curr, isSpecies ? { common, mya, fact } : {});
+          curr.childMap.set(label, child);
+          curr.children.push(child);
+          allNodes.push(child);
+        }
+        curr = child;
+      }
+    }
+
+    // Propagate species counts, divergence MYA estimates, and clade colors
+    function finalizeStats(node, inheritedColor) {
+      let col = CLADE_COLORS[node.name] || inheritedColor;
+      node.color = col;
+
+      if (node.children.length === 0) {
+        node.speciesCount = 1;
+        return;
+      }
+      let sum = 0;
+      let maxMya = 0;
+      for (const c of node.children) {
+        finalizeStats(c, col);
+        sum += c.speciesCount;
+        if (c.mya !== null && c.mya > maxMya) maxMya = c.mya;
+      }
+      node.speciesCount = sum;
+      if (node.mya === null) {
+        // Estimate clade crown/stem age slightly older than oldest descendant
+        const rankBump = (8 - node.rankIndex) * 45;
+        node.mya = Math.min(3700, Math.round(maxMya + rankBump));
+      }
+      if (!node.fact) {
+        node.fact = `Taxonomic ${node.rank.toLowerCase()} containing ${node.speciesCount} ${node.speciesCount === 1 ? "species" : "species"} in this explorer across ${node.children.length} ${node.children.length === 1 ? "branch" : "branches"}.`;
+      }
+      // Sort children by species count descending for balanced spiral weighting
+      node.children.sort((a, b) => b.speciesCount - a.speciesCount);
+    }
+    finalizeStats(root, "#a78bfa");
+
+    // =========================================================================
+    // 3. FRACTAL LOGARITHMIC SPIRAL LAYOUT
+    // =========================================================================
+    // Places children along a graceful logarithmic spiral inside parent's territory
+    // with non-overlapping radii so zooming from 1x to 180,000x smoothly reveals
+    // every taxonomic rank from Domain down to Species.
+    function layoutTree(node, x, y, radius, startAngle) {
+      node.x = x;
+      node.y = y;
+      node.radius = radius;
+      node.angle = startAngle;
+
+      const k = node.children.length;
+      if (k === 0) return;
+
+      // Scale factor decreases cleanly per rank so deep leaves require high zoom
+      const baseScale = k === 1 ? 0.36 : Math.min(0.35, 0.72 / (k + 0.9));
+
+      // Spiral sweep around the parent
+      const totalSweep = k === 1 ? 0.85 : Math.min(Math.PI * 1.85, 0.9 + k * 0.62);
+      const rStart = radius * 0.42;
+      const rEnd = radius * 0.88;
+
+      for (let i = 0; i < k; i++) {
+        const child = node.children[i];
+        const t = k === 1 ? 0.65 : i / (k - 1);
+        const theta = startAngle + 0.35 + t * totalSweep;
+
+        // Logarithmic radial growth along the arm
+        const logDist = rStart * Math.pow(rEnd / rStart, t);
+        const cx = x + Math.cos(theta) * logDist;
+        const cy = y + Math.sin(theta) * logDist;
+
+        // Weight child territory slightly by its species count
+        const weight = 0.82 + 0.32 * Math.sqrt(child.speciesCount / node.speciesCount);
+        const childRadius = radius * baseScale * weight;
+
+        // Compute intermediate spiral control points for smooth organic branch curve
+        const steps = 10;
+        const pts = [];
+        for (let s = 0; s <= steps; s++) {
+          const u = s / steps;
+          const a = startAngle + (theta - startAngle) * u - Math.sin(u * Math.PI) * 0.28;
+          const d = logDist * Math.pow(u, 0.92);
+          pts.push({
+            x: x + Math.cos(a) * d,
+            y: y + Math.sin(a) * d
+          });
+        }
+        child.curvePts = pts;
+
+        // Recurse with rotated spiral start angle for fractal self-similarity
+        layoutTree(child, cx, cy, childRadius, theta + 0.55);
+      }
+    }
+
+    const WORLD_RADIUS = 320;
+    layoutTree(root, 0, 0, WORLD_RADIUS, -Math.PI * 0.65);
+
+    // =========================================================================
+    // 4. CAMERA & INTERACTION ENGINE
+    // =========================================================================
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const MIN_ZOOM = 0.45;
+    const MAX_ZOOM = 200000;
+
+    // Camera state (world coords at screen center, plus zoom)
+    const cam = {
+      x: 0, y: 0, zoom: 1.0,
+      tx: 0, ty: 0, tzoom: 1.0
+    };
+
+    let selectedNode = root;
+    let hoveredNode = null;
+
+    function worldToScreen(wx, wy) {
+      return {
+        x: (wx - cam.x) * cam.zoom + width * 0.5,
+        y: (wy - cam.y) * cam.zoom + height * 0.5
+      };
+    }
+
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - width * 0.5) / cam.zoom + cam.x,
+        y: (sy - height * 0.5) / cam.zoom + cam.y
+      };
+    }
+
+    function fitToNode(node) {
+      selectedNode = node;
+      cam.tx = node.x;
+      cam.ty = node.y;
+      const minDim = Math.min(width, height);
+      const desiredScreenR = minDim * (node.children.length === 0 ? 0.22 : 0.34);
+      cam.tzoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, desiredScreenR / node.radius));
+      updateUI(node);
+    }
+
+    // Mouse pan & zoom
+    let isDragging = false;
+    let dragMoved = false;
+    let lastMouseX = 0, lastMouseY = 0;
+
+    canvas.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      isDragging = true;
+      dragMoved = false;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      if (isDragging) {
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        if (Math.hypot(dx, dy) > 2) dragMoved = true;
+        cam.x -= dx / cam.zoom;
+        cam.y -= dy / cam.zoom;
+        cam.tx = cam.x;
+        cam.ty = cam.y;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      } else {
+        hoveredNode = hitTest(mx, my);
+        canvas.style.cursor = hoveredNode ? "pointer" : "grab";
+      }
+    });
+
+    window.addEventListener("mouseup", (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      if (!dragMoved) {
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) fitToNode(hit);
+      }
+    });
+
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      const zoomFactor = Math.exp(-e.deltaY * 0.0014);
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.tzoom * zoomFactor));
+      const actualFactor = nextZoom / cam.tzoom;
+
+      // Cursor-centered zoom in target space
+      const wx = (mx - width * 0.5) / cam.tzoom + cam.tx;
+      const wy = (my - height * 0.5) / cam.tzoom + cam.ty;
+      cam.tzoom = nextZoom;
+      cam.tx = wx - (mx - width * 0.5) / cam.tzoom;
+      cam.ty = wy - (my - height * 0.5) / cam.tzoom;
+    }, { passive: false });
+
+    // Touch pan & pinch-to-zoom
+    let activeTouches = new Map();
+    let prevPinchDist = null;
+
+    canvas.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+      }
+      if (activeTouches.size === 1) {
+        dragMoved = false;
+      } else if (activeTouches.size === 2) {
+        const pts = [...activeTouches.values()];
+        prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      if (activeTouches.size === 1 && e.changedTouches.length === 1) {
+        const t = e.changedTouches[0];
+        const prev = activeTouches.get(t.identifier);
+        if (prev) {
+          const dx = t.clientX - prev.x;
+          const dy = t.clientY - prev.y;
+          if (Math.hypot(dx, dy) > 2) dragMoved = true;
+          cam.x -= dx / cam.zoom;
+          cam.y -= dy / cam.zoom;
+          cam.tx = cam.x;
+          cam.ty = cam.y;
+        }
+        activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+      } else if (activeTouches.size === 2) {
+        for (const t of e.changedTouches) {
+          activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+        const pts = [...activeTouches.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        if (prevPinchDist && dist > 0) {
+          const factor = dist / prevPinchDist;
+          const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom * factor));
+          const wx = (midX - width * 0.5) / cam.zoom + cam.x;
+          const wy = (midY - height * 0.5) / cam.zoom + cam.y;
+          cam.zoom = nextZoom;
+          cam.x = wx - (midX - width * 0.5) / cam.zoom;
+          cam.y = wy - (midY - height * 0.5) / cam.zoom;
+          cam.tx = cam.x; cam.ty = cam.y; cam.tzoom = cam.zoom;
+        }
+        prevPinchDist = dist;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", (e) => {
+      for (const t of e.changedTouches) {
+        if (!dragMoved && activeTouches.size === 1) {
+          const hit = hitTest(t.clientX, t.clientY);
+          if (hit) fitToNode(hit);
+        }
+        activeTouches.delete(t.identifier);
+      }
+      if (activeTouches.size < 2) prevPinchDist = null;
+    });
+
+    // Hit testing: find deepest visible node under cursor
+    function hitTest(sx, sy) {
+      let best = null;
+      let bestDepth = -1;
+      function visit(node) {
+        const sr = node.radius * cam.zoom;
+        if (sr < 3.5) return;
+        const p = worldToScreen(node.x, node.y);
+        const margin = sr * 1.4 + 40;
+        if (p.x < -margin || p.x > width + margin || p.y < -margin || p.y > height + margin) return;
+
+        const nodeDotR = Math.max(7, Math.min(28, sr * 0.24));
+        const d = Math.hypot(sx - p.x, sy - p.y);
+        if (d <= nodeDotR && node.rankIndex >= bestDepth) {
+          best = node;
+          bestDepth = node.rankIndex;
+        }
+        for (const c of node.children) visit(c);
+      }
+      visit(root);
+      return best;
+    }
+
+    // =========================================================================
+    // 5. LEVEL-OF-DETAIL (LOD) CANVAS RENDERER
+    // =========================================================================
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+    function drawBackground() {
+      const grad = ctx.createRadialGradient(
+        width * 0.5, height * 0.5, 40,
+        width * 0.5, height * 0.5, Math.max(width, height) * 0.75
+      );
+      grad.addColorStop(0, "#101522");
+      grad.addColorStop(1, "#07090e");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    function drawNode(node) {
+      const sr = node.radius * cam.zoom;
+      if (sr < 0.7) return;
+
+      const p = worldToScreen(node.x, node.y);
+      const cullMargin = sr * 1.6 + 80;
+      if (p.x < -cullMargin || p.x > width + cullMargin || p.y < -cullMargin || p.y > height + cullMargin) {
+        return;
+      }
+
+      // Draw spiral branch from parent to this node
+      if (node.parent && node.curvePts) {
+        const parentSr = node.parent.radius * cam.zoom;
+        const branchAlpha = clamp01((parentSr - 8) / 28) * 0.65;
+        if (branchAlpha > 0.02) {
+          ctx.beginPath();
+          const pts = node.curvePts;
+          const p0 = worldToScreen(pts[0].x, pts[0].y);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < pts.length; i++) {
+            const pi = worldToScreen(pts[i].x, pts[i].y);
+            ctx.lineTo(pi.x, pi.y);
+          }
+          ctx.strokeStyle = node.color;
+          ctx.globalAlpha = branchAlpha;
+          ctx.lineWidth = Math.max(0.8, Math.min(5, sr * 0.045));
+          ctx.lineCap = "round";
+          ctx.stroke();
+        }
+      }
+
+      // Subtle territory ring for clades with children
+      if (node.children.length > 0 && sr > 18 && sr < width * 2.2) {
+        const ringAlpha = clamp01((sr - 18) / 50) * clamp01(1 - (sr - width * 0.7) / (width * 1.4)) * 0.14;
+        if (ringAlpha > 0.01) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, sr * 0.95, 0, Math.PI * 2);
+          ctx.strokeStyle = node.color;
+          ctx.globalAlpha = ringAlpha;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+
+      // Recurse to children before drawing node cap so caps sit crisply on top
+      if (sr > 6) {
+        for (const c of node.children) drawNode(c);
+      }
+
+      // Draw node core
+      const isSelected = (node === selectedNode);
+      const isHovered = (node === hoveredNode);
+      const coreR = Math.max(2.2, Math.min(18, sr * 0.11));
+      const coreAlpha = clamp01((sr - 1.2) / 6);
+
+      if (coreAlpha > 0.02) {
+        // Outer glow
+        if (sr > 10 || isSelected || isHovered) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, coreR * (isSelected ? 2.4 : 1.75), 0, Math.PI * 2);
+          ctx.fillStyle = node.color;
+          ctx.globalAlpha = (isSelected ? 0.28 : isHovered ? 0.24 : 0.12) * coreAlpha;
+          ctx.fill();
+        }
+
+        // Solid node dot
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, coreR, 0, Math.PI * 2);
+        ctx.fillStyle = node.children.length === 0 ? "#f8fafc" : node.color;
+        ctx.globalAlpha = 0.92 * coreAlpha;
+        ctx.fill();
+
+        if (isSelected || isHovered) {
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = isSelected ? 2 : 1.3;
+          ctx.globalAlpha = 0.95;
+          ctx.stroke();
+        }
+      }
+
+      // LOD Label
+      // Fade in when sr >= 24, fade out if parent clade becomes overwhelmingly huge (except leaves)
+      const fadeIn = clamp01((sr - 22) / 30);
+      const fadeOut = node.children.length === 0
+        ? 1
+        : clamp01(1 - (sr - width * 0.55) / (width * 0.45));
+      const labelAlpha = fadeIn * fadeOut;
+
+      if (labelAlpha > 0.05) {
+        const fontSize = Math.max(10, Math.min(16, 10 + Math.log2(Math.max(1, sr / 22)) * 1.5));
+        const isItalic = (node.rankIndex >= 7);
+        ctx.font = `${isItalic ? "italic " : ""}600 ${fontSize.toFixed(1)}px ${getComputedStyle(document.body).fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+
+        const labelY = p.y - coreR - 5;
+        ctx.globalAlpha = labelAlpha * 0.95;
+
+        // Crisp text halo for readability
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(8, 10, 15, 0.88)";
+        ctx.strokeText(node.name, p.x, labelY);
+        ctx.fillStyle = "#f1f5f9";
+        ctx.fillText(node.name, p.x, labelY);
+
+        // Sub-label (common name for species, rank badge for higher taxa)
+        if (sr > 48) {
+          const subText = node.common ? node.common : node.rank.toUpperCase();
+          ctx.font = `500 ${(fontSize * 0.72).toFixed(1)}px ui-monospace, monospace`;
+          ctx.globalAlpha = labelAlpha * 0.72;
+          ctx.strokeText(subText, p.x, labelY + fontSize * 0.92);
+          ctx.fillStyle = node.color;
+          ctx.fillText(subText, p.x, labelY + fontSize * 0.92);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    const zoomReadout = document.getElementById("zoomReadout");
+    function formatZoom(z) {
+      if (z >= 1000) return Math.round(z).toLocaleString() + "×";
+      if (z >= 10) return z.toFixed(0) + "×";
+      return z.toFixed(1) + "×";
+    }
+
+    function animate() {
+      // Smooth exponential damping toward target camera
+      const lerp = 0.14;
+      cam.x += (cam.tx - cam.x) * lerp;
+      cam.y += (cam.ty - cam.y) * lerp;
+      cam.zoom += (cam.tzoom - cam.zoom) * lerp;
+
+      drawBackground();
+      drawNode(root);
+      zoomReadout.textContent = formatZoom(cam.zoom);
+      requestAnimationFrame(animate);
+    }
+
+    // =========================================================================
+    // 6. UI CONTROLS, BREADCRUMBS, SEARCH & DETAILS PANEL
+    // =========================================================================
+    const breadcrumbsEl = document.getElementById("breadcrumbs");
+    const detailsPanel = document.getElementById("detailsPanel");
+    const reopenPanelBtn = document.getElementById("reopenPanelBtn");
+    const closePanelBtn = document.getElementById("closePanelBtn");
+
+    function updateUI(node) {
+      // Breadcrumbs
+      const lineage = [];
+      let cur = node;
+      while (cur) { lineage.unshift(cur); cur = cur.parent; }
+      breadcrumbsEl.innerHTML = "";
+      lineage.forEach((n, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement("span");
+          sep.className = "crumb-sep";
+          sep.textContent = "›";
+          breadcrumbsEl.appendChild(sep);
+        }
+        const btn = document.createElement("button");
+        btn.className = "crumb";
+        btn.innerHTML = `<span class="crumb-rank">${n.rank.slice(0, 3)}</span>${n.name}`;
+        btn.onclick = () => fitToNode(n);
+        breadcrumbsEl.appendChild(btn);
+      });
+
+      // Details Panel
+      const rankBadge = document.getElementById("detailRank");
+      rankBadge.textContent = node.rank;
+      rankBadge.style.background = `${node.color}26`;
+      rankBadge.style.color = node.color;
+
+      const sciEl = document.getElementById("detailSci");
+      sciEl.textContent = node.name;
+      sciEl.classList.toggle("italic", node.rankIndex >= 7);
+
+      document.getElementById("detailCommon").textContent =
+        node.common || `${node.rank} in the Tree of Life`;
+      document.getElementById("detailMya").textContent =
+        node.mya !== null ? `~${node.mya.toLocaleString()} MYA` : "—";
+      document.getElementById("detailCount").textContent =
+        node.speciesCount.toLocaleString();
+      document.getElementById("detailFact").textContent = node.fact;
+
+      const childrenTitle = document.getElementById("childrenTitle");
+      const childrenList = document.getElementById("childrenList");
+      childrenList.innerHTML = "";
+
+      if (node.children.length === 0) {
+        childrenTitle.textContent = "Terminal Species";
+        const upBtn = document.createElement("button");
+        upBtn.className = "child-btn";
+        upBtn.innerHTML = `<span>&larr; Back to ${node.parent.name}</span><span class="child-meta">${node.parent.rank}</span>`;
+        upBtn.onclick = () => fitToNode(node.parent);
+        childrenList.appendChild(upBtn);
+      } else {
+        const nextRank = RANKS[node.rankIndex + 1] || "Clade";
+        childrenTitle.textContent = `${nextRank} Branches (${node.children.length})`;
+        for (const c of node.children) {
+          const btn = document.createElement("button");
+          btn.className = "child-btn";
+          btn.innerHTML = `<span>${c.name}${c.common ? ` <small style="color:#8b949e">(${c.common})</small>` : ""}</span><span class="child-meta">${c.speciesCount} sp.</span>`;
+          btn.onclick = () => fitToNode(c);
+          childrenList.appendChild(btn);
+        }
+      }
+    }
+
+    closePanelBtn.onclick = () => {
+      detailsPanel.classList.add("collapsed");
+      reopenPanelBtn.classList.add("visible");
+    };
+    reopenPanelBtn.onclick = () => {
+      detailsPanel.classList.remove("collapsed");
+      reopenPanelBtn.classList.remove("visible");
+    };
+
+    // Legend Quick-Jump
+    const legendTargets = ["LUCA", "Bacteria", "Archaea", "Animalia", "Plantae", "Fungi", "Protista"];
+    const legendCard = document.getElementById("legendCard");
+    for (const name of legendTargets) {
+      const target = allNodes.find(n => n.name === name);
+      if (!target) continue;
+      const pill = document.createElement("button");
+      pill.className = "legend-pill";
+      pill.innerHTML = `<span class="legend-swatch" style="background:${target.color}"></span><span>${name}</span>`;
+      pill.onclick = () => fitToNode(target);
+      legendCard.appendChild(pill);
+    }
+
+    // Zoom Buttons & Keyboard Shortcuts
+    document.getElementById("zoomInBtn").onclick = () => {
+      cam.tzoom = Math.min(MAX_ZOOM, cam.tzoom * 2.1);
+    };
+    document.getElementById("zoomOutBtn").onclick = () => {
+      cam.tzoom = Math.max(MIN_ZOOM, cam.tzoom / 2.1);
+    };
+    document.getElementById("resetBtn").onclick = () => fitToNode(root);
+
+    window.addEventListener("keydown", (e) => {
+      if (document.activeElement === searchInput) return;
+      if (e.key === "Escape") fitToNode(root);
+      else if (e.key === "+" || e.key === "=") cam.tzoom = Math.min(MAX_ZOOM, cam.tzoom * 1.8);
+      else if (e.key === "-") cam.tzoom = Math.max(MIN_ZOOM, cam.tzoom / 1.8);
+    });
+
+    // Real-Time Autocomplete Search
+    const searchInput = document.getElementById("searchInput");
+    const searchResults = document.getElementById("searchResults");
+    let searchMatches = [];
+    let searchActiveIdx = 0;
+
+    function renderSearch(q) {
+      const term = q.trim().toLowerCase();
+      if (!term) {
+        searchResults.classList.remove("open");
+        searchResults.innerHTML = "";
+        return;
+      }
+      searchMatches = allNodes.filter(n =>
+        n.name.toLowerCase().includes(term) ||
+        (n.common && n.common.toLowerCase().includes(term)) ||
+        n.rank.toLowerCase().includes(term)
+      ).slice(0, 14);
+
+      searchActiveIdx = 0;
+      if (searchMatches.length === 0) {
+        searchResults.innerHTML = `<div class="search-item"><span class="search-item-sub">No matching clades or species</span></div>`;
+        searchResults.classList.add("open");
+        return;
+      }
+
+      searchResults.innerHTML = "";
+      searchMatches.forEach((n, idx) => {
+        const div = document.createElement("div");
+        div.className = "search-item" + (idx === 0 ? " active" : "");
+        div.innerHTML = `
+          <div>
+            <div class="search-item-name">${n.name}</div>
+            ${n.common ? `<div class="search-item-sub">${n.common}</div>` : ""}
+          </div>
+          <span class="search-item-rank">${n.rank}</span>
+        `;
+        div.onclick = () => {
+          fitToNode(n);
+          searchInput.value = "";
+          searchResults.classList.remove("open");
+        };
+        searchResults.appendChild(div);
+      });
+      searchResults.classList.add("open");
+    }
+
+    searchInput.addEventListener("input", (e) => renderSearch(e.target.value));
+    searchInput.addEventListener("keydown", (e) => {
+      if (!searchResults.classList.contains("open") || searchMatches.length === 0) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        searchActiveIdx = (searchActiveIdx + 1) % searchMatches.length;
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        searchActiveIdx = (searchActiveIdx - 1 + searchMatches.length) % searchMatches.length;
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        fitToNode(searchMatches[searchActiveIdx]);
+        searchInput.value = "";
+        searchResults.classList.remove("open");
+        searchInput.blur();
+        return;
+      } else if (e.key === "Escape") {
+        searchResults.classList.remove("open");
+        searchInput.blur();
+        return;
+      }
+      [...searchResults.children].forEach((el, i) => {
+        el.classList.toggle("active", i === searchActiveIdx);
+      });
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".search-wrap")) {
+        searchResults.classList.remove("open");
+      }
+    });
+
+    // Boot
+    fitToNode(root);
+    animate();
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# date: 2026-11-24T13:14:46-05:00
+# command: sh -c ls -la /dev/nvidia* 2>&1
+crw-rw-rw- 1 root root 195, 254 Nov 24 12:55 /dev/nvidia-modeset
+crw-rw-rw- 1 root root 507,   0 Nov 24 12:55 /dev/nvidia-uvm
+crw-rw-rw- 1 root root 507,   1 Nov 24 12:55 /dev/nvidia-uvm-tools
+crw-rw-rw- 1 root root 195,   0 Nov 24 12:55 /dev/nvidia0
+crw-rw-rw- 1 root root 195,   1 Nov 24 12:55 /dev/nvidia1
+crw-rw-rw- 1 root root 195, 255 Nov 24 12:55 /dev/nvidiactl
+
+/dev/nvidia-caps:
+total 0
+drwxr-xr-x  2 root root     80 Nov 24 12:55 .
+drwxr-xr-x 21 root root   5260 Nov 24 12:55 ..
+cr--------  1 root root 510, 1 Nov 24 12:55 nvidia-cap1
+cr--r--r--  1 root root 510, 2 Nov 24 12:55 nvidia-cap2
+# exit: 0

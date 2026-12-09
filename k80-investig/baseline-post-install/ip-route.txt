@@ -1,0 +1,7 @@
+# date: 2026-11-24T13:14:46-05:00
+# command: ip route
+default via 10.0.0.1 dev enp10s0 proto dhcp src 10.0.0.18 metric 100 
+10.0.0.0/24 dev enp10s0 proto kernel scope link src 10.0.0.18 metric 100 
+172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown 
+172.18.0.0/16 dev br-2e6a6097d584 proto kernel scope link src 172.18.0.1 
+# exit: 0

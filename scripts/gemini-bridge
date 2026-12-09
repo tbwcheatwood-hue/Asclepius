@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# RETIRED (2026-12-08): Google discontinued the free "Gemini Code Assist for
+# individuals" login that this CLI uses. Every run now exits with
+#   "This client is no longer supported for Gemini Code Assist for individuals."
+# before any model call happens, so this wrapper cannot fix it — it is not a
+# model or quota problem. Use scripts/antigravity-bridge instead (same bridge,
+# already registered in Antigravity); see START_HERE.md §4 and §9.
+#
+# The script is kept unchanged so the record of what was verified stays intact,
+# and so it starts working again if this CLI is ever given API-key auth.
+#
+#   scripts/gemini-bridge              # interactive session
+#   scripts/gemini-bridge -p "..."     # headless, all extra args pass through
+#
+# What it does: pins gemini-3-flash-preview, which was the model with free-tier
+# quota left, instead of `gemini`'s "auto" choice.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODEL="${GEMINI_BRIDGE_MODEL:-gemini-3-flash-preview}"
+
+cd "$ROOT"
+exec gemini \
+  --model "$MODEL" \
+  --allowed-mcp-server-names tim-bridge \
+  "$@"

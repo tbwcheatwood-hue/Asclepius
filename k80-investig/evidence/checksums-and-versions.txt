@@ -1,0 +1,51 @@
+# Evidence summary, 2026-11-24T12:49:16-05:00
+
+## NVIDIA installer package
+d6451862deb695bb0447f3b7cd6268f73e81168c10e2c10597ff3fa01349b1de  nvidia-run/NVIDIA-Linux-x86_64-470.256.02.run
+a837946dd24d7945c1962a695f1f31965f3ceb6927f52cd08fd51b8db138b7a888bbeab69243f5c8468a7bd7ccd47f5dbdb48a1ca81264866c1ebb7d88628f88  nvidia-run/NVIDIA-Linux-x86_64-470.256.02.run
+NVIDIA-published sha256: d6451862deb695bb0447f3b7cd6268f73e81168c10e2c10597ff3fa01349b1de
+
+## Patch project
+commit 926eb6d5fc0fed60ea0e5fc923fc856348312b85
+commit date 2026-11-22T12:55:12Z
+subject Add tentative patch for Linux Next-20261120
+https://github.com/joanbm/nvidia-470xx-linux-mainline.git
+
+## sha256 of every patch applied, in order
+eafd8a3c9740f34c8a0ccd0942d05318be94889eeb64ff66c54c8d8524ff5fd0  0001-Fix-conftest-to-ignore-implicit-function-declaration.patch
+aad55ebe45fca932ebeea5071bde489d3533bcccb3fe16995c8e70929b62e01a  0002-Fix-conftest-to-use-a-short-wchar_t.patch
+2339209c742bf58e5aa1e5c369e925f0c78eeb74537288183b683882ebf78809  0003-Fix-conftest-to-use-nv_drm_gem_vmap-which-has-the-se.patch
+94c3429db54954d8529ec135770d7dfda08185287565c38368f25f6d76ce3399  kernel-6.10.patch
+df5414c80a2e8b8a836481156cbb5ce4e142da71c70860218a112731036cbf35  kernel-6.12.patch
+13cbc0d6ce53f6d7c2e1c01d7ee269735f6c478591c5eecf9c2db1fa1dc36096  nvidia-470xx-fix-gcc-15.patch
+679cec0d6d1111373f5c23b02b336219946a0f62e8b137c2660b969bafc066ca  nvidia-470xx-fix-linux-6.13.patch
+d7d018f3c09a32f1a30fe818e5f32e2f68c3b4ebde866bf9daf9dda54ef11dcd  nvidia-470xx-fix-linux-6.14.patch
+804fd4c52effb91ea9e0e4eda4e55da541e47ffb28716d24c60ec5c15c4eaf55  nvidia-470xx-fix-linux-6.15.patch
+f9c37768b3dfb9f7ebcb60cd5441d8fce14f1f9a29836fd9cfe1a205bc46d72a  nvidia-470xx-fix-linux-6.17.patch
+6e64432c65ae9d24f8ea12caa43f07984636adfcd2749a846876e3c293d9b736  nvidia-470xx-fix-linux-6.19-part1.patch
+3a2a320ba173ecdc791c50c7d07b8644f63b4b5fc0920c351e7a79ace6ff01ad  nvidia-470xx-fix-linux-6.19-part2.patch
+7cc9af3a95443a88df3f998c94a9ce26e9c113a6e451b60b2d92528279d8c943  nvidia-470xx-fix-linux-7.0.patch
+cf5c08f2da12d96833946c0992e37e976488080bc97252d2dc1da8efa2dad689  nvidia-470xx-fix-linux-7.2-part1.patch
+b52e44c6f7b7a6a2a96259b08615ecdca24812420af080db0b4a2135d908d984  nvidia-470xx-fix-linux-7.2-part2.patch
+1fa175e2e9fd5a9130217a99a897d8465d96bbbfa2b521035ee57488a477beea  nvidia-470xx-fix-linux-7.2-part3.patch
+6d99facca902647f591cae312f883ec7052bd4aa8b407a5cd226f814b93ffd92  nvidia-470xx-fix-linux-7.3.patch
+840198745d6906fa197de36e08591f3dface75d6003743660102307e00f92c2d  nvidia-470xx-fix-linux-7.4.patch
+b594b24b97e7916773569866d53226081381a91017197606cb8a6137544b4d0f  nvidia-470xx-fix-clang.patch
+1a5988b45c7eb997bc889dffa8fca230c446ea42c6cfb4330e4427bb61698fac  disable-objtool-override.patch
+81269c8fe15019bbb7b1f3dfae6e13263a789d33a457f2c5bc580914c0aab629  enable-drm-modeset-by-default.patch
+9a81f9e57498a71ddce6a51195cf1941c7503b832bdbdb11fe8e692d5dd9852e  nvidia-470xx-fix-linux-6.15-followup.patch
+
+## Built modules (compile test only; never installed or loaded)
+9dfe3ff0ecc70fecaaee2f08de979257acc4cf1908831b9108a579b4bc95472e  nvidia.ko
+2c7b7c10663d36956860ed572e8ea50b13add5123a595c6b652a817e912f09f7  nvidia-uvm.ko
+ba164108dad1a6831ce9df167ffeb3a8cd6da908380523ff056e11335ce52996  nvidia-modeset.ko
+88e6d2a6abe9ca182cb065ab1f2796fbc8aeda2d21067e12894ca817f69c5973  nvidia-drm.ko
+bfd984c4b7661c8d6663e9f7c95196bc8b730652ba777caf17966c90cc6c00bd  nvidia-peermem.ko
+
+## 22.04 (jammy-updates) packages inspected
+linux-image-6.8.0-40-generic 6.8.0-40.40~22.04.3 sha256 5d2d8a6b11db0f3d04b90571ce8c10047940beb07572d7d39326d0f01f4504ff
+linux-modules-6.8.0-40-generic 6.8.0-40.40~22.04.3 sha256 f168a41ea4ef5ed649cdfc829fe1cd6ea188dd040d7d6fb4dff3fd323c619be6
+linux-modules-extra-6.8.0-40-generic 6.8.0-40.40~22.04.3 sha256 f06a886881c6aa5dcf5d942a9c46a909cc408430d1d9b8a98002af9df4ae4dbe
+linux-modules-nvidia-470-6.8.0-40-generic 6.8.0-40.40~22.04.3+1 sha256 7baf02d186e3a64c82358c2a2bfedb72186e3d204b2386c04f86cff381f39b23 (not downloaded)
+nvidia-driver-470 / libnvidia-compute-470 / nvidia-utils-470 470.256.02-0ubuntu0.22.04.6 (not downloaded)
+index signature: gpgv Good signature, Ubuntu Archive Automatic Signing Key (2018), key F6ECB3762474EDA9D21B7022871920D1991BC93C

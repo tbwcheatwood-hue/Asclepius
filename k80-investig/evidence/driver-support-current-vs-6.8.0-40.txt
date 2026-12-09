@@ -1,0 +1,109 @@
+# Per-device driver comparison, 2026-11-24T12:49:14-05:00
+# Method: match each device's modalias against the module alias database (modinfo-style wildcards).
+# 'NONE' in BOTH columns for USB hubs means a built-in driver this method cannot resolve; not a missing driver.
+
+## PCI devices
+### current kernel 7.0.0-44-generic
+LABEL                  KIND      MODULE                     MATCHED_ALIAS
+pci 0000:00:00.0 1022:14d8 NONE      -                          pci:v00001022d000014D8sv00001462sd00007E51bc06sc00i00
+pci 0000:00:00.2 1022:14d9 NONE      -                          pci:v00001022d000014D9sv00001462sd00007E51bc08sc06i00
+pci 0000:00:01.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:02.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:03.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:04.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:08.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:14.0 1022:790b module    i2c_piix4                  pci:v00001022d0000790Bsv*sd*bc*sc*i*
+pci 0000:00:18.0 1022:14e0 NONE      -                          pci:v00001022d000014E0sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.1 1022:14e1 NONE      -                          pci:v00001022d000014E1sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.2 1022:14e2 NONE      -                          pci:v00001022d000014E2sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.3 1022:14e3 module    k10temp                    pci:v00001022d000014E3sv*sd*bc*sc*i*
+pci 0000:00:18.4 1022:14e4 NONE      -                          pci:v00001022d000014E4sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.5 1022:14e5 NONE      -                          pci:v00001022d000014E5sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.6 1022:14e6 NONE      -                          pci:v00001022d000014E6sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.7 1022:14e7 NONE      -                          pci:v00001022d000014E7sv00000000sd00000000bc06sc00i00
+pci 0000:03:00.0 10de:102d module    nvidiafb                   pci:v000010DEd*sv*sd*bc03sc*i*
+pci 0000:04:00.0 10de:102d module    nvidiafb                   pci:v000010DEd*sv*sd*bc03sc*i*
+pci 0000:09:00.0 17cb:1107 module    ath12k_wifi7               pci:v000017CBd00001107sv*sd*bc*sc*i*
+pci 0000:0a:00.0 10ec:8126 module    r8169                      pci:v000010ECd00008126sv*sd*bc*sc*i*
+pci 0000:0b:00.0 1b21:1064 module    ahci                       pci:v*d*sv*sd*bc01sc06i01*
+pci 0000:0c:00.0 2646:5008 module    nvme                       pci:v*d*sv*sd*bc01sc08i02*
+pci 0000:0d:00.0 1022:43fc NONE      -                          pci:v00001022d000043FCsv00001B21sd00001142bc0Csc03i30
+pci 0000:0e:00.0 1022:43f6 module    ahci                       pci:v*d*sv*sd*bc01sc06i01*
+pci 0000:71:00.0 1b21:2426 NONE      -                          pci:v00001B21d00002426sv00001B21sd00002426bc0Csc03i30
+pci 0000:72:00.0 1b21:2425 module    thunderbolt                pci:v*d*sv*sd*bc0Csc03i40*
+pci 0000:73:00.0 1002:13c0 module    amdgpu                     pci:v00001002d*sv*sd*bc03sc00i00*
+pci 0000:73:00.1 1002:1640 module    snd_hda_intel              pci:v00001002d*sv*sd*bc04sc03i00*
+pci 0000:73:00.2 1022:1649 module    ccp                        pci:v00001022d00001649sv*sd*bc*sc*i*
+pci 0000:73:00.3 1022:15b6 NONE      -                          pci:v00001022d000015B6sv00001462sd00007E51bc0Csc03i30
+pci 0000:73:00.4 1022:15b7 NONE      -                          pci:v00001022d000015B7sv00001462sd00007E51bc0Csc03i30
+pci 0000:73:00.6 1022:15e3 module    snd_hda_intel              pci:v00001022d*sv*sd*bc04sc03i00*
+pci 0000:74:00.0 1022:15b8 NONE      -                          pci:v00001022d000015B8sv00001462sd00007E51bc0Csc03i30
+### kernel 6.8.0-40-generic (22.04 package 6.8.0-40.40~22.04.3)
+LABEL                  KIND      MODULE                     MATCHED_ALIAS
+pci 0000:00:00.0 1022:14d8 NONE      -                          pci:v00001022d000014D8sv00001462sd00007E51bc06sc00i00
+pci 0000:00:00.2 1022:14d9 NONE      -                          pci:v00001022d000014D9sv00001462sd00007E51bc08sc06i00
+pci 0000:00:01.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:02.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:03.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:04.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:08.0 1022:14da NONE      -                          pci:v00001022d000014DAsv00000000sd00000000bc06sc00i00
+pci 0000:00:14.0 1022:790b module    i2c_piix4                  pci:v00001022d0000790Bsv*sd*bc*sc*i*
+pci 0000:00:18.0 1022:14e0 NONE      -                          pci:v00001022d000014E0sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.1 1022:14e1 NONE      -                          pci:v00001022d000014E1sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.2 1022:14e2 NONE      -                          pci:v00001022d000014E2sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.3 1022:14e3 module    k10temp                    pci:v00001022d000014E3sv*sd*bc*sc*i*
+pci 0000:00:18.4 1022:14e4 NONE      -                          pci:v00001022d000014E4sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.5 1022:14e5 NONE      -                          pci:v00001022d000014E5sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.6 1022:14e6 NONE      -                          pci:v00001022d000014E6sv00000000sd00000000bc06sc00i00
+pci 0000:00:18.7 1022:14e7 NONE      -                          pci:v00001022d000014E7sv00000000sd00000000bc06sc00i00
+pci 0000:03:00.0 10de:102d module    nvidiafb                   pci:v000010DEd*sv*sd*bc03sc*i*
+pci 0000:04:00.0 10de:102d module    nvidiafb                   pci:v000010DEd*sv*sd*bc03sc*i*
+pci 0000:09:00.0 17cb:1107 module    ath12k                     pci:v000017CBd00001107sv*sd*bc*sc*i*
+pci 0000:0a:00.0 10ec:8126 NONE      -                          pci:v000010ECd00008126sv00001462sd00007E51bc02sc00i00
+pci 0000:0b:00.0 1b21:1064 module    ahci                       pci:v*d*sv*sd*bc01sc06i01*
+pci 0000:0c:00.0 2646:5008 module    nvme                       pci:v*d*sv*sd*bc01sc08i02*
+pci 0000:0d:00.0 1022:43fc module    xhci_pci                   pci:v*d*sv*sd*bc0Csc03i30*
+pci 0000:0e:00.0 1022:43f6 module    ahci                       pci:v*d*sv*sd*bc01sc06i01*
+pci 0000:71:00.0 1b21:2426 module    xhci_pci                   pci:v*d*sv*sd*bc0Csc03i30*
+pci 0000:72:00.0 1b21:2425 module    thunderbolt                pci:v*d*sv*sd*bc0Csc03i40*
+pci 0000:73:00.0 1002:13c0 module    amdgpu                     pci:v00001002d*sv*sd*bc03sc00i00*
+pci 0000:73:00.1 1002:1640 module    snd_hda_intel              pci:v00001002d*sv*sd*bc04sc03i00*
+pci 0000:73:00.2 1022:1649 module    ccp                        pci:v00001022d00001649sv*sd*bc*sc*i*
+pci 0000:73:00.3 1022:15b6 module    xhci_pci                   pci:v*d*sv*sd*bc0Csc03i30*
+pci 0000:73:00.4 1022:15b7 module    xhci_pci                   pci:v*d*sv*sd*bc0Csc03i30*
+pci 0000:73:00.6 1022:15e3 module    snd_hda_intel              pci:v00001022d*sv*sd*bc04sc03i00*
+pci 0000:74:00.0 1022:15b8 module    xhci_pci                   pci:v*d*sv*sd*bc0Csc03i30*
+
+## USB interfaces
+### current kernel 7.0.0-44-generic
+LABEL                  KIND      MODULE                     MATCHED_ALIAS
+0db0:0076 1-10:1.0 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+0489:e10a 1-12:1.0 now=btusb module    btusb                      usb:v*p*d*dc*dsc*dp*icE0isc01ip01in*
+0489:e10a 1-12:1.1 now=btusb module    btusb                      usb:v*p*d*dc*dsc*dp*icE0isc01ip01in*
+0db0:cd0e 1-5:1.0 now=snd-usb-audio module    snd_usb_audio              usb:v*p*d*dc*dsc*dp*ic01isc01ip*in*
+0db0:cd0e 1-5:1.1 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in01
+0db0:cd0e 1-5:1.2 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in02
+0db0:cd0e 1-5:1.3 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in03
+0db0:cd0e 1-5:1.4 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in04
+0db0:cd0e 1-5:1.5 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in05
+0db0:cd0e 1-5:1.6 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in06
+0db0:cd0e 1-5:1.7 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+21c4:3000 2-2.3:1.0 now=uas module    uas                        usb:v*p*d*dc*dsc*dp*ic08isc06ip62in*
+3554:fc03 5-2.3:1.0 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+3554:fc03 5-2.3:1.1 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+### kernel 6.8.0-40-generic
+LABEL                  KIND      MODULE                     MATCHED_ALIAS
+0db0:0076 1-10:1.0 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+0489:e10a 1-12:1.0 now=btusb module    btusb                      usb:v*p*d*dc*dsc*dp*icE0isc01ip01in*
+0489:e10a 1-12:1.1 now=btusb module    btusb                      usb:v*p*d*dc*dsc*dp*icE0isc01ip01in*
+0db0:cd0e 1-5:1.0 now=snd-usb-audio module    snd_usb_audio              usb:v*p*d*dc*dsc*dp*ic01isc01ip*in*
+0db0:cd0e 1-5:1.1 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in01
+0db0:cd0e 1-5:1.2 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in02
+0db0:cd0e 1-5:1.3 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in03
+0db0:cd0e 1-5:1.4 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in04
+0db0:cd0e 1-5:1.5 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in05
+0db0:cd0e 1-5:1.6 now=snd-usb-audio NONE      -                          usb:v0DB0pCD0Ed0005dcEFdsc02dp01ic01isc02ip20in06
+0db0:cd0e 1-5:1.7 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+21c4:3000 2-2.3:1.0 now=uas module    uas                        usb:v*p*d*dc*dsc*dp*ic08isc06ip62in*
+3554:fc03 5-2.3:1.0 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*
+3554:fc03 5-2.3:1.1 now=usbhid module    usbhid                     usb:v*p*d*dc*dsc*dp*ic03isc*ip*in*

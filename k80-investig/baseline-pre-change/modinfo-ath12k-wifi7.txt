@@ -1,0 +1,18 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: sh -c modinfo ath12k_wifi7 | grep -vE "^(signer|sig_key|sig_hashalgo|retpoline)|^\s+[0-9A-F:]{20,}$"
+filename:       /lib/modules/7.0.0-44-generic/kernel/drivers/net/wireless/ath/ath12k/wifi7/ath12k_wifi7.ko.zst
+license:        Dual BSD/GPL
+description:    Driver support for Qualcomm Technologies 802.11be WLAN devices
+srcversion:     8360F54F61EE3008AD45B82
+alias:          of:N*T*Cqcom,ipq5332-wifiC*
+alias:          of:N*T*Cqcom,ipq5332-wifi
+alias:          pci:v000017CBd00001112sv*sd*bc*sc*i*
+alias:          pci:v000017CBd00001107sv*sd*bc*sc*i*
+alias:          pci:v000017CBd00001109sv*sd*bc*sc*i*
+depends:        ath12k,mac80211,mhi,cfg80211
+intree:         Y
+name:           ath12k_wifi7
+vermagic:       7.0.0-44-generic SMP preempt mod_unload modversions 
+sig_id:         PKCS#7
+signature:      3B:39:B0:14:CE:B5:14:58:49:E6:CB:34:66:2A:D4:06:8F:2D:EC:C5:
+# exit: 0
