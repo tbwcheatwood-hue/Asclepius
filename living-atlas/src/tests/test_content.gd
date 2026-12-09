@@ -10,7 +10,8 @@ func run(t: AtlasTestContext) -> void:
 	var db := ContentDB.new()
 	var report := db.load_all()
 	t.truthy(report.get("ok", false), "the shipped pack validates")
-	t.equal(db.packs.size(), 1, "one pack loaded")
+	t.check(db.packs.size() >= 1, "at least one pack loaded")
+	t.truthy(db.get_pack_meta("pacific").get("ok", false), "the pacific pack is in the index")
 	t.truthy(not db.get_exhibit("ex_pacific_pulse").is_empty(), "the Pacific exhibit is present")
 	t.equal(db.claims_for_exhibit("ex_pacific_pulse").size(), 9, "nine claims in the exhibit")
 	t.equal(db.approved_passages("ex_pacific_pulse", ["claim_object_gap"], 5).size(), 1, "one approved passage for the object-gap claim")
@@ -24,6 +25,17 @@ func run(t: AtlasTestContext) -> void:
 	t.truthy(str(media.get("rights", "")).contains("CC0"), "the object has item-level rights")
 	t.truthy(not str(media.get("catalog_id", "")).is_empty(), "the object has a catalogue id")
 	t.equal((media.get("hotspots", []) as Array).size(), 3, "three hotspots on the object")
+
+	# Item-level provenance must point at files that actually ship.
+	var provenance := JSON.new()
+	t.equal(provenance.parse(FileAccess.get_file_as_string("res://assets/provenance.json")), OK, "provenance.json parses")
+	var items: Array = (provenance.data as Dictionary).get("items", []) if provenance.data is Dictionary else []
+	t.equal(items.size(), 2, "provenance lists the two shipped media items")
+	for item in items:
+		var shipped := str((item as Dictionary).get("file", ""))
+		t.truthy(ResourceLoader.exists(shipped), "provenance file %s exists" % shipped)
+		var shipped_file := str((item as Dictionary).get("shipped_file", ""))
+		t.truthy(FileAccess.file_exists("res://" + shipped_file), "provenance names the shipped copy %s" % shipped_file)
 
 	# A minimal valid pack, then one broken copy per rule.
 	var good := _valid_pack()

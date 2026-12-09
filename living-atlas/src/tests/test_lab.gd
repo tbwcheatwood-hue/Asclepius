@@ -61,3 +61,31 @@ func run(t: AtlasTestContext) -> void:
 	t.truthy(not bool(tiny.get("cancelled", true)), "the innovation model accepts the smallest population")
 	t.check(AtlasTestHelpers.all_in_range(tiny.get("series", [])), "innovation metrics stay inside 0..1")
 	t.check(AtlasTestHelpers.all_in_range(diffusion.get("series", [])), "diffusion metrics stay inside 0..1")
+
+	# Monte Carlo: the summary of a seed sweep.
+	var seed_list := MonteCarlo.seeds(4)
+	t.equal(seed_list.size(), 4, "a sweep of four seeds has four entries")
+	t.equal(seed_list[0], 1, "the sweep starts at seed 1")
+	t.check(seed_list[3] > seed_list[0], "sweep seeds increase")
+
+	var runs: Array = []
+	for seed_value in [1, 2, 3]:
+		runs.append(IteratedLearning.run(params, seed_value, 10))
+	var summary := MonteCarlo.summarize(runs)
+	t.equal(summary.size(), 11, "the summary has one row per generation")
+	t.equal(int((summary[0] as Dictionary).get("seeds", 0)), 3, "every row counts the seeds that reached it")
+	t.check(AtlasTestHelpers.all_in_range(MonteCarlo.mean_series(summary)), "mean series values stay inside 0..1")
+
+	var identical := MonteCarlo.summarize([first, first])
+	var reference_row: Dictionary = first["series"][5]
+	t.check(absf(float((identical[5] as Dictionary)["expressivity_mean"]) - float(reference_row["expressivity"])) < 0.0001,
+		"the mean of identical runs equals the run itself")
+	t.check(absf(float((identical[5] as Dictionary)["expressivity_min"]) - float(reference_row["expressivity"])) < 0.0001,
+		"a swept band collapses to one value when the seeds agree")
+
+	var described := MonteCarlo.describe(runs)
+	t.equal(int(described.get("seeds", 0)), 3, "the description counts the runs")
+	t.equal(str(described.get("model", "")), IteratedLearning.MODEL_ID, "the description names the model")
+	t.check(float(described.get("worst_spread", 0.0)) >= 0.0, "the spread is never negative")
+	t.equal(MonteCarlo.summarize([]).size(), 0, "an empty sweep summarises to nothing")
+	t.equal(MonteCarlo.describe([]).size(), 0, "an empty sweep describes nothing")

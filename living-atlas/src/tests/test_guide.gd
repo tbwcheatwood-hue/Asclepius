@@ -73,3 +73,71 @@ func run(t: AtlasTestContext) -> void:
 
 	var test_prompt := JSON.stringify(PromptBuilder.connection_test())
 	t.lacks(test_prompt, "Austronesian", "the connection test sends no exhibit content")
+
+	# --- offline retriever ---------------------------------------------------
+	var retriever_db := ContentDB.new()
+	var retriever_report := retriever_db.load_all()
+	t.truthy(bool(retriever_report.get("ok", false)), "the packs load for the retriever test")
+	var retriever := LocalRetriever.new()
+	retriever.build(retriever_db)
+	t.check(retriever.size() > 20, "the index holds records from the active packs")
+	var hits := retriever.search("stick chart navigation", 4)
+	t.check(not hits.is_empty(), "a question about a stick chart finds records")
+	t.check(hits.size() <= 4, "the retriever returns at most the asked number of records")
+	t.contains(JSON.stringify(hits), "stick", "the top records mention the searched words")
+	var quiet := retriever.search("   ", 3)
+	t.equal(quiet.size(), 0, "an empty question returns nothing")
+	var nonsense := retriever.search("zzzzqqq", 3)
+	t.equal(nonsense.size(), 0, "a word in no record returns nothing")
+	t.check(LocalRetriever.tokenize("The Stick-Chart, 1884!").has("stick"), "tokenising keeps words and drops stopwords")
+	t.check(not LocalRetriever.tokenize("the of and").has("the"), "stopwords are dropped")
+	t.check(LocalRetriever.snippet("a long text about stick charts and shells", ["stick"]).contains("stick"),
+		"a snippet is taken around the match")
+
+	# --- tool protocol -------------------------------------------------------
+	var place_id := str(db.place_ids()[0])
+	var parsed := ToolProtocol.parse("Here you go.\n```json\n{\"tool\": \"fly_to\", \"args\": {\"site_id\": \"%s\"}}\n```\n" % place_id)
+	t.equal((parsed.get("calls", []) as Array).size(), 1, "a fenced tool call is parsed")
+	t.contains(str(parsed.get("text", "")), "Here you go", "the prose around the block is kept")
+	t.lacks(str(parsed.get("text", "")), "fly_to", "the tool block is removed from the text")
+	var checked := ToolProtocol.validate((parsed.get("calls", []) as Array)[0], db)
+	t.truthy(bool(checked.get("ok", false)), "a call to a real place is accepted")
+	t.equal(str((checked.get("action", {}) as Dictionary).get("route", "")), "globe", "the accepted call routes to the globe")
+	var refused := ToolProtocol.validate({"tool": "fly_to", "args": {"site_id": "place_nowhere"}}, db)
+	t.falsy(bool(refused.get("ok", true)), "a call to an invented place is refused")
+	t.contains(str(refused.get("reason", "")), "place_nowhere", "the refusal names the bad id")
+	t.falsy(bool(ToolProtocol.validate({"tool": "delete_everything", "args": {}}, db).get("ok", true)),
+		"an unknown tool is refused")
+	t.falsy(bool(ToolProtocol.validate({"tool": "set_year", "args": {"year": 0}}, db).get("ok", true)),
+		"year zero is refused")
+	t.falsy(bool(ToolProtocol.validate({"tool": "set_era_window", "args": {"start_year": 1500, "end_year": 1400}}, db).get("ok", true)),
+		"a window that ends before it starts is refused")
+	t.truthy(bool(ToolProtocol.validate({"tool": "set_year", "args": {"year": 1200}}, db).get("ok", false)),
+		"a valid year is accepted")
+	var native := ToolProtocol.parse("```json\n{\"function\": {\"name\": \"toggle_map_mode\", \"arguments\": \"{\\\"mode\\\": \\\"map\\\"}\"}}\n```")
+	t.equal((native.get("calls", []) as Array).size(), 1, "an OpenAI-style tool call is parsed")
+	t.equal(str(((native.get("calls", []) as Array)[0] as Dictionary).get("source", "")), "native",
+		"the native form is marked as such")
+	var too_many := ""
+	for index in ToolProtocol.MAX_CALLS + 2:
+		too_many += "```json\n{\"tool\": \"set_year\", \"args\": {\"year\": %d}}\n```\n" % (100 + index)
+	var capped := ToolProtocol.parse(too_many)
+	t.equal((capped.get("calls", []) as Array).size(), ToolProtocol.MAX_CALLS, "extra tool calls are not accepted")
+	t.check(not (capped.get("errors", []) as Array).is_empty(), "the extra calls are reported")
+	var prose := ToolProtocol.parse("No tools here, just words.")
+	t.equal((prose.get("calls", []) as Array).size(), 0, "prose has no tool calls")
+	t.contains(ToolProtocol.prompt_text(), "fly_to", "the prompt text lists the tools")
+
+	# --- sentence streaming --------------------------------------------------
+	var stream := SentenceChunker.split("The first sentence is long enough to speak. The second one is here too! ")
+	t.equal((stream.get("sentences", []) as Array).size(), 2, "complete sentences are split out")
+	t.equal(str(stream.get("rest", "")), "", "nothing is left when the text ends on a sentence")
+	var partial := SentenceChunker.split("This sentence is not finished yet")
+	t.equal((partial.get("sentences", []) as Array).size(), 0, "an unfinished sentence is held back")
+	t.contains(str(partial.get("rest", "")), "not finished", "the unfinished text stays in the buffer")
+	var abbreviation := SentenceChunker.split("Dr. Smith measured the chart. It was a long study.")
+	t.equal((abbreviation.get("sentences", []) as Array).size(), 2, "an abbreviation does not end a sentence")
+	t.contains(str((abbreviation.get("sentences", []) as Array)[0]), "Dr. Smith", "the abbreviation stays in its sentence")
+	var short_answer := SentenceChunker.split_all("One short. Two.")
+	t.equal(short_answer.size(), 1, "a very short answer is spoken as one piece, not dropped")
+	t.contains(str(short_answer[0]), "Two", "split_all keeps the last fragment")

@@ -1,24 +1,65 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Living Atlas">
+  <title>Living Atlas</title>
   <defs>
-    <radialGradient id="sky" cx="50%" cy="38%" r="70%">
-      <stop offset="0%" stop-color="#16233a"/>
-      <stop offset="100%" stop-color="#080c14"/>
-    </radialGradient>
-    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2f7f8c"/>
-      <stop offset="100%" stop-color="#123c4a"/>
+    <linearGradient id="back" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#1b2c46"/>
+      <stop offset="55%" stop-color="#0e1726"/>
+      <stop offset="100%" stop-color="#070b12"/>
     </linearGradient>
+    <radialGradient id="ocean" cx="38%" cy="30%" r="78%">
+      <stop offset="0%" stop-color="#3f9fb0"/>
+      <stop offset="55%" stop-color="#1f6b80"/>
+      <stop offset="100%" stop-color="#0d3446"/>
+    </radialGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0%" stop-color="#f0cf8f"/>
+      <stop offset="60%" stop-color="#d9a95f"/>
+      <stop offset="100%" stop-color="#b07f3f"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe6b0"/>
+      <stop offset="45%" stop-color="#e8b25c"/>
+      <stop offset="100%" stop-color="#a9782f"/>
+    </linearGradient>
+    <clipPath id="globe">
+      <circle cx="128" cy="128" r="86"/>
+    </clipPath>
   </defs>
-  <rect x="0" y="0" width="256" height="256" rx="52" fill="url(#sky)"/>
-  <circle cx="128" cy="124" r="76" fill="url(#sea)" stroke="#e8b25c" stroke-width="4"/>
-  <g fill="none" stroke="#8fd3d8" stroke-width="3" opacity="0.75">
-    <ellipse cx="128" cy="124" rx="76" ry="30"/>
-    <ellipse cx="128" cy="124" rx="76" ry="58"/>
-    <ellipse cx="128" cy="124" rx="30" ry="76"/>
-    <ellipse cx="128" cy="124" rx="58" ry="76"/>
+
+  <rect width="256" height="256" rx="56" fill="url(#back)"/>
+
+  <!-- soft halo behind the globe -->
+  <circle cx="128" cy="128" r="100" fill="#2f7f8c" opacity="0.16"/>
+
+  <circle cx="128" cy="128" r="86" fill="url(#ocean)"/>
+
+  <g clip-path="url(#globe)">
+    <!-- stylised land: Asia, the Americas, Australia -->
+    <path d="M44 92 C52 70 78 58 102 60 C120 62 130 72 130 86 C130 100 118 108 102 112 C86 116 66 116 54 108 C46 103 42 99 44 92 Z" fill="url(#land)"/>
+    <path d="M146 66 C158 54 180 54 192 64 C202 73 200 88 190 95 C180 102 164 100 154 92 C145 85 141 74 146 66 Z" fill="url(#land)"/>
+    <path d="M164 112 C174 104 190 108 194 120 C198 134 190 150 182 164 C176 175 166 178 162 170 C157 160 160 146 162 136 C164 126 161 118 164 112 Z" fill="url(#land)"/>
+    <path d="M74 156 C82 145 98 143 108 150 C116 157 114 171 105 178 C95 185 80 182 75 173 C71 167 71 161 74 156 Z" fill="url(#land)"/>
+
+    <!-- latitude and longitude lines, kept faint so the land stays readable -->
+    <g fill="none" stroke="#bfe9ef" stroke-width="1.6" opacity="0.22">
+      <ellipse cx="128" cy="128" rx="86" ry="34"/>
+      <ellipse cx="128" cy="128" rx="86" ry="66"/>
+      <ellipse cx="128" cy="128" rx="34" ry="86"/>
+      <ellipse cx="128" cy="128" rx="66" ry="86"/>
+      <path d="M42 128h172"/>
+    </g>
+
+    <!-- route arc: a link between places, not a dated voyage -->
+    <path d="M66 158 Q128 46 194 96" fill="none" stroke="#ffd27a" stroke-width="4"
+          stroke-linecap="round" opacity="0.95"/>
+    <circle cx="66" cy="158" r="5" fill="#ffe6b0"/>
+    <circle cx="194" cy="96" r="7" fill="#ffd27a"/>
+    <circle cx="194" cy="96" r="14" fill="none" stroke="#ffd27a" stroke-width="2" opacity="0.45"/>
+
+    <!-- day-side sheen -->
+    <ellipse cx="96" cy="78" rx="58" ry="40" fill="#ffffff" opacity="0.07"/>
   </g>
-  <path d="M52 124h152" stroke="#8fd3d8" stroke-width="3" opacity="0.55"/>
-  <circle cx="168" cy="86" r="9" fill="#e8b25c"/>
-  <circle cx="168" cy="86" r="17" fill="none" stroke="#e8b25c" stroke-width="2" opacity="0.5"/>
-  <circle cx="92" cy="158" r="6" fill="#8fd3d8"/>
+
+  <circle cx="128" cy="128" r="86" fill="none" stroke="url(#rim)" stroke-width="4"/>
+  <circle cx="128" cy="128" r="92" fill="none" stroke="#8fd3d8" stroke-width="1.5" opacity="0.35"/>
 </svg>

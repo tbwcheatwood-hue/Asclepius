@@ -51,3 +51,28 @@ func run(t: AtlasTestContext) -> void:
 
 	t.falsy(Speech.speak(""), "speaking empty text is refused without an error")
 	t.check(Speech.available() == false or Speech.available() == true, "the speech availability check returns a boolean")
+
+	# --- pause and resume ----------------------------------------------------
+	tour.load_tour({
+		"id": "branch",
+		"steps": [
+			{"id": "start", "route": "globe", "caption": "Start here.", "seconds": 5.0,
+				"choices": [{"label": "Follow the sea", "goto": "sea"}, {"label": "Follow the land", "goto": "land"}]},
+			{"id": "sea", "route": "globe", "caption": "The sea route.", "seconds": 5.0},
+			{"id": "land", "route": "globe", "caption": "The land route.", "seconds": 5.0},
+		],
+	})
+	tour.start()
+	t.truthy(tour.playing, "the tour starts playing")
+	tour.toggle_play()
+	t.falsy(tour.playing, "asking a question pauses the tour")
+	t.equal(tour.index, 0, "a pause does not move the tour")
+	tour.toggle_play()
+	t.truthy(tour.playing, "the tour can resume from the same step")
+	var choices: Array = tour.current().get("choices", [])
+	t.equal(choices.size(), 2, "the stop offers two branches")
+	var known: Array = []
+	for step in tour.tour.get("steps", []):
+		known.append(str((step as Dictionary).get("id", "")))
+	for choice in choices:
+		t.check(known.has(str((choice as Dictionary).get("goto", ""))), "every branch points at a step in this tour")

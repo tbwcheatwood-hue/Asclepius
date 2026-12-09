@@ -39,9 +39,9 @@ static func type_color(claim_type: String) -> Color:
 	return TYPE_COLORS.get(claim_type, MUTED)
 
 
-static func build() -> Theme:
+static func build(high_contrast := false) -> Theme:
 	var theme := Theme.new()
-	theme.default_font_size = 14
+	theme.default_font_size = 16 if high_contrast else 14
 
 	var panel_box := StyleBoxFlat.new()
 	panel_box.bg_color = PANEL
@@ -52,6 +52,23 @@ static func build() -> Theme:
 	panel_box.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
 	panel_box.shadow_size = 12
 	theme.set_stylebox("panel", "PanelContainer", panel_box)
+
+	var index_box := StyleBoxFlat.new()
+	index_box.bg_color = Color(0.055, 0.068, 0.090)
+	index_box.border_color = Color(0.22, 0.27, 0.35, 0.9)
+	index_box.set_border_width_all(1)
+	index_box.set_corner_radius_all(6)
+	index_box.set_content_margin_all(4)
+	theme.set_stylebox("panel", "ItemList", index_box)
+	theme.set_color("font_color", "ItemList", INK)
+	theme.set_color("font_selected_color", "ItemList", BG)
+	theme.set_color("guide_color", "ItemList", Color(1, 1, 1, 0.06))
+	var selected_box := StyleBoxFlat.new()
+	selected_box.bg_color = ACCENT
+	selected_box.set_corner_radius_all(4)
+	theme.set_stylebox("selected", "ItemList", selected_box)
+	theme.set_stylebox("selected_focus", "ItemList", selected_box)
+	theme.set_stylebox("cursor", "ItemList", selected_box)
 
 	var button_normal := StyleBoxFlat.new()
 	button_normal.bg_color = Color(0.135, 0.165, 0.215)
@@ -150,3 +167,27 @@ static func divider() -> HSeparator:
 	var separator := HSeparator.new()
 	separator.add_theme_constant_override("separation", 10)
 	return separator
+
+
+## The accessibility variant: near-black panels, bright borders, larger type and
+## a thick focus ring on every focusable control.
+static func high_contrast(theme: Theme) -> Theme:
+	theme.default_font_size = 17
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.0, 0.0, 0.0, 0.98)
+	panel.border_color = Color(1.0, 1.0, 1.0, 0.85)
+	panel.set_border_width_all(2)
+	panel.set_corner_radius_all(6)
+	panel.set_content_margin_all(16)
+	theme.set_stylebox("panel", "PanelContainer", panel)
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color(0.16, 0.18, 0.22, 0.98)
+	focus.border_color = ACCENT
+	focus.set_border_width_all(3)
+	focus.set_corner_radius_all(6)
+	for type in ["Button", "LineEdit", "OptionButton", "CheckButton", "ItemList"]:
+		theme.set_stylebox("focus", type, focus)
+	theme.set_color("font_color", "Label", Color(1.0, 1.0, 1.0))
+	theme.set_color("font_color", "Button", Color(1.0, 1.0, 1.0))
+	theme.set_color("font_color", "RichTextLabel", Color(0.95, 0.96, 0.98))
+	return theme

@@ -1,0 +1,559 @@
+{
+  "schema_version": 1,
+  "pack_id": "silk_road",
+  "pack_version": "1.0.0",
+  "title": "Routes and relays: the Silk Roads as a network",
+  "region": "Eurasia",
+  "era_range": {"start": -200, "end": 1400},
+  "author": "Living Atlas curator notes",
+  "license": "Pack text: CC BY 4.0. Every cited source keeps its own licence; nothing is reproduced from it except the short passages marked below.",
+  "dependencies": [],
+  "curated_by": "Living Atlas curator notes, silk_road v1.0.0",
+  "reviewed_on": "2026-12-09",
+  "review_note": "Second reviewed pack. The exhibit treats the Silk Roads as a network of relays, not a single road. All quotations are paraphrases and are marked as such.",
+  "themes": [
+    {"id": "trade_and_relay", "label": "Trade and relay"},
+    {"id": "texts_and_documents", "label": "Texts and documents"},
+    {"id": "materials_and_crafts", "label": "Materials and crafts"},
+    {"id": "cities_and_caravans", "label": "Cities and caravans"}
+  ],
+  "regions": [
+    {"id": "central_asia", "label": "Central Asia"},
+    {"id": "east_asia", "label": "East Asia"},
+    {"id": "west_asia", "label": "West Asia"},
+    {"id": "mediterranean_east", "label": "Eastern Mediterranean"}
+  ],
+  "sources": [
+    {
+      "id": "src_silk_unesco",
+      "title": "Silk Roads: the Routes Network of Chang'an-Tianshan Corridor (World Heritage List, ref. 1442)",
+      "authors": "UNESCO World Heritage Centre",
+      "year": 2014,
+      "container": "UNESCO World Heritage Centre",
+      "url": "https://whc.unesco.org/en/list/1442",
+      "license": "UNESCO website content. Cited and paraphrased only.",
+      "reuse": "Short paraphrase with attribution. No map, photograph or nomination document is reproduced.",
+      "kind": "heritage_record",
+      "access_note": "Inscribed in 2014. The record describes a corridor of routes between Chang'an and the Tianshan, not a single road."
+    },
+    {
+      "id": "src_hansen2012",
+      "title": "The Silk Road: A New History",
+      "authors": "Hansen, Valerie",
+      "year": 2012,
+      "container": "Oxford University Press",
+      "url": "https://search.worldcat.org/search?q=The+Silk+Road+A+New+History+Hansen",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only. No page image or long quotation.",
+      "kind": "book",
+      "access_note": "A synthesis built mainly on excavated documents from Dunhuang, Turfan and Khotan rather than on travel narratives."
+    },
+    {
+      "id": "src_whitfield1999",
+      "title": "Life Along the Silk Road",
+      "authors": "Whitfield, Susan",
+      "year": 1999,
+      "container": "University of California Press (second edition 2015)",
+      "url": "https://search.worldcat.org/search?q=Life+Along+the+Silk+Road+Whitfield",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book",
+      "access_note": "Biographical chapters built from excavated documents; the author states where she fills gaps."
+    },
+    {
+      "id": "src_xuanzang",
+      "title": "Da Tang Xiyu Ji (Great Tang Records on the Western Regions), translated by Li Rongxi",
+      "authors": "Xuanzang; translation Li Rongxi",
+      "year": 646,
+      "container": "Bukkyo Dendo Kyokai (1996 translation)",
+      "url": "https://search.worldcat.org/search?q=Great+Tang+Records+on+the+Western+Regions+Li+Rongxi",
+      "license": "Translation under publisher copyright. Cited only.",
+      "reuse": "Paraphrase with attribution. No passage reproduced.",
+      "kind": "primary_text",
+      "access_note": "A pilgrim's account written in 646 CE, about twenty years after the journey it describes. It is a report, not a ledger."
+    },
+    {
+      "id": "src_sogdian_iranica",
+      "title": "ANCIENT LETTERS (Encyclopaedia Iranica)",
+      "authors": "Sims-Williams, Nicholas",
+      "year": 1985,
+      "container": "Encyclopaedia Iranica, vol. II",
+      "url": "https://iranicaonline.org/articles/ancient-letters",
+      "license": "Encyclopaedia Iranica. Cited only.",
+      "reuse": "Paraphrase with attribution. No facsimile or transcription reproduced.",
+      "kind": "reference_entry",
+      "access_note": "Five letters in Sogdian, found in 1907 in a watchtower west of Dunhuang, dated by their contents to the early fourth century CE."
+    },
+    {
+      "id": "src_tsien1985",
+      "title": "Paper and Printing (Science and Civilisation in China, Vol. 5, Part 1)",
+      "authors": "Tsien Tsuen-Hsuin",
+      "year": 1985,
+      "container": "Cambridge University Press",
+      "url": "https://search.worldcat.org/search?q=Paper+and+Printing+Tsien+Tsuen-Hsuin",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book",
+      "access_note": "The standard technical account of paper in China and its transmission westward."
+    },
+    {
+      "id": "src_merv_unesco",
+      "title": "State Historical and Cultural Park 'Ancient Merv' (World Heritage List, ref. 886)",
+      "authors": "UNESCO World Heritage Centre",
+      "year": 1999,
+      "container": "UNESCO World Heritage Centre",
+      "url": "https://whc.unesco.org/en/list/886",
+      "license": "UNESCO website content. Cited and paraphrased only.",
+      "reuse": "Short paraphrase with attribution.",
+      "kind": "heritage_record"
+    },
+    {
+      "id": "src_gutas1998",
+      "title": "Greek Thought, Arabic Culture: The Graeco-Arabic Translation Movement in Baghdad and Early Abbasid Society",
+      "authors": "Gutas, Dimitri",
+      "year": 1998,
+      "container": "Routledge",
+      "url": "https://search.worldcat.org/search?q=Greek+Thought+Arabic+Culture+Gutas",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book",
+      "access_note": "Argues the translation movement was a court and elite project with specific social reasons, not a sudden flowering."
+    }
+  ],
+  "studies": [
+    {
+      "id": "silk_study_unesco_network",
+      "source_id": "src_silk_unesco",
+      "asked": "What exactly does the World Heritage inscription of 2014 protect, and what does the name 'Silk Roads' cover?",
+      "measured": "A corridor of about 5,000 km linking Chang'an (Xi'an) with the Tianshan region, listed as 33 component sites in China, Kazakhstan and Kyrgyzstan.",
+      "concluded": "The listed property is a network of routes and associated sites, not one road, and the corridor is one segment of a much larger set of exchanges.",
+      "does_not_establish": "It does not measure how much trade moved, who carried it, or that any single merchant travelled the corridor from end to end. The inscription is a heritage designation made in 2014, not a historical record."
+    },
+    {
+      "id": "silk_study_hansen_documents",
+      "source_id": "src_hansen2012",
+      "asked": "Can excavated documents show how exchange along these routes actually worked, better than the image of long-distance caravans?",
+      "measured": "Contracts, receipts, letters and household lists from Dunhuang, Turfan, Khotan and other oasis towns, read alongside archaeology.",
+      "concluded": "Much exchange was local and short-range, moved by households, monasteries and small traders who passed goods along rather than crossing the whole route.",
+      "does_not_establish": "It is a set of surviving documents from a few towns. Surviving paperwork over-represents literate institutions, and it cannot give a total volume of trade."
+    },
+    {
+      "id": "silk_study_sogdian_letters",
+      "source_id": "src_sogdian_iranica",
+      "asked": "What do the Sogdian Ancient Letters show about the people who moved goods and news in the early fourth century?",
+      "measured": "Five letters in Sogdian, found in 1907 in a watchtower west of Dunhuang, written by and about Sogdian merchants and their families.",
+      "concluded": "They describe private commercial networks with family firms, credit, and news travelling between Samarkand and China.",
+      "does_not_establish": "Five letters are not a sample of a whole trade. They are one cache from one place, and they say nothing about routes further west or about most travellers."
+    }
+  ],
+  "places": [
+    {"id": "silk_place_changan", "label": "Chang'an (Xi'an)", "region": "east_asia", "lat": 34.27, "lon": 108.95, "precision_km": 40, "note": "Tang capital and the eastern end of the listed corridor. The modern city covers most of the Tang walled area."},
+    {"id": "silk_place_dunhuang", "label": "Dunhuang", "region": "east_asia", "lat": 40.14, "lon": 94.66, "precision_km": 30, "note": "Oasis town at the edge of the Gobi. The Mogao caves and the sealed library cave are nearby."},
+    {"id": "silk_place_kucha", "label": "Kucha", "region": "central_asia", "lat": 41.72, "lon": 82.96, "precision_km": 40, "note": "Oasis in the northern Tarim basin, on the route between Dunhuang and the Tianshan passes."},
+    {"id": "silk_place_samarkand", "label": "Samarkand (Afrasiab)", "region": "central_asia", "lat": 39.65, "lon": 66.96, "precision_km": 30, "note": "Sogdian city whose merchants appear in the Sogdian letters and in Chinese records."},
+    {"id": "silk_place_merv", "label": "Merv", "region": "central_asia", "lat": 37.66, "lon": 62.19, "precision_km": 30, "note": "Oasis city in what is now Turkmenistan; a World Heritage site. Sacked in 1221."},
+    {"id": "silk_place_baghdad", "label": "Baghdad", "region": "west_asia", "lat": 33.31, "lon": 44.36, "precision_km": 25, "note": "Founded in 762 CE as the Abbasid capital; a centre of translation and book production."},
+    {"id": "silk_place_constantinople", "label": "Constantinople (Istanbul)", "region": "mediterranean_east", "lat": 41.01, "lon": 28.98, "precision_km": 25, "note": "Byzantine capital and the western terminus of many overland and maritime exchanges."}
+  ],
+  "lab_activities": [
+    {
+      "id": "silk_lab_relay",
+      "model_id": "contact_diffusion",
+      "title": "Relay diffusion along a chain of towns",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_hansen2012",
+      "summary": "Pass a variant from neighbour to neighbour across a network and watch how far it travels without anyone crossing the whole route."
+    },
+    {
+      "id": "silk_lab_bottleneck",
+      "model_id": "iterated_learning",
+      "title": "What survives a relay",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_sogdian_iranica",
+      "summary": "Copy a small set of forms through a bottleneck and see what structure a chain of relays adds or loses."
+    },
+    {
+      "id": "silk_lab_scale",
+      "model_id": "cumulative_innovation",
+      "title": "Craft knowledge in a workshop",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_tsien1985",
+      "summary": "Model a toolkit copied with imperfect fidelity, and see how population size and fidelity change what is kept."
+    }
+  ],
+  "exhibits": [
+    {
+      "id": "silk_ex_network",
+      "title": "Relays, not a road: exchange across Eurasia",
+      "theme": "trade_and_relay",
+      "region": "central_asia",
+      "summary": "The Silk Roads are usually drawn as one line from China to the Mediterranean. The evidence is less tidy: a network of oasis towns, short-range exchange, private merchant families, and goods and texts that changed hands many times. This exhibit shows a corridor, a set of letters, and a model of relay transmission, and keeps them apart.",
+      "date_range": {"start": -200, "end": 1400, "basis": "a working window from the Han expansion into the Tarim basin to the Timurid period. It is the window this exhibit covers, not one dated event."},
+      "location": {"lat": 39.65, "lon": 66.96, "precision_km": 900, "status": "approximate: a midpoint for the corridor, not a site"},
+      "boundary_note": "The corridor named here is the listed Chang'an-Tianshan segment, one part of a much larger set of routes. It is a working label for this exhibit and not a border. The polyline on the globe is a schematic that joins the towns below; no source draws that exact line.",
+      "study_ids": ["silk_study_unesco_network", "silk_study_hansen_documents", "silk_study_sogdian_letters"],
+      "place_ids": ["silk_place_changan", "silk_place_dunhuang", "silk_place_kucha", "silk_place_samarkand", "silk_place_merv", "silk_place_baghdad", "silk_place_constantinople"],
+      "lab_activity": "silk_lab_relay",
+      "related_sites": ["mediterranean_bronze:med_place_ugarit"],
+      "routes": [
+        {
+          "id": "silk_route_overland",
+          "label": "Listed corridor: Chang'an to the Tianshan",
+          "kind": "overland",
+          "points": [[34.27, 108.95], [40.14, 94.66], [41.72, 82.96], [39.65, 66.96]],
+          "date_range": {"start": -200, "end": 1400, "basis": "the exhibit window, not a dated journey."},
+          "goods": ["silk", "paper", "horses", "glass", "manuscripts"],
+          "summary": "The corridor as the 2014 inscription defines it: a chain of oasis towns and mountain passes. The line on the globe joins those towns in order and is not drawn by any source.",
+          "source_ids": ["src_silk_unesco"]
+        },
+        {
+          "id": "silk_route_west",
+          "label": "Westward leg: Merv to Constantinople",
+          "kind": "overland",
+          "points": [[39.65, 66.96], [37.66, 62.19], [33.31, 44.36], [41.01, 28.98]],
+          "date_range": {"start": -200, "end": 1400, "basis": "the exhibit window."},
+          "goods": ["textiles", "metalwork", "books"],
+          "summary": "A second schematic leg, added so the map shows that the listed corridor was one part of a longer set of exchanges. It is not a route from any source.",
+          "source_ids": ["src_silk_unesco", "src_gutas1998"]
+        }
+      ],
+      "lab_presets": [
+        {
+          "id": "silk_preset_relay",
+          "label": "Silk Road relay diffusion",
+          "model_id": "contact_diffusion",
+          "params": {"nodes": 120, "neighbours": 4, "copy_rate": 0.45, "innovation": 0.04},
+          "seeds": 8,
+          "note": "A chain of small towns where each person copies a nearby contact. Low innovation keeps the variant from fragmenting.",
+          "source_ids": ["src_hansen2012"]
+        },
+        {
+          "id": "silk_preset_bottleneck",
+          "label": "What a relay keeps",
+          "model_id": "iterated_learning",
+          "params": {"bottleneck": 4, "copy_error": 0.12, "pressure": 0.7},
+          "seeds": 8,
+          "note": "A tight bottleneck, as when only part of a message is passed on.",
+          "source_ids": ["src_sogdian_iranica"]
+        },
+        {
+          "id": "silk_preset_workshop",
+          "label": "Workshop knowledge",
+          "model_id": "cumulative_innovation",
+          "params": {"population": 60, "fidelity": 0.88, "innovation_rate": 0.05},
+          "seeds": 8,
+          "note": "A larger workshop keeps more of a toolkit than a small one at the same fidelity. That is a property of the model.",
+          "source_ids": ["src_tsien1985"]
+        }
+      ],
+      "gaps": [
+        {"id": "silk_gap_volume", "title": "No trade volumes", "text": "Nothing here measures how much of any good moved. No source in this pack is a customs ledger or a cargo manifest."},
+        {"id": "silk_gap_people", "title": "No named traveller's whole journey", "text": "Xuanzang's account is a pilgrimage report made years later. The Sogdian letters are a cache of five. Neither follows a single caravan from end to end."},
+        {"id": "silk_gap_route", "title": "No historical route line", "text": "The lines on the globe are a schematic that joins towns named in the sources. No source in this pack draws them."},
+        {"id": "silk_gap_origin", "title": "No claim about 'the Silk Road' as a thing people said", "text": "The phrase is a modern label. This exhibit does not claim that anyone in the period called their routes by it."},
+        {"id": "silk_gap_maritime", "title": "Maritime exchange is not covered", "text": "Indian Ocean shipping carried much of the same exchange. This exhibit has no source about it, so it does not show it."}
+      ],
+      "claims": [
+        {
+          "id": "silk_claim_network",
+          "text": "The 2014 World Heritage inscription covers a corridor of routes and associated sites between Chang'an and the Tianshan, listed as 33 component sites in three countries. It is a network, not one road.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": 2014, "end": 2014, "basis": "the year of inscription."},
+          "source_ids": ["src_silk_unesco"],
+          "locator": "World Heritage List ref. 1442, statement of Outstanding Universal Value",
+          "competing": [],
+          "short_label": "A listed network, not a road"
+        },
+        {
+          "id": "silk_claim_relay",
+          "text": "Much exchange along these routes was local and short-range. Households, monasteries and small traders passed goods along a chain of towns rather than crossing the whole route themselves.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 200, "end": 1000, "basis": "the period of the excavated documents Hansen relies on."},
+          "source_ids": ["src_hansen2012"],
+          "locator": "Chapters on Dunhuang, Kucha and Khotan",
+          "competing": ["The caravan image is not invented: some travellers and envoys did cross long distances, and the sources name several."],
+          "short_label": "Exchange by relay"
+        },
+        {
+          "id": "silk_claim_sogdian",
+          "text": "Five Sogdian letters found in 1907 in a watchtower west of Dunhuang describe private merchant networks with family firms, credit and news moving between Samarkand and China.",
+          "claim_type": "documented_object",
+          "confidence": "moderate",
+          "date_range": {"start": 300, "end": 320, "basis": "the letters are dated by their contents to the early fourth century; the range is a window, not five dated sheets."},
+          "source_ids": ["src_sogdian_iranica"],
+          "locator": "Encyclopaedia Iranica, 'ANCIENT LETTERS', section on the Dunhuang find",
+          "competing": ["Five letters from one cache cannot show the size or typicality of that network."],
+          "short_label": "Sogdian merchant letters"
+        },
+        {
+          "id": "silk_claim_xuanzang",
+          "text": "Xuanzang's record of the western regions was written in 646 CE, about twenty years after the journey it describes, and it reports what a pilgrim was shown and told.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": 646, "end": 646, "basis": "the date the record was completed."},
+          "source_ids": ["src_xuanzang"],
+          "locator": "Preface and opening books of the Da Tang Xiyu Ji",
+          "competing": [],
+          "short_label": "A pilgrim's report, written later"
+        },
+        {
+          "id": "silk_claim_paper",
+          "text": "Papermaking is documented in China by the second century CE and had reached West Asia by the eighth century. The story that it spread through captives taken at the Talas in 751 CE is a later tradition, not a contemporary record.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 100, "end": 800, "basis": "the span between the earliest Chinese paper and the earliest West Asian paper workshops."},
+          "source_ids": ["src_tsien1985"],
+          "locator": "Chapters on the invention of paper and its transmission",
+          "competing": ["The Talas-captives account is repeated in many popular retellings; Tsien treats the transmission as gradual."],
+          "short_label": "Paper spread gradually"
+        },
+        {
+          "id": "silk_claim_merv",
+          "text": "Merv was a major oasis city on these routes, and it was sacked in 1221 during the Mongol campaigns. The site is now a World Heritage cultural park.",
+          "claim_type": "documented_object",
+          "confidence": "moderate",
+          "date_range": {"start": 1221, "end": 1221, "basis": "the year of the sack reported in the historical sources."},
+          "source_ids": ["src_merv_unesco"],
+          "locator": "World Heritage List ref. 886, description and history",
+          "competing": ["The scale of the destruction at Merv is debated; the figure of deaths given by chroniclers is not treated here as a count."],
+          "short_label": "Merv, sacked in 1221"
+        },
+        {
+          "id": "silk_claim_baghdad",
+          "text": "The Abbasid translation movement in Baghdad was supported by the court and by elite patrons, and it had specific social and political reasons rather than being a sudden general flowering.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 762, "end": 950, "basis": "from the founding of Baghdad to the main period Gutas discusses."},
+          "source_ids": ["src_gutas1998"],
+          "locator": "Chapters on al-Ma'mun and the translation movement",
+          "competing": ["The 'House of Wisdom' as a single research institution is a later and partly legendary picture."],
+          "short_label": "Translation as court policy"
+        },
+        {
+          "id": "silk_claim_model",
+          "text": "A relay simulation shows what a stated set of copying rules does over many steps. It is not evidence that a particular good, story or technique travelled a particular way.",
+          "claim_type": "model",
+          "confidence": "high",
+          "date_range": {"start": 2012, "end": 2026, "basis": "a statement about method, not about a past event."},
+          "source_ids": ["src_hansen2012"],
+          "locator": "This app's model cards; Hansen 2012, introduction",
+          "competing": [],
+          "short_label": "Model, not history"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "silk_ev_corridor",
+          "kind": "inferred",
+          "label": "Schematic of the listed corridor (inferred)",
+          "note": "This line joins the towns named in the exhibit in the order the inscription lists them. No source draws this line and it is not a route taken by any one caravan.",
+          "date_range": {"start": -200, "end": 1400, "basis": "the exhibit window."},
+          "location": {"lat": 39.65, "lon": 66.96, "precision_km": 1500, "status": "schematic, not observed"},
+          "source_ids": ["src_silk_unesco"],
+          "route": [[34.27, 108.95], [40.14, 94.66], [41.72, 82.96], [39.65, 66.96], [37.66, 62.19], [33.31, 44.36], [41.01, 28.98]]
+        },
+        {
+          "id": "silk_ev_letters_find",
+          "kind": "documented",
+          "label": "Find spot of the Sogdian letters (documented)",
+          "note": "A watchtower west of Dunhuang, where Aurel Stein's expedition recovered the letters in 1907. The find spot is documented; what the letters imply about trade is an interpretation.",
+          "date_range": {"start": 300, "end": 1907, "basis": "from the letters' own date to their recovery."},
+          "location": {"lat": 40.2, "lon": 93.8, "precision_km": 60, "status": "documented: a watchtower site west of Dunhuang"},
+          "source_ids": ["src_sogdian_iranica"]
+        },
+        {
+          "id": "silk_ev_merv_site",
+          "kind": "documented",
+          "label": "Ancient Merv (documented)",
+          "note": "The oasis city is a documented archaeological site and a World Heritage cultural park. The exhibit does not show its buildings or a plan of them.",
+          "date_range": {"start": 500, "end": 1221, "basis": "the city's main period to its sack."},
+          "location": {"lat": 37.66, "lon": 62.19, "precision_km": 20, "status": "documented: Ancient Merv, Turkmenistan"},
+          "source_ids": ["src_merv_unesco"]
+        }
+      ],
+      "media": [
+        {
+          "id": "silk_media_backdrop",
+          "kind": "reconstruction",
+          "title": "Study backdrop: satellite basemap of Eurasia",
+          "subtitle": "A NASA basemap used as a backdrop, not a photograph of an object",
+          "catalog_id": "NASA Blue Marble / Visible Earth, via Wikimedia Commons; bundled in this app as assets/earth_albedo.jpg",
+          "credit": "NASA Goddard Space Flight Center (image); Reto Stöckli, Robert Simmon and the MODIS teams. Public domain.",
+          "rights": "Public domain (NASA). The image is modern satellite imagery and shows no historical boundary.",
+          "license_url": "https://visibleearth.nasa.gov/images/57752",
+          "source_url": "https://commons.wikimedia.org/wiki/File:Land_shallow_topo_2048.jpg",
+          "institution": "NASA Visible Earth; Wikimedia Commons",
+          "file": "res://assets/earth_albedo.jpg",
+          "file_provenance": "assets/provenance.json#earth_equirect",
+          "date_range": {"start": 2002, "end": 2002, "basis": "the year of the satellite composite."},
+          "capture_note": "This is the app's globe basemap, reused here as a study backdrop. It is a modern mosaic: coastlines and vegetation are present-day, not those of any past century.",
+          "local_contexts": "No Traditional Knowledge or Biocultural label applies: the image is a satellite composite, not a community record.",
+          "hotspots": [
+            {
+              "id": "silk_hs_corridor",
+              "marker": "1",
+              "pos": [0.72, 0.34],
+              "title": "The listed corridor",
+              "text": "The corridor runs from the Wei river valley west along the Hexi corridor to the Tarim basin and the Tianshan. Modern borders cross it; the basemap shows no borders at all.",
+              "claim_type": "documented_object",
+              "claim_ids": ["silk_claim_network"]
+            },
+            {
+              "id": "silk_hs_oases",
+              "marker": "2",
+              "pos": [0.62, 0.40],
+              "title": "Oases, not empty space",
+              "text": "The route crosses deserts broken by oasis towns. Water and food, not distance, set the stages. The basemap shows the deserts clearly and the towns not at all.",
+              "claim_type": "reconstruction",
+              "claim_ids": ["silk_claim_relay"]
+            },
+            {
+              "id": "silk_hs_west",
+              "marker": "3",
+              "pos": [0.50, 0.42],
+              "title": "Where the line stops being a source",
+              "text": "West of Merv the exhibit's line is a drawing added to show scale. No source in this pack describes this leg, and the app says so rather than implying a route.",
+              "claim_type": "scholarly_interpretation",
+              "claim_ids": ["silk_claim_relay", "silk_claim_model"]
+            }
+          ]
+        }
+      ],
+      "passages": [
+        {
+          "id": "silk_pass_unesco",
+          "source_id": "src_silk_unesco",
+          "claim_ids": ["silk_claim_network"],
+          "locator": "World Heritage List ref. 1442, description",
+          "approved": true,
+          "text": "Paraphrase: the inscription describes a corridor of routes linking Chang'an with the Tianshan, listed through 33 component sites in three countries."
+        },
+        {
+          "id": "silk_pass_hansen",
+          "source_id": "src_hansen2012",
+          "claim_ids": ["silk_claim_relay"],
+          "locator": "Introduction and the Dunhuang chapter",
+          "approved": true,
+          "text": "Paraphrase: the documents show households, monasteries and small traders exchanging goods locally, with goods passing along rather than one caravan crossing the whole route."
+        },
+        {
+          "id": "silk_pass_sogdian",
+          "source_id": "src_sogdian_iranica",
+          "claim_ids": ["silk_claim_sogdian"],
+          "locator": "Section on the letters and their find spot",
+          "approved": true,
+          "text": "Paraphrase: the five letters, recovered in 1907 from a watchtower west of Dunhuang, concern Sogdian merchants, their families, credit and news between Samarkand and China."
+        },
+        {
+          "id": "silk_pass_paper",
+          "source_id": "src_tsien1985",
+          "claim_ids": ["silk_claim_paper"],
+          "locator": "Chapters on the invention and transmission of paper",
+          "approved": true,
+          "text": "Paraphrase: paper is documented in China by the second century CE; its arrival in West Asia is dated to the eighth century, and the Talas-captives story is a later tradition."
+        }
+      ],
+      "tour": {
+        "id": "silk_tour_network",
+        "title": "One line, many hands",
+        "reviewed_by": "curator",
+        "reviewed_on": "2026-12-09",
+        "note": "Reviewed script. Steps are fixed in the pack. The branch at step 4 is a fixed choice, not a model decision.",
+        "steps": [
+          {
+            "id": "silk_step_1",
+            "title": "The line on the map",
+            "caption": "This line joins Chang'an, Dunhuang, Kucha, Samarkand and Merv. It is a schematic drawn for this exhibit. The 2014 inscription lists a corridor of routes, not one road.",
+            "route": "globe",
+            "fly_to": {"lat": 39.0, "lon": 78.0, "distance": 26.0},
+            "year": 700,
+            "seconds": 10.0
+          },
+          {
+            "id": "silk_step_2",
+            "title": "Why oases",
+            "caption": "Deserts and mountains set the stages. Towns sit where water is. The basemap shows the deserts; the towns are our markers, not landscape features.",
+            "route": "globe",
+            "fly_to": {"lat": 40.14, "lon": 94.66, "distance": 18.0},
+            "year": 700,
+            "claim_id": "silk_claim_relay",
+            "seconds": 10.0
+          },
+          {
+            "id": "silk_step_3",
+            "title": "Five letters",
+            "caption": "In 1907 a watchtower west of Dunhuang gave up five letters in Sogdian. They are about merchants, families, credit and news. Five letters are not a census of trade.",
+            "route": "globe",
+            "fly_to": {"lat": 40.2, "lon": 93.8, "distance": 14.0},
+            "year": 310,
+            "claim_id": "silk_claim_sogdian",
+            "seconds": 11.0
+          },
+          {
+            "id": "silk_step_4_choice",
+            "title": "Two ways to follow the evidence",
+            "caption": "The exhibit can follow the corridor west, or stay with the documents. Both are real paths through the same evidence. Choose one; the other stays available in the guide.",
+            "route": "globe",
+            "year": 700,
+            "seconds": 9.0,
+            "choices": [
+              {"label": "Follow the corridor west", "goto_step_id": "silk_step_5_corridor"},
+              {"label": "Stay with the documents", "goto_step_id": "silk_step_5_documents"}
+            ]
+          },
+          {
+            "id": "silk_step_5_corridor",
+            "title": "Westward",
+            "caption": "Merv was a major oasis city and was sacked in 1221. Baghdad became a centre of translation; Constantinople was a western terminus. Each stage has its own archive.",
+            "route": "globe",
+            "fly_to": {"lat": 37.66, "lon": 62.19, "distance": 20.0},
+            "year": 1221,
+            "claim_id": "silk_claim_merv",
+            "seconds": 11.0
+          },
+          {
+            "id": "silk_step_5_documents",
+            "title": "What the paperwork shows",
+            "caption": "Contracts, receipts and household lists survive. They show local exchange by named people. Surviving paperwork over-represents institutions that kept records.",
+            "route": "globe",
+            "fly_to": {"lat": 40.14, "lon": 94.66, "distance": 12.0},
+            "year": 800,
+            "claim_id": "silk_claim_relay",
+            "seconds": 11.0
+          },
+          {
+            "id": "silk_step_6_gallery",
+            "title": "A backdrop, not an object",
+            "caption": "The gallery image here is a satellite basemap, used as a backdrop for a schematic. It is not a photograph of any object, and the panel says so.",
+            "route": "museum",
+            "media_id": "silk_media_backdrop",
+            "seconds": 9.0
+          },
+          {
+            "id": "silk_step_7_lab",
+            "title": "Relay it",
+            "caption": "Run the relay model. Goods and stories can spread far without anyone crossing the whole route. That is a property of the model, not a finding about the Silk Roads.",
+            "route": "lab",
+            "lab_activity": "silk_lab_relay",
+            "seconds": 12.0
+          },
+          {
+            "id": "silk_step_8_end",
+            "title": "Back to the line",
+            "caption": "The line is ours. The towns, the letters and the inscription are not. Keep the difference: a drawing that helps you see is not a source.",
+            "route": "globe",
+            "fly_to": {"lat": 39.0, "lon": 78.0, "distance": 30.0},
+            "year": 700,
+            "claim_id": "silk_claim_model",
+            "seconds": 9.0
+          }
+        ]
+      }
+    }
+  ]
+}

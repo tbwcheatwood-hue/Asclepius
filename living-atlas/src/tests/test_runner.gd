@@ -7,12 +7,16 @@ extends SceneTree
 const SUITES := [
 	preload("res://src/tests/test_atlas_math.gd"),
 	preload("res://src/tests/test_content.gd"),
+	preload("res://src/tests/test_multipack.gd"),
 	preload("res://src/tests/test_router.gd"),
 	preload("res://src/tests/test_persistence.gd"),
 	preload("res://src/tests/test_lab.gd"),
 	preload("res://src/tests/test_guide.gd"),
 	preload("res://src/tests/test_tour.gd"),
 	preload("res://src/tests/test_cluster.gd"),
+	preload("res://src/tests/test_globe.gd"),
+	preload("res://src/tests/test_ocean.gd"),
+	preload("res://src/tests/test_palette.gd"),
 ]
 
 

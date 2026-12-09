@@ -30,6 +30,14 @@ RAW = ROOT / "assets" / "raw"
 PROVENANCE = ROOT / "assets" / "provenance.json"
 UA = "LivingAtlas/0.1 (offline educational build; asset fetch)"
 
+# The download keeps the Commons file name; the app ships a prepared copy
+# (tools/prep_assets.py). The provenance record must name the shipped file, and
+# keep the cached download beside it, so a reader can tell which is which.
+SHIPPED: dict[str, str] = {
+    "earth_equirect.jpg": "earth_albedo.jpg",
+    "stick_chart_1884.jpg": "object_stick_chart.jpg",
+}
+
 # title -> (local name, thumbnail width, role)
 TARGETS: dict[str, tuple[str, int, str]] = {
     # NASA Blue Marble (public domain) equirectangular land + shallow water.
@@ -84,14 +92,16 @@ def download(url: str, dest: Path) -> str:
 
 def describe(title: str, page: dict, local: str, role: str, sha: str) -> dict:
     info = page["imageinfo"][0]
+    shipped = SHIPPED.get(local, local)
     meta = info.get("extmetadata", {})
     license_name = text_of(meta, "LicenseShortName") or "unknown"
     license_url = text_of(meta, "LicenseUrl")
     return {
         "id": local.rsplit(".", 1)[0],
         "role": role,
-        "file": f"res://assets/{local}",
-        "local_file": f"assets/{local}",
+        "file": f"res://assets/{shipped}",
+        "local_file": f"assets/raw/{local}",
+        "shipped_file": f"assets/{shipped}",
         "fetch_url": info.get("thumburl") or info.get("url"),
         "page_url": info.get("descriptionurl"),
         "commons_title": page.get("title", title),
@@ -124,7 +134,7 @@ def main() -> int:
     items: list[dict] = []
     failures = 0
     for title, (local, width, role) in TARGETS.items():
-        rel = f"assets/{local}"
+        rel = f"assets/raw/{local}"
         dest = RAW / local
         if dest.exists() and not args.force and rel in existing:
             items.append(existing[rel])

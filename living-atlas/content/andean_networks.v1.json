@@ -1,0 +1,634 @@
+{
+  "schema_version": 1,
+  "pack_id": "andean_networks",
+  "pack_version": "1.0.0",
+  "title": "Andean networks: roads, cords and vertical exchange",
+  "region": "Central Andes",
+  "era_range": {"start": -900, "end": 1533, "basis": "from the early dated phases at Chavín de Huántar to the end of the Inka state; the pack covers this window, not one event."},
+  "author": "Living Atlas curator notes, v1.0.0",
+  "license": "Text: CC BY 4.0; cited sources keep their own licences",
+  "dependencies": [],
+  "curated_by": "Living Atlas curator notes, v1.0.0",
+  "reviewed_on": "2026-12-09",
+  "review_note": "Second reviewed pack. One exhibit, five published studies, no media item: no public-domain object photograph was cleared for this pack, so the gallery is not filled rather than filled with an unchecked image.",
+  "themes": [
+    {"id": "roads_and_infrastructure", "label": "Roads and infrastructure"},
+    {"id": "record_keeping", "label": "Record keeping"},
+    {"id": "statecraft", "label": "Statecraft and labour"},
+    {"id": "exchange", "label": "Exchange"},
+    {"id": "agriculture_and_ecology", "label": "Agriculture and ecology"}
+  ],
+  "regions": [
+    {"id": "altiplano", "label": "Altiplano"},
+    {"id": "central_andes", "label": "Central Andes"},
+    {"id": "north_coast", "label": "North and central coast"},
+    {"id": "southern_andes", "label": "Southern Andes"}
+  ],
+  "sources": [
+    {
+      "id": "src_and_unesco_qhapaq_nan",
+      "title": "Qhapaq Ñan, Andean Road System (World Heritage List, ref. 1386)",
+      "authors": "UNESCO World Heritage Centre",
+      "year": 2014,
+      "container": "whc.unesco.org",
+      "url": "https://whc.unesco.org/en/list/1386",
+      "license": "UNESCO World Heritage Centre; cited only.",
+      "reuse": "Citation and short paraphrase with attribution. No text or image reproduced.",
+      "kind": "website",
+      "access_note": "Accessed 2026-12-09. The inscription lists the component routes and the six countries that share them."
+    },
+    {
+      "id": "src_and_unesco_machu_picchu",
+      "title": "Historic Sanctuary of Machu Picchu (World Heritage List, ref. 274)",
+      "authors": "UNESCO World Heritage Centre",
+      "year": 1983,
+      "container": "whc.unesco.org",
+      "url": "https://whc.unesco.org/en/list/274",
+      "license": "UNESCO World Heritage Centre; cited only.",
+      "reuse": "Citation and short paraphrase with attribution.",
+      "kind": "website",
+      "access_note": "Accessed 2026-12-09."
+    },
+    {
+      "id": "src_and_hyslop1984",
+      "title": "The Inka Road System",
+      "authors": "Hyslop J",
+      "year": 1984,
+      "container": "Academic Press",
+      "url": "https://search.worldcat.org/title/10404728",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only. No figure, table or chapter reproduced.",
+      "kind": "book",
+      "access_note": "Cited from the published volume; no page range is quoted here because this app has not checked the pagination of every claim against a copy."
+    },
+    {
+      "id": "src_and_urton2003",
+      "title": "Signs of the Inka Khipu: Binary Coding in the Andean Knotted-String Records",
+      "authors": "Urton G",
+      "year": 2003,
+      "container": "University of Texas Press",
+      "url": "https://utpress.utexas.edu/9780292785401",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only. The argument is summarised, not quoted at length.",
+      "kind": "book"
+    },
+    {
+      "id": "src_and_urton_brezine2005",
+      "title": "Khipu accounting in ancient Peru",
+      "authors": "Urton G, Brezine CJ",
+      "year": 2005,
+      "container": "Science",
+      "volume": "309",
+      "issue": "5737",
+      "pages": "1065-1067",
+      "doi": "10.1126/science.1113426",
+      "url": "https://doi.org/10.1126/science.1113426",
+      "license": "Publisher copyright (AAAS). Cited only.",
+      "reuse": "Citation only. No figure or table reproduced.",
+      "kind": "journal_article"
+    },
+    {
+      "id": "src_and_salomon2004",
+      "title": "The Cord Keepers: Khipus and Cultural Life in a Peruvian Village",
+      "authors": "Salomon F",
+      "year": 2004,
+      "container": "Duke University Press",
+      "url": "https://www.dukeupress.edu/the-cord-keepers",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book"
+    },
+    {
+      "id": "src_and_murra1972",
+      "title": "El control vertical de un máximo de pisos ecológicos en la economía de las sociedades andinas",
+      "authors": "Murra JV",
+      "year": 1972,
+      "container": "Visita de la Provincia de León de Huánuco (1562), vol. 2",
+      "pages": "429-476",
+      "url": "https://search.worldcat.org/title/2534956",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only. The model is described, not quoted.",
+      "kind": "book_chapter",
+      "access_note": "The argument rests on a 1562 colonial inspection record, so it documents colonial practice and is applied to earlier periods by inference."
+    },
+    {
+      "id": "src_and_janusek2008",
+      "title": "Ancient Tiwanaku",
+      "authors": "Janusek JW",
+      "year": 2008,
+      "container": "Cambridge University Press",
+      "url": "https://www.cambridge.org/9780521016627",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book"
+    },
+    {
+      "id": "src_and_isbell_mcewan1991",
+      "title": "Huari Administrative Structure: Prehistoric Monumental Architecture and State Government",
+      "authors": "Isbell WH, McEwan GF (eds.)",
+      "year": 1991,
+      "container": "Dumbarton Oaks Research Library and Collection",
+      "url": "https://www.doaks.org/resources/publications/books/huari-administrative-structure",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "edited_volume"
+    },
+    {
+      "id": "src_and_burger1992",
+      "title": "Chavín and the Origins of Andean Civilization",
+      "authors": "Burger RL",
+      "year": 1992,
+      "container": "Thames and Hudson",
+      "url": "https://search.worldcat.org/title/24667697",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book"
+    },
+    {
+      "id": "src_and_rostworowski1999",
+      "title": "History of the Inca Realm",
+      "authors": "Rostworowski de Diez Canseco M",
+      "year": 1999,
+      "container": "Cambridge University Press",
+      "url": "https://www.cambridge.org/9780521637594",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book"
+    },
+    {
+      "id": "src_and_daltroy2015",
+      "title": "The Incas (2nd edition)",
+      "authors": "D'Altroy TN",
+      "year": 2015,
+      "container": "Wiley Blackwell",
+      "url": "https://www.wiley.com/en-us/The+Incas%2C+2nd+Edition-p-9781444331158",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book"
+    }
+  ],
+  "studies": [
+    {
+      "id": "study_and_roads",
+      "source_id": "src_and_hyslop1984",
+      "asked": "How was the Inka road system laid out, built and used, and what can its form tell us about the state that built it?",
+      "measured": "Survey and description of road segments, bridges, waystations (tambos) and storage facilities across the Andes, read together with colonial written accounts.",
+      "concluded": "The roads formed a planned network centred on Cusco, with engineered surfaces, suspension bridges, waystations and state storage along the routes.",
+      "does_not_establish": "It does not give a traffic figure, a journey time for any specific trip, or a date for every segment. A road shows that movement was possible and organised; it does not record who walked it or what they carried on a given day."
+    },
+    {
+      "id": "study_and_khipu",
+      "source_id": "src_and_urton_brezine2005",
+      "asked": "Do Inka knotted-cord records (khipu) hold administrative accounts that can be read, rather than only mnemonic prompts?",
+      "measured": "A set of khipu from a single regional archive, analysed for the numerical relationships between cords and for repeated sign patterns.",
+      "concluded": "The analysed khipu show hierarchical, decimal-style accounting relationships, consistent with local and regional bookkeeping.",
+      "does_not_establish": "A reading of the numbers in one archive is not a decipherment of khipu writing. The sample is small, the non-numerical content is not settled, and nothing here is a narrative text."
+    },
+    {
+      "id": "study_and_vertical",
+      "source_id": "src_and_murra1972",
+      "asked": "How did Andean households and polities get produce from ecological zones they did not live in?",
+      "measured": "A 1562 colonial inspection record of the Huánuco region, listing the parcels and settlements held by groups at different altitudes.",
+      "concluded": "Groups held scattered parcels at several ecological tiers, an arrangement Murra called vertical control, so one polity could draw on several production zones.",
+      "does_not_establish": "The evidence is a colonial document about colonial arrangements. Applying the model to earlier centuries is an inference, and later work argues the model was applied more widely than the evidence supports."
+    },
+    {
+      "id": "study_and_tiwanaku",
+      "source_id": "src_and_janusek2008",
+      "asked": "What kind of centre was Tiwanaku, and how did it hold a large population together in the high altiplano?",
+      "measured": "Excavation of monumental compounds, residential areas, raised-field agriculture and long-distance exchange materials, with radiocarbon dating.",
+      "concluded": "Tiwanaku was a major ceremonial and political centre whose growth rested on intensive farming, craft production and wide exchange, and whose influence faded in the centuries after about 1000 CE.",
+      "does_not_establish": "It does not give a population figure that all archaeologists accept, and it does not make Tiwanaku an empire in the same sense as the later Inka state."
+    },
+    {
+      "id": "study_and_chavin",
+      "source_id": "src_and_burger1992",
+      "asked": "Was Chavín de Huántar the capital of an early state, or a ceremonial centre within a wider interaction sphere?",
+      "measured": "Architecture, sculpture, radiocarbon dates and the distribution of Chavín-style objects across the central Andes.",
+      "concluded": "Chavín de Huántar was an important ceremonial centre whose art and architecture were widely shared; Burger treats the spread as a religious and stylistic interaction rather than direct political rule.",
+      "does_not_establish": "Shared style is not shared government. The dates of the monument and the reach of its influence remain debated, and no source here shows an administrative apparatus."
+    }
+  ],
+  "places": [
+    {"id": "place_and_cusco", "label": "Cusco", "region": "central_andes", "lat": -13.53, "lon": -71.97, "precision_km": 25, "note": "Inka capital and the centre from which the road network is described."},
+    {"id": "place_and_machu_picchu", "label": "Machu Picchu", "region": "central_andes", "lat": -13.163, "lon": -72.545, "precision_km": 8, "note": "Royal estate in the Vilcabamba range, on the World Heritage List since 1983."},
+    {"id": "place_and_tiwanaku", "label": "Tiwanaku", "region": "altiplano", "lat": -16.555, "lon": -68.673, "precision_km": 20, "note": "Monumental centre near the southern shore of Lake Titicaca."},
+    {"id": "place_and_wari", "label": "Huari (Wari)", "region": "central_andes", "lat": -13.05, "lon": -74.20, "precision_km": 25, "note": "Highland centre in Ayacucho, the type site for the Wari state."},
+    {"id": "place_and_chavin", "label": "Chavín de Huántar", "region": "central_andes", "lat": -9.595, "lon": -77.177, "precision_km": 8, "note": "Ceremonial centre in the upper Marañón drainage."},
+    {"id": "place_and_chincha", "label": "Chincha (La Centinela)", "region": "north_coast", "lat": -13.42, "lon": -76.13, "precision_km": 30, "note": "Coastal polity known from colonial-era accounts as a centre of maritime trade."},
+    {"id": "place_and_huancavelica", "label": "Huancavelica", "region": "central_andes", "lat": -12.79, "lon": -74.97, "precision_km": 30, "note": "Highland valley on the road between Cusco, the coast and the central Andes."},
+    {"id": "place_and_huanuco_pampa", "label": "Huánuco Pampa", "region": "central_andes", "lat": -9.93, "lon": -76.24, "precision_km": 15, "note": "Large Inka administrative centre and waystation on the highland route."},
+    {"id": "place_and_cajamarca", "label": "Cajamarca", "region": "central_andes", "lat": -7.16, "lon": -78.51, "precision_km": 25, "note": "Highland centre on the road north toward Quito."},
+    {"id": "place_and_quito", "label": "Quito", "region": "southern_andes", "lat": -0.18, "lon": -78.47, "precision_km": 30, "note": "Northern end of the described highland route."},
+    {"id": "place_and_titicaca", "label": "Lake Titicaca basin", "region": "altiplano", "lat": -15.80, "lon": -69.40, "precision_km": 120, "note": "Basin containing Tiwanaku and the raised-field zones around the lake."},
+    {"id": "place_and_arica", "label": "Arica", "region": "southern_andes", "lat": -18.48, "lon": -70.32, "precision_km": 25, "note": "Coastal point on the route between the altiplano and the sea."}
+  ],
+  "lab_activities": [
+    {
+      "id": "lab_and_road_relay",
+      "model_id": "contact_diffusion",
+      "title": "Road relay diffusion",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_and_hyslop1984",
+      "summary": "Spread a variant along a linear contact chain with a few long links, the way a relay of waystations changes who hears what."
+    },
+    {
+      "id": "lab_and_record_bottleneck",
+      "model_id": "iterated_learning",
+      "title": "Record-keeping bottleneck",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_and_urton_brezine2005",
+      "summary": "Pass a small set of coded distinctions from record to record and watch what a narrow bottleneck does to their regularity. A laboratory illustration, not a khipu."
+    },
+    {
+      "id": "lab_and_surplus",
+      "model_id": "cumulative_innovation",
+      "title": "Surplus and toolkit growth",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "",
+      "summary": "Copy a toolkit imperfectly and add elements, as a stand-in for accumulated craft knowledge. Not a measurement of Andean technology."
+    }
+  ],
+  "exhibits": [
+    {
+      "id": "ex_andean_threads",
+      "title": "Threads and roads: moving people, goods and numbers",
+      "theme": "roads_and_infrastructure",
+      "region": "central_andes",
+      "summary": "Three things moved in the pre-colonial Andes: people and goods along engineered roads, numbers along knotted cords, and produce between ecological tiers. Each one is documented differently. A road is built infrastructure, a khipu is a record whose numerical content can partly be read, and vertical exchange is a model drawn from a colonial document. This exhibit keeps those kinds of evidence apart.",
+      "date_range": {"start": -900, "end": 1533, "basis": "from the early dated phases of Chavín de Huántar to the end of the Inka state. It is the window the exhibit covers, not one dated event."},
+      "location": {"lat": -13.53, "lon": -71.97, "precision_km": 40, "status": "documented: the city of Cusco, used as the centre of the described network"},
+      "boundary_note": "The region label covers the central and southern Andes, a working label for this exhibit and not a border, a language boundary or a single political unit. The road system crosses the modern states of six countries and pre-dates all of them.",
+      "study_ids": ["study_and_roads", "study_and_khipu", "study_and_vertical", "study_and_tiwanaku", "study_and_chavin"],
+      "place_ids": ["place_and_cusco", "place_and_machu_picchu", "place_and_tiwanaku", "place_and_wari", "place_and_chavin", "place_and_chincha", "place_and_huancavelica", "place_and_huanuco_pampa", "place_and_cajamarca", "place_and_quito", "place_and_titicaca", "place_and_arica"],
+      "lab_activity": "lab_and_road_relay",
+      "related_sites": ["andean_networks:place_and_tiwanaku", "andean_networks:place_and_chincha"],
+      "gaps": [
+        {"id": "gap_and_decipherment", "title": "No khipu decipherment", "text": "The numerical content of some khipu can be read. The non-numerical content cannot be read with confidence, and this exhibit makes no claim to a translation."},
+        {"id": "gap_and_traffic", "title": "No traffic or trade volumes", "text": "No source in this pack gives a quantity of goods that moved along a road in a given year. The routes are drawn from road alignment, not from cargo records."},
+        {"id": "gap_and_population", "title": "No population figures", "text": "Estimates of population for Tiwanaku, Wari or the Inka state differ widely between authors, so none is printed here."},
+        {"id": "gap_and_objects", "title": "No gallery object", "text": "No public-domain photograph of an Andean object was cleared for this pack. The gallery is empty on purpose rather than filled with an unchecked image."}
+      ],
+      "claims": [
+        {
+          "id": "claim_and_chavin_centre",
+          "text": "Chavín de Huántar was a major ceremonial centre in the central Andes, and Chavín-style art and architecture were shared across a wide area. Burger treats that spread as a religious and stylistic interaction, not as direct political rule.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": -900, "end": -200, "basis": "the broad occupation range Burger discusses for the monument, given as a window rather than a single date."},
+          "source_ids": ["src_and_burger1992"],
+          "locator": "Introduction and the chapter on the monument and its setting",
+          "competing": ["A stronger reading of Chavín as an early state has been argued; the evidence here does not settle it."],
+          "short_label": "Chavín: a centre, not proven a capital"
+        },
+        {
+          "id": "claim_and_tiwanaku_apogee",
+          "text": "Tiwanaku grew into a major ceremonial and political centre of the southern altiplano, supported by intensive farming, craft production and long-distance exchange, and its influence faded in the centuries after about 1000 CE.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 500, "end": 1100, "basis": "the broad span Janusek gives for the centre's growth and disintegration, with the end date rounded."},
+          "source_ids": ["src_and_janusek2008"],
+          "locator": "Chapters on the monumental core, the urban settlement and the collapse",
+          "competing": ["The dating of the final phases and the degree of central control are both debated."],
+          "short_label": "Tiwanaku: an altiplano centre"
+        },
+        {
+          "id": "claim_and_wari_centres",
+          "text": "Wari centres across the highlands share a planned, orthogonal architectural form with enclosed compounds, which Isbell and McEwan read as the infrastructure of an expanding state.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 600, "end": 1000, "basis": "the Middle Horizon span used in the edited volume, rounded."},
+          "source_ids": ["src_and_isbell_mcewan1991"],
+          "locator": "Editors' introduction and the site chapters",
+          "competing": ["How far Wari rule reached beyond its own centres, and whether it was direct administration or emulation, is disputed."],
+          "short_label": "Wari: planned compounds"
+        },
+        {
+          "id": "claim_and_qhapaq_nan_scale",
+          "text": "The Qhapaq Ñan is an extensive road network built and used by the Inka state across the Andes. It is inscribed on the World Heritage List as a shared property of six countries.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "high",
+          "date_range": {"start": 1400, "end": 1533, "basis": "the span of Inka imperial expansion to the end of the state, given as a window."},
+          "source_ids": ["src_and_unesco_qhapaq_nan", "src_and_hyslop1984"],
+          "locator": "World Heritage List ref. 1386, description and inscription year 2014",
+          "competing": [],
+          "short_label": "A road network, not a single road"
+        },
+        {
+          "id": "claim_and_road_infrastructure",
+          "text": "The roads were engineered: paved or stepped surfaces, suspension bridges over rivers, waystations (tambos) and state storehouses at intervals, with runners relaying messages along the routes.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 1400, "end": 1533, "basis": "the Inka imperial span, with individual structures dated separately in the literature."},
+          "source_ids": ["src_and_hyslop1984", "src_and_daltroy2015"],
+          "locator": "Hyslop's chapters on routes, bridges and waystations; D'Altroy's chapter on the state economy",
+          "competing": ["Not every segment shares one construction date, and some roads reuse earlier alignments."],
+          "short_label": "Bridges, tambos and runners"
+        },
+        {
+          "id": "claim_and_khipu_numbers",
+          "text": "Some Inka khipu hold hierarchical decimal-style accounts: the values knotted into cords relate to each other in ways consistent with local and regional bookkeeping.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 1400, "end": 1600, "basis": "the Inka and early colonial period in which the analysed records were made, taken as a window."},
+          "source_ids": ["src_and_urton_brezine2005", "src_and_urton2003"],
+          "locator": "Urton and Brezine 2005, abstract and the analysis of the archive; Urton 2003, the argument on binary coding",
+          "competing": ["The sample is small and drawn from one archive, so the reading is not generalised here to all khipu."],
+          "short_label": "Khipu as accounts"
+        },
+        {
+          "id": "claim_and_khipu_contested",
+          "text": "The non-numerical content of khipu is not settled. Reading a khipu as a narrative or as a record of named people and places depends on interpretations that other scholars do not accept.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "low",
+          "date_range": {"start": 1400, "end": 1900, "basis": "the period of the surviving records and of the colonial-era khipu that later work studies."},
+          "source_ids": ["src_and_urton2003", "src_and_salomon2004"],
+          "locator": "Urton 2003, concluding discussion; Salomon 2004, the village case study",
+          "competing": ["Readings differ on whether khipu encode language, and on how much of a colonial-era khipu reflects earlier practice."],
+          "short_label": "What khipu do not yet say"
+        },
+        {
+          "id": "claim_and_vertical_archipelago",
+          "text": "Andean groups held parcels and settlements at several ecological tiers, so one polity could draw on produce from valleys, highlands and coast without moving its whole population. Murra called this vertical control; it is documented for the colonial Huánuco region and applied to earlier periods by inference.",
+          "claim_type": "reconstruction",
+          "confidence": "moderate",
+          "date_range": {"start": 1000, "end": 1570, "basis": "the model is drawn from a 1562 inspection record and extended backwards as an inference, not a dated observation."},
+          "source_ids": ["src_and_murra1972"],
+          "locator": "The chapter on vertical control in the 1562 Visita de la Provincia de León de Huánuco",
+          "competing": ["Later work argues the model has been applied more widely than the documentary evidence supports, and that many communities did not hold scattered tiers."],
+          "short_label": "Vertical exchange, by inference"
+        },
+        {
+          "id": "claim_and_mita",
+          "text": "The Inka state levied rotating labour obligations (mit'a) on subject households, including for road building, agriculture and craft work, and fed and equipped workers from state stores.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 1438, "end": 1533, "basis": "the period of Inka expansion and rule before the Spanish conquest, given as a window."},
+          "source_ids": ["src_and_daltroy2015"],
+          "locator": "The chapters on the state economy and on labour organisation",
+          "competing": ["The scale and uniformity of the obligation varied by region and period, and the evidence is uneven."],
+          "short_label": "Labour as tribute"
+        },
+        {
+          "id": "claim_and_chincha_maritime",
+          "text": "Chincha is described in colonial-era accounts as a coastal polity whose people were specialists in maritime trade, moving goods by sea along the coast and inland by road.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 1400, "end": 1570, "basis": "the late pre-colonial and early colonial period covered by the documentary sources."},
+          "source_ids": ["src_and_rostworowski1999"],
+          "locator": "The chapters on the coastal señoríos and on trade",
+          "competing": ["The written accounts are colonial and retrospective, and the volume of trade they imply is not measured by them."],
+          "short_label": "Coastal specialists"
+        },
+        {
+          "id": "claim_and_machu_picchu_estate",
+          "text": "Machu Picchu is recorded as a royal estate of the Inka ruler Pachacuti, built and occupied in the fifteenth and early sixteenth centuries and abandoned after the Spanish conquest.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": 1450, "end": 1572, "basis": "the construction and occupation window given in the site literature, with the end date rounded to the end of Neo-Inka resistance."},
+          "source_ids": ["src_and_unesco_machu_picchu", "src_and_daltroy2015"],
+          "locator": "World Heritage List ref. 274, description; D'Altroy's chapter on the royal estates",
+          "competing": ["The estate attribution rests on colonial documents read together with the archaeology, not on an inscription at the site."],
+          "short_label": "A royal estate"
+        },
+        {
+          "id": "claim_and_model_not_history",
+          "text": "A model run in this app shows what the stated assumptions do. It is not evidence that any road, khipu or exchange arrangement worked in the way the model behaves.",
+          "claim_type": "model",
+          "confidence": "high",
+          "date_range": {"start": 2005, "end": 2026, "basis": "a statement about method, not about a past event."},
+          "source_ids": ["src_and_urton_brezine2005"],
+          "locator": "This app's model cards",
+          "competing": [],
+          "short_label": "Model, not history"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev_and_road_spine",
+          "kind": "documented",
+          "label": "Highland road spine, Cusco to Quito (documented alignment)",
+          "note": "A schematic running through the highland centres named in the road literature. The line is drawn from published route descriptions, not from a survey; it is not a path anyone is recorded walking on a given day.",
+          "date_range": {"start": 1400, "end": 1533, "basis": "the Inka imperial span."},
+          "location": {"lat": -7.16, "lon": -78.51, "precision_km": 400, "status": "documented alignment, generalised"},
+          "source_ids": ["src_and_hyslop1984", "src_and_unesco_qhapaq_nan"],
+          "route": [[-13.53, -71.97], [-12.79, -74.97], [-9.93, -76.24], [-7.16, -78.51], [-0.18, -78.47]]
+        },
+        {
+          "id": "ev_and_coastal_link",
+          "kind": "inferred",
+          "label": "Coastal link, Chincha toward the north coast (inferred)",
+          "note": "A dashed line joining the coast north of Chincha. It is a schematic of the coastal corridor discussed in the trade literature, not a recorded voyage and not a shipping route.",
+          "date_range": {"start": 1400, "end": 1570, "basis": "the late pre-colonial and early colonial span of the documentary sources."},
+          "location": {"lat": -9.1, "lon": -78.5, "precision_km": 300, "status": "schematic, not observed"},
+          "source_ids": ["src_and_rostworowski1999"],
+          "route": [[-13.42, -76.13], [-12.06, -77.12], [-9.10, -78.50], [-5.10, -81.10]]
+        },
+        {
+          "id": "ev_and_altiplano_link",
+          "kind": "inferred",
+          "label": "Altiplano link, Tiwanaku toward Cusco (inferred)",
+          "note": "An inferred connection between two centres of different periods. Tiwanaku had declined long before the Inka state, so this line joins places, not contemporaries.",
+          "date_range": {"start": 500, "end": 1533, "basis": "the combined windows of both centres, which is why the line says nothing about a single journey."},
+          "location": {"lat": -15.2, "lon": -70.4, "precision_km": 400, "status": "schematic, not observed"},
+          "source_ids": ["src_and_janusek2008", "src_and_hyslop1984"],
+          "route": [[-16.55, -68.67], [-15.80, -69.40], [-14.50, -71.00], [-13.53, -71.97]]
+        }
+      ],
+      "passages": [
+        {
+          "id": "pass_and_unesco_road",
+          "source_id": "src_and_unesco_qhapaq_nan",
+          "claim_ids": ["claim_and_qhapaq_nan_scale"],
+          "locator": "World Heritage List ref. 1386, description section",
+          "approved": true,
+          "text": "Paraphrase, not a quotation: the World Heritage description presents the Qhapaq Ñan as an extensive road network of the Inka state, shared by six countries and inscribed in 2014."
+        },
+        {
+          "id": "pass_and_khipu_abstract",
+          "source_id": "src_and_urton_brezine2005",
+          "claim_ids": ["claim_and_khipu_numbers"],
+          "locator": "Abstract",
+          "approved": true,
+          "text": "Paraphrase, not a quotation: Urton and Brezine report that the khipu they analysed record hierarchical accounting relationships consistent with state and local bookkeeping."
+        },
+        {
+          "id": "pass_and_murra",
+          "source_id": "src_and_murra1972",
+          "claim_ids": ["claim_and_vertical_archipelago"],
+          "locator": "The chapter's opening argument",
+          "approved": true,
+          "text": "Paraphrase, not a quotation: Murra argues from the 1562 Huánuco inspection that Andean groups held land at several ecological levels rather than in one compact territory."
+        },
+        {
+          "id": "pass_and_hyslop",
+          "source_id": "src_and_hyslop1984",
+          "claim_ids": ["claim_and_road_infrastructure"],
+          "locator": "Chapters on routes, bridges and waystations",
+          "approved": true,
+          "text": "Paraphrase, not a quotation: Hyslop describes a planned network with engineered surfaces, bridges, waystations and storage, organised around Cusco."
+        },
+        {
+          "id": "pass_and_vertical_limit",
+          "source_id": "src_and_murra1972",
+          "claim_ids": ["claim_and_vertical_archipelago"],
+          "locator": "The chapter's evidence base, the 1562 Visita",
+          "approved": true,
+          "text": "Paraphrase, not a quotation: the model is built from a colonial inspection record of one region, which is why this exhibit calls its use for earlier centuries an inference."
+        }
+      ],
+      "routes": [
+        {
+          "id": "route_and_highland_spine",
+          "label": "Highland spine: Cusco to Quito",
+          "kind": "overland",
+          "points": [[-13.53, -71.97], [-12.79, -74.97], [-9.93, -76.24], [-7.16, -78.51], [-0.18, -78.47]],
+          "date_range": {"start": 1400, "end": 1533, "basis": "Inka imperial expansion to the end of the state."},
+          "goods": ["labour", "state stores", "messages", "textiles"],
+          "summary": "The highland corridor joining the southern capital to the northern centres, drawn through the places named in the road literature. Generalised: no single surveyed alignment is claimed.",
+          "source_ids": ["src_and_hyslop1984", "src_and_unesco_qhapaq_nan"]
+        },
+        {
+          "id": "route_and_altiplano",
+          "label": "Altiplano link: Tiwanaku to Cusco",
+          "kind": "overland",
+          "points": [[-16.55, -68.67], [-15.80, -69.40], [-14.50, -71.00], [-13.53, -71.97]],
+          "date_range": {"start": 500, "end": 1533, "basis": "the two centres' combined windows; the line does not imply they were contemporary."},
+          "goods": ["camelid fibre", "produce from several ecological tiers"],
+          "summary": "A link between an altiplano centre and a later highland capital. It joins places of different periods, so it is a comparison of geography, not a journey.",
+          "source_ids": ["src_and_janusek2008", "src_and_hyslop1984"]
+        },
+        {
+          "id": "route_and_coastal",
+          "label": "Coastal corridor: Chincha northward",
+          "kind": "maritime",
+          "points": [[-13.42, -76.13], [-12.06, -77.12], [-9.10, -78.50], [-5.10, -81.10]],
+          "date_range": {"start": 1400, "end": 1570, "basis": "the late pre-colonial and early colonial span of the documentary sources."},
+          "goods": ["dried fish", "shell", "copper", "textiles"],
+          "summary": "A schematic of the coastal corridor discussed for Chincha. No source here is a voyage record, so the line is not a sailing route.",
+          "source_ids": ["src_and_rostworowski1999"]
+        }
+      ],
+      "lab_presets": [
+        {
+          "id": "preset_and_road_relay",
+          "label": "Road relay diffusion",
+          "model_id": "contact_diffusion",
+          "params": {"nodes": 90, "neighbours": 3, "copy_rate": 0.6, "innovation": 0.03},
+          "seeds": 8,
+          "note": "A chain of contacts with few long links. It shows how a relay slows or speeds the spread of one variant; it is not a map of the road system.",
+          "source_ids": ["src_and_hyslop1984"]
+        },
+        {
+          "id": "preset_and_record_bottleneck",
+          "label": "Record-keeping bottleneck",
+          "model_id": "iterated_learning",
+          "params": {"bottleneck": 4, "copy_error": 0.12, "pressure": 0.75},
+          "seeds": 8,
+          "note": "Few distinctions survive each transmission. That is the model's behaviour, not a fact about khipu.",
+          "source_ids": ["src_and_urton_brezine2005"]
+        }
+      ],
+      "tour": {
+        "id": "tour_andean_threads",
+        "title": "Roads, cords and tiers",
+        "reviewed_by": "curator",
+        "reviewed_on": "2026-12-09",
+        "note": "Reviewed script with one branch. Every step is fixed in the pack; the AI cannot add, change or advance a step.",
+        "steps": [
+          {
+            "id": "step_and_1_globe",
+            "title": "A mountain world",
+            "caption": "The Andes run the length of a continent, from the equator to the southern deserts. Altitude, not distance, decides what grows where.",
+            "route": "globe",
+            "fly_to": {"lat": -12.0, "lon": -74.0, "distance": 26.0},
+            "year": 1450,
+            "seconds": 9.0
+          },
+          {
+            "id": "step_and_2_road",
+            "title": "A road with a plan",
+            "caption": "The Qhapaq Ñan runs through Cusco and out to the north and south. Bridges, waystations and storehouses sit along it. The state built it, and the state fed the people who worked on it.",
+            "route": "globe",
+            "fly_to": {"lat": -9.93, "lon": -76.24, "distance": 16.0},
+            "year": 1500,
+            "claim_id": "claim_and_road_infrastructure",
+            "seconds": 11.0
+          },
+          {
+            "id": "step_and_3_choice",
+            "title": "Two ways to follow the evidence",
+            "caption": "From here you can follow what moved on the ground, or follow what was knotted into cords. Both are evidence, and they are different kinds.",
+            "route": "globe",
+            "fly_to": {"lat": -13.53, "lon": -71.97, "distance": 20.0},
+            "year": 1500,
+            "seconds": 8.0,
+            "choices": [
+              {"label": "Follow the road", "goto_step_id": "step_and_4_road"},
+              {"label": "Follow the cords", "goto_step_id": "step_and_4_khipu"}
+            ]
+          },
+          {
+            "id": "step_and_4_road",
+            "title": "The road branch",
+            "caption": "Waystations sat a day's walk apart. Runners relayed messages. A road tells you that movement was organised; it does not tell you who walked it, or what they carried on any one day.",
+            "route": "globe",
+            "fly_to": {"lat": -7.16, "lon": -78.51, "distance": 15.0},
+            "year": 1500,
+            "claim_id": "claim_and_road_infrastructure",
+            "seconds": 11.0
+          },
+          {
+            "id": "step_and_4_khipu",
+            "title": "The khipu branch",
+            "caption": "Numbers can be read in some khipu: cords relate to each other like accounts. What the rest of the knots mean is not settled. This exhibit does not translate them.",
+            "route": "lab",
+            "year": 1530,
+            "claim_id": "claim_and_khipu_contested",
+            "seconds": 11.0
+          },
+          {
+            "id": "step_and_5_tiwanaku",
+            "title": "An older centre",
+            "caption": "Tiwanaku rose and faded centuries before the Inka state. Its fields, crafts and exchange reached far, and its influence ended long before Cusco's began.",
+            "route": "globe",
+            "fly_to": {"lat": -16.55, "lon": -68.67, "distance": 17.0},
+            "year": 800,
+            "claim_id": "claim_and_tiwanaku_apogee",
+            "seconds": 10.0
+          },
+          {
+            "id": "step_and_6_vertical",
+            "title": "Different heights, one household",
+            "caption": "Murra's model: a group holds parcels at several altitudes, from valley floor to pasture. The evidence is a colonial record of one region. Using it for earlier centuries is an inference, and it is labelled as one.",
+            "route": "globe",
+            "fly_to": {"lat": -14.5, "lon": -71.0, "distance": 20.0},
+            "year": 1560,
+            "claim_id": "claim_and_vertical_archipelago",
+            "seconds": 12.0
+          },
+          {
+            "id": "step_and_7_lab",
+            "title": "Change one thing",
+            "caption": "Run the relay model with a narrow bottleneck and then a wide one. The curves move because of the parameters. Nothing here says what happened on a real road.",
+            "route": "lab",
+            "lab_activity": "lab_and_road_relay",
+            "seconds": 12.0
+          },
+          {
+            "id": "step_and_8_return",
+            "title": "Back to the map",
+            "caption": "The exhibit kept your place: the same claim, the same year, the same view. The roads are drawn from published alignments, and the dashed lines are schematics.",
+            "route": "globe",
+            "fly_to": {"lat": -13.53, "lon": -71.97, "distance": 26.0},
+            "year": 1530,
+            "seconds": 9.0
+          }
+        ]
+      }
+    }
+  ]
+}

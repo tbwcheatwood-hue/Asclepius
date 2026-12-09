@@ -1,0 +1,548 @@
+{
+  "schema_version": 1,
+  "pack_id": "mediterranean_bronze",
+  "pack_version": "1.0.0",
+  "title": "Cargo, letters and collapse in the Late Bronze Age Mediterranean",
+  "region": "Eastern Mediterranean",
+  "era_range": {"start": -1700, "end": -1100},
+  "author": "Living Atlas curator notes",
+  "license": "Pack text: CC BY 4.0. Every cited source keeps its own licence; nothing is reproduced from it except the short passages marked below.",
+  "dependencies": [],
+  "curated_by": "Living Atlas curator notes, mediterranean_bronze v1.0.0",
+  "reviewed_on": "2026-12-09",
+  "review_note": "Third reviewed pack. One shipwreck, one archive of letters and one disputed date. The exhibit keeps the cargo list, the correspondence and the chronology debate separate.",
+  "themes": [
+    {"id": "maritime_exchange", "label": "Maritime exchange"},
+    {"id": "writing_and_administration", "label": "Writing and administration"},
+    {"id": "chronology_debate", "label": "Chronology debate"},
+    {"id": "collapse_and_continuity", "label": "Collapse and continuity"}
+  ],
+  "regions": [
+    {"id": "aegean", "label": "Aegean"},
+    {"id": "levant", "label": "Levant"},
+    {"id": "anatolia", "label": "Anatolia"},
+    {"id": "egypt", "label": "Egypt"},
+    {"id": "east_mediterranean", "label": "Eastern Mediterranean"}
+  ],
+  "sources": [
+    {
+      "id": "src_pulak1998",
+      "title": "The Uluburun shipwreck: an overview",
+      "authors": "Pulak, Cemal",
+      "year": 1998,
+      "container": "International Journal of Nautical Archaeology 27(3)",
+      "pages": "188-224",
+      "url": "https://search.worldcat.org/search?q=The+Uluburun+shipwreck+an+overview+Pulak",
+      "license": "Publisher copyright (Wiley for the Nautical Archaeology Society). Cited only.",
+      "reuse": "Citation only. No plan, photograph or table reproduced.",
+      "kind": "journal_article",
+      "access_note": "An interim overview of the excavation by the project's field director. The full publication of the wreck is a separate multi-volume report."
+    },
+    {
+      "id": "src_moran1992",
+      "title": "The Amarna Letters",
+      "authors": "Moran, William L. (editor and translator)",
+      "year": 1992,
+      "container": "Johns Hopkins University Press",
+      "url": "https://search.worldcat.org/search?q=The+Amarna+Letters+Moran",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Paraphrase with attribution. No tablet photograph or full letter reproduced.",
+      "kind": "primary_text_edition",
+      "access_note": "The standard English edition of the letters found at Amarna. Letters are named by their excavation number (EA 1 onwards)."
+    },
+    {
+      "id": "src_ventris_chadwick",
+      "title": "Documents in Mycenaean Greek",
+      "authors": "Ventris, Michael; Chadwick, John",
+      "year": 1956,
+      "container": "Cambridge University Press (second edition 1973)",
+      "url": "https://search.worldcat.org/search?q=Documents+in+Mycenaean+Greek+Ventris+Chadwick",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only. No tablet drawing or transcription reproduced.",
+      "kind": "book",
+      "access_note": "The first edition followed Ventris's 1952 decipherment of Linear B as an early form of Greek."
+    },
+    {
+      "id": "src_manning1999",
+      "title": "A Test of Time: The Volcano of Thera and the Chronology and History of the Aegean and East Mediterranean in the Mid Second Millennium BC",
+      "authors": "Manning, Sturt W.",
+      "year": 1999,
+      "container": "Oxbow Books",
+      "url": "https://search.worldcat.org/search?q=A+Test+of+Time+Manning+Thera",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book",
+      "access_note": "Argues from radiocarbon and ice-core evidence for an eruption in the late seventeenth century BCE, against the traditional sixteenth-century date."
+    },
+    {
+      "id": "src_cline2014",
+      "title": "1177 B.C.: The Year Civilization Collapsed",
+      "authors": "Cline, Eric H.",
+      "year": 2014,
+      "container": "Princeton University Press",
+      "url": "https://search.worldcat.org/search?q=1177+B.C.+The+Year+Civilization+Collapsed+Cline",
+      "license": "Publisher copyright. Cited only.",
+      "reuse": "Citation only.",
+      "kind": "book",
+      "access_note": "A synthesis arguing for a systems collapse with several causes. The title's single year is a rhetorical device, not a date for everything."
+    },
+    {
+      "id": "src_mycenae_unesco",
+      "title": "Archaeological Sites of Mycenae and Tiryns (World Heritage List, ref. 941)",
+      "authors": "UNESCO World Heritage Centre",
+      "year": 1999,
+      "container": "UNESCO World Heritage Centre",
+      "url": "https://whc.unesco.org/en/list/941",
+      "license": "UNESCO website content. Cited and paraphrased only.",
+      "reuse": "Short paraphrase with attribution.",
+      "kind": "heritage_record"
+    },
+    {
+      "id": "src_hattusa_unesco",
+      "title": "Hattusha: the Hittite Capital (World Heritage List, ref. 377)",
+      "authors": "UNESCO World Heritage Centre",
+      "year": 1986,
+      "container": "UNESCO World Heritage Centre",
+      "url": "https://whc.unesco.org/en/list/377",
+      "license": "UNESCO website content. Cited and paraphrased only.",
+      "reuse": "Short paraphrase with attribution.",
+      "kind": "heritage_record"
+    }
+  ],
+  "studies": [
+    {
+      "id": "med_study_uluburun",
+      "source_id": "src_pulak1998",
+      "asked": "What was on the Uluburun ship, where did the cargo come from, and what kind of voyage was it?",
+      "measured": "The hull, the cargo and the personal possessions of those on board, recorded during excavation between 1984 and 1994 off the south-west coast of Turkey.",
+      "concluded": "A single late fourteenth-century BCE vessel carried about ten tonnes of copper in oxhide ingots, roughly a tonne of tin, glass ingots, ivory and other goods from several regions.",
+      "does_not_establish": "The cargo list is not a trade statistic. One ship does not show the volume, direction or organisation of exchange, and the identities and languages of the crew are not recorded."
+    },
+    {
+      "id": "med_study_amarna",
+      "source_id": "src_moran1992",
+      "asked": "What do the letters found at Amarna show about relations between Egypt and the other states of the period?",
+      "measured": "About 380 tablets, mostly in Akkadian, in the diplomatic correspondence of the Egyptian court in the fourteenth century BCE.",
+      "concluded": "Rulers wrote to each other as 'brothers', exchanged gifts, and negotiated marriages, gold and border complaints in a shared diplomatic idiom.",
+      "does_not_establish": "The archive is the Egyptian court's file, not a neutral record. It says little about ordinary exchange, and the letters in it are not a complete correspondence."
+    },
+    {
+      "id": "med_study_thera",
+      "source_id": "src_manning1999",
+      "asked": "When did the Thera (Santorini) eruption happen, and how does that date bear on Aegean chronology?",
+      "measured": "Radiocarbon dates on short-lived samples, tree-ring and ice-core evidence, compared with the archaeological sequence and Egyptian king lists.",
+      "concluded": "A date in the late seventeenth century BCE is argued from the scientific evidence, about a century earlier than the traditional archaeological placement around 1500 BCE.",
+      "does_not_establish": "The dispute is not settled. The size of the offset, the interpretation of some samples and the linkage to Egyptian chronology are still argued by specialists."
+    }
+  ],
+  "places": [
+    {"id": "med_place_uluburun", "label": "Uluburun, off Kaş", "region": "anatolia", "lat": 36.13, "lon": 29.72, "precision_km": 15, "note": "Cape on the south-west coast of Turkey where the wreck was found in 1982 and excavated from 1984."},
+    {"id": "med_place_ugarit", "label": "Ugarit (Ras Shamra)", "region": "levant", "lat": 35.60, "lon": 35.78, "precision_km": 20, "note": "Late Bronze Age port city on the Syrian coast, destroyed around 1185 BCE. Cuneiform archives were found there."},
+    {"id": "med_place_mycenae", "label": "Mycenae", "region": "aegean", "lat": 37.73, "lon": 22.76, "precision_km": 15, "note": "Mycenaean palace centre in the Argolid; Linear B tablets were found here and at nearby Tiryns."},
+    {"id": "med_place_knossos", "label": "Knossos", "region": "aegean", "lat": 35.30, "lon": 25.16, "precision_km": 15, "note": "Cretan site with a large archive of Linear B tablets from its final palace phase."},
+    {"id": "med_place_hattusa", "label": "Hattusa", "region": "anatolia", "lat": 40.02, "lon": 34.62, "precision_km": 20, "note": "Hittite capital in central Anatolia, with royal archives in cuneiform."},
+    {"id": "med_place_amarna", "label": "Amarna (Akhetaten)", "region": "egypt", "lat": 27.65, "lon": 30.90, "precision_km": 20, "note": "Capital of Akhenaten, where the Amarna letters were found in 1887."},
+    {"id": "med_place_thera", "label": "Thera (Santorini)", "region": "aegean", "lat": 36.40, "lon": 25.40, "precision_km": 15, "note": "Volcanic island whose Bronze Age eruption is dated by competing methods."}
+  ],
+  "lab_activities": [
+    {
+      "id": "med_lab_collapse",
+      "model_id": "contact_diffusion",
+      "title": "Break the links",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_cline2014",
+      "summary": "Spread a practice over a network, then lower copying between nodes to see how connectivity changes what survives."
+    },
+    {
+      "id": "med_lab_craft",
+      "model_id": "cumulative_innovation",
+      "title": "Craft knowledge across generations",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_pulak1998",
+      "summary": "Model how much of a toolkit survives transmission at a given fidelity, and what a larger workshop keeps."
+    },
+    {
+      "id": "med_lab_records",
+      "model_id": "iterated_learning",
+      "title": "What a copied record keeps",
+      "version": "1.0.0",
+      "status": "implemented",
+      "based_on": "src_ventris_chadwick",
+      "summary": "Copy a small administrative vocabulary through a bottleneck and watch regularity and accuracy move."
+    }
+  ],
+  "exhibits": [
+    {
+      "id": "med_ex_cargo",
+      "title": "One ship, one archive, one disputed date",
+      "theme": "maritime_exchange",
+      "region": "east_mediterranean",
+      "summary": "A wreck off Uluburun carried about ten tonnes of copper, a tonne of tin, glass and ivory. Letters at Amarna show rulers corresponding as 'brothers'. Neither tells us how much trade there was, and the date of the Thera eruption is still argued. This exhibit keeps a cargo list, a correspondence and a chronology debate in their separate places.",
+      "date_range": {"start": -1700, "end": -1100, "basis": "a working window from the middle of the second millennium BCE to the end of the Late Bronze Age. It is the window this exhibit covers, not one dated event."},
+      "location": {"lat": 36.13, "lon": 29.72, "precision_km": 400, "status": "approximate: the wreck's find spot, used as the exhibit's centre"},
+      "boundary_note": "The eastern Mediterranean is used here as a working label for the coasts and islands connected by this exchange. It is not a political boundary. The maritime line on the globe is a schematic that joins named places; no source draws it.",
+      "study_ids": ["med_study_uluburun", "med_study_amarna", "med_study_thera"],
+      "place_ids": ["med_place_uluburun", "med_place_ugarit", "med_place_mycenae", "med_place_knossos", "med_place_hattusa", "med_place_amarna", "med_place_thera"],
+      "lab_activity": "med_lab_collapse",
+      "related_sites": ["silk_road:silk_place_constantinople"],
+      "routes": [
+        {
+          "id": "med_route_maritime",
+          "label": "Schematic maritime leg: Cyprus to Ugarit",
+          "kind": "maritime",
+          "points": [[35.10, 33.30], [36.13, 29.72], [35.60, 35.78]],
+          "date_range": {"start": -1400, "end": -1300, "basis": "the late fourteenth century BCE, the wreck's date."},
+          "goods": ["copper", "tin", "glass", "ivory", "oil"],
+          "summary": "A line joining Cyprus, the wreck site and Ugarit, drawn to show that the cargo came from several directions. It is not the ship's track and no source draws it.",
+          "source_ids": ["src_pulak1998"]
+        },
+        {
+          "id": "med_route_aegean",
+          "label": "Schematic Aegean leg: Knossos to Mycenae",
+          "kind": "maritime",
+          "points": [[35.30, 25.16], [36.40, 25.40], [37.73, 22.76]],
+          "date_range": {"start": -1400, "end": -1200, "basis": "the period of the Linear B archives."},
+          "goods": ["wool", "oil", "textiles", "bronze"],
+          "summary": "A second schematic line, added so the map shows the Aegean side of the same networks. The palatial tablets record goods and rations, not voyages.",
+          "source_ids": ["src_ventris_chadwick"]
+        }
+      ],
+      "lab_presets": [
+        {
+          "id": "med_preset_collapse",
+          "label": "Bronze Age maritime collapse",
+          "model_id": "contact_diffusion",
+          "params": {"nodes": 80, "neighbours": 4, "copy_rate": 0.35, "innovation": 0.10},
+          "seeds": 8,
+          "note": "Lower copying is a way to ask what broken links do to a network. It does not identify a cause for the Late Bronze Age collapse.",
+          "source_ids": ["src_cline2014"]
+        },
+        {
+          "id": "med_preset_workshop",
+          "label": "A palace workshop",
+          "model_id": "cumulative_innovation",
+          "params": {"population": 80, "fidelity": 0.90, "innovation_rate": 0.03},
+          "seeds": 8,
+          "note": "High fidelity and a large population keep a toolkit together. Both values are choices of this model.",
+          "source_ids": ["src_pulak1998"]
+        },
+        {
+          "id": "med_preset_records",
+          "label": "Scribe to scribe",
+          "model_id": "iterated_learning",
+          "params": {"bottleneck": 5, "copy_error": 0.08, "pressure": 0.6},
+          "seeds": 8,
+          "note": "A small copying error rate, as in a trained scribal tradition.",
+          "source_ids": ["src_ventris_chadwick"]
+        }
+      ],
+      "gaps": [
+        {"id": "med_gap_volume", "title": "No trade statistics", "text": "One wreck and one archive cannot give a volume of exchange. Nothing in this pack is a harbour ledger."},
+        {"id": "med_gap_crew", "title": "No crew list", "text": "The wreck preserves goods and possessions, not names or languages. The exhibit does not say who sailed or where they were from."},
+        {"id": "med_gap_route", "title": "No recorded voyage", "text": "No ship's log survives. The line on the globe joins named places and is a schematic."},
+        {"id": "med_gap_thera", "title": "No settled eruption date", "text": "The Thera date is a live disagreement between scientific dating and archaeological chronology. This exhibit does not choose a winner."},
+        {"id": "med_gap_collapse_cause", "title": "No single cause for the collapse", "text": "Drought, earthquakes, migration, warfare and the breakdown of exchange are all argued. The exhibit names the debate rather than a culprit."}
+      ],
+      "claims": [
+        {
+          "id": "med_claim_cargo",
+          "text": "The Uluburun wreck carried about ten tonnes of copper in oxhide ingots and roughly a tonne of tin, together with glass ingots, ivory and other goods. It sank in the late fourteenth century BCE.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": -1330, "end": -1300, "basis": "radiocarbon and dendrochronological work on the wreck, reported as a late fourteenth-century date. The range is a window, not one year."},
+          "source_ids": ["src_pulak1998"],
+          "locator": "Sections on the cargo and on the dating of the wreck",
+          "competing": [],
+          "short_label": "The Uluburun cargo"
+        },
+        {
+          "id": "med_claim_cargo_origin",
+          "text": "The cargo came from several regions: copper associated with Cyprus, tin from further east, glass and ivory from the Levant or Egypt. That points to a voyage that gathered goods rather than one that carried a single country's exports.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": -1330, "end": -1300, "basis": "the wreck's date."},
+          "source_ids": ["src_pulak1998"],
+          "locator": "Sections on the cargo and its origins",
+          "competing": ["The origin of some materials is inferred from composition and comparison, not from written labels on the goods."],
+          "short_label": "Cargo from many places"
+        },
+        {
+          "id": "med_claim_amarna_brothers",
+          "text": "The Amarna letters show rulers of the fourteenth century BCE writing to each other as 'brothers', exchanging gifts and negotiating marriages, gold and complaints in a shared diplomatic idiom.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": -1360, "end": -1330, "basis": "the approximate span of the Amarna correspondence."},
+          "source_ids": ["src_moran1992"],
+          "locator": "Letters EA 1 onwards; the 'brother' address is the standard opening between great kings",
+          "competing": [],
+          "short_label": "Rulers as 'brothers'"
+        },
+        {
+          "id": "med_claim_amarna_scope",
+          "text": "The Amarna archive is the Egyptian court's own file. It records what that court kept, not a balanced picture of the region, and it says little about ordinary exchange.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "high",
+          "date_range": {"start": -1360, "end": -1330, "basis": "the correspondence's span."},
+          "source_ids": ["src_moran1992"],
+          "locator": "Introduction: the archive and its limits",
+          "competing": [],
+          "short_label": "One court's file"
+        },
+        {
+          "id": "med_claim_linear_b",
+          "text": "Linear B tablets from Knossos, Pylos and Mycenae record rations, sheep, wool, oil, chariots and personnel. They are administrative accounts, not literature or history.",
+          "claim_type": "documented_object",
+          "confidence": "high",
+          "date_range": {"start": -1400, "end": -1200, "basis": "the span of the surviving palace archives."},
+          "source_ids": ["src_ventris_chadwick"],
+          "locator": "Chapters on the tablets and their contents; the Pylos and Knossos series",
+          "competing": [],
+          "short_label": "Tablets as accounts"
+        },
+        {
+          "id": "med_claim_thera_debate",
+          "text": "The date of the Thera eruption is disputed: radiocarbon and ice-core evidence points to the late seventeenth century BCE, while the traditional archaeological placement is around 1500 BCE.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "low",
+          "date_range": {"start": -1650, "end": -1500, "basis": "the window that contains both the scientific and the archaeological estimates."},
+          "source_ids": ["src_manning1999"],
+          "locator": "Chapters on the radiocarbon programme and the archaeological chronology",
+          "competing": ["The traditional sixteenth-century BCE date rests on ceramic links and Egyptian chronology; Manning argues the scientific evidence rules it out. Other specialists dispute parts of both cases."],
+          "short_label": "A disputed eruption date"
+        },
+        {
+          "id": "med_claim_collapse",
+          "text": "Several eastern Mediterranean palace economies ended within about a century, around 1200 to 1150 BCE. The causes are argued: drought, earthquakes, migration, warfare and the breakdown of exchange have all been proposed, and most accounts combine several.",
+          "claim_type": "scholarly_interpretation",
+          "confidence": "moderate",
+          "date_range": {"start": -1200, "end": -1150, "basis": "the span of destructions and abandonments in the archaeological record."},
+          "source_ids": ["src_cline2014"],
+          "locator": "Chapters on the collapse and its proposed causes",
+          "competing": ["No single cause is agreed. Cline's 'systems collapse' is one synthesis among several."],
+          "short_label": "Collapse, not one cause"
+        },
+        {
+          "id": "med_claim_model",
+          "text": "A network or learning simulation shows what its stated rules do over many steps. It cannot identify why any palace was destroyed or who sailed any ship.",
+          "claim_type": "model",
+          "confidence": "high",
+          "date_range": {"start": 1999, "end": 2026, "basis": "a statement about method, not about a past event."},
+          "source_ids": ["src_cline2014"],
+          "locator": "This app's model cards; Cline 2014, conclusion",
+          "competing": [],
+          "short_label": "Model, not history"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "med_ev_wreck",
+          "kind": "documented",
+          "label": "Uluburun wreck site (documented)",
+          "note": "A located wreck, excavated and published. The site is documented; the reconstruction of the voyage is not.",
+          "date_range": {"start": -1330, "end": 1994, "basis": "from the wreck's date to the end of excavation."},
+          "location": {"lat": 36.13, "lon": 29.72, "precision_km": 3, "status": "documented: a wreck site off Cape Uluburun"},
+          "source_ids": ["src_pulak1998"]
+        },
+        {
+          "id": "med_ev_maritime_leg",
+          "kind": "inferred",
+          "label": "Schematic maritime connections (inferred)",
+          "note": "The line joins Cyprus, the wreck and Ugarit because the cargo points to those places. It is not the ship's track, and the vessel's route is unknown.",
+          "date_range": {"start": -1330, "end": -1300, "basis": "the wreck's date."},
+          "location": {"lat": 35.6, "lon": 32.9, "precision_km": 300, "status": "schematic, not observed"},
+          "source_ids": ["src_pulak1998"],
+          "route": [[35.10, 33.30], [36.13, 29.72], [35.60, 35.78]]
+        },
+        {
+          "id": "med_ev_amarna_find",
+          "kind": "documented",
+          "label": "Amarna tablet find spot (documented)",
+          "note": "The letters were found at Amarna in 1887. Where they were kept and how the archive was assembled are separate questions.",
+          "date_range": {"start": -1360, "end": 1887, "basis": "from the correspondence to the find."},
+          "location": {"lat": 27.65, "lon": 30.90, "precision_km": 20, "status": "documented: Amarna, Egypt"},
+          "source_ids": ["src_moran1992"]
+        }
+      ],
+      "media": [
+        {
+          "id": "med_media_backdrop",
+          "kind": "reconstruction",
+          "title": "Study backdrop: satellite basemap of the eastern Mediterranean",
+          "subtitle": "A NASA basemap used as a backdrop, not a photograph of an object",
+          "catalog_id": "NASA Blue Marble / Visible Earth, via Wikimedia Commons; bundled in this app as assets/earth_albedo.jpg",
+          "credit": "NASA Goddard Space Flight Center (image); Reto Stöckli, Robert Simmon and the MODIS teams. Public domain.",
+          "rights": "Public domain (NASA). The image is modern satellite imagery and shows no historical coastline or border.",
+          "license_url": "https://visibleearth.nasa.gov/images/57752",
+          "source_url": "https://commons.wikimedia.org/wiki/File:Land_shallow_topo_2048.jpg",
+          "institution": "NASA Visible Earth; Wikimedia Commons",
+          "file": "res://assets/earth_albedo.jpg",
+          "file_provenance": "assets/provenance.json#earth_equirect",
+          "date_range": {"start": 2002, "end": 2002, "basis": "the year of the satellite composite."},
+          "capture_note": "The modern coastline is not the Bronze Age coastline. River courses, harbours and lagoons have changed, and the basemap shows none of that.",
+          "local_contexts": "No Traditional Knowledge or Biocultural label applies: the image is a satellite composite, not a community record.",
+          "hotspots": [
+            {
+              "id": "med_hs_wreck",
+              "marker": "1",
+              "pos": [0.535, 0.365],
+              "title": "The wreck's corner of the sea",
+              "text": "Cape Uluburun is a small point on the south-west coast of Anatolia. The wreck lay on a rocky slope a short distance offshore, which is why so much of the cargo survived.",
+              "claim_type": "documented_object",
+              "claim_ids": ["med_claim_cargo"]
+            },
+            {
+              "id": "med_hs_levant",
+              "marker": "2",
+              "pos": [0.545, 0.395],
+              "title": "The Levant coast",
+              "text": "Ugarit and the Levantine ports sit along this coast. Goods, letters and people moved between them and the Aegean, but the basemap shows today's shoreline and today's cities.",
+              "claim_type": "reconstruction",
+              "claim_ids": ["med_claim_cargo_origin"]
+            },
+            {
+              "id": "med_hs_thera",
+              "marker": "3",
+              "pos": [0.515, 0.375],
+              "title": "A volcano in the argument",
+              "text": "Thera is the small circular island here. Its eruption is one of the most argued-about dates in Aegean archaeology, and this exhibit does not settle it.",
+              "claim_type": "scholarly_interpretation",
+              "claim_ids": ["med_claim_thera_debate"]
+            }
+          ]
+        }
+      ],
+      "passages": [
+        {
+          "id": "med_pass_uluburun",
+          "source_id": "src_pulak1998",
+          "claim_ids": ["med_claim_cargo", "med_claim_cargo_origin"],
+          "locator": "The cargo section of the overview",
+          "approved": true,
+          "text": "Paraphrase: the ship carried about ten tonnes of copper in oxhide ingots and roughly a tonne of tin, along with glass ingots, ivory and goods of several origins."
+        },
+        {
+          "id": "med_pass_amarna",
+          "source_id": "src_moran1992",
+          "claim_ids": ["med_claim_amarna_brothers"],
+          "locator": "The great-kings correspondence, opening formulae",
+          "approved": true,
+          "text": "Paraphrase: the letters exchange the address 'my brother' between rulers and negotiate gifts, marriages and gold in a shared diplomatic idiom."
+        },
+        {
+          "id": "med_pass_linear_b",
+          "source_id": "src_ventris_chadwick",
+          "claim_ids": ["med_claim_linear_b"],
+          "locator": "Chapters on the Pylos and Knossos tablets",
+          "approved": true,
+          "text": "Paraphrase: the tablets are administrative accounts of sheep, wool, oil, rations, chariots and personnel, not narrative records."
+        },
+        {
+          "id": "med_pass_thera",
+          "source_id": "src_manning1999",
+          "claim_ids": ["med_claim_thera_debate"],
+          "locator": "Chapters on the radiocarbon evidence and the chronology",
+          "approved": true,
+          "text": "Paraphrase: radiocarbon and related scientific evidence place the eruption in the late seventeenth century BCE, about a century earlier than the traditional archaeological date."
+        }
+      ],
+      "tour": {
+        "id": "med_tour_cargo",
+        "title": "Cargo, letters, and a date that will not settle",
+        "reviewed_by": "curator",
+        "reviewed_on": "2026-12-09",
+        "note": "Reviewed script. Steps are fixed in the pack. The branch at step 3 is a fixed choice, not a model decision.",
+        "steps": [
+          {
+            "id": "med_step_1",
+            "title": "The sea between three continents",
+            "caption": "This is the eastern Mediterranean today. The basemap is modern; the Bronze Age coastline was not this one. Nothing here is a border.",
+            "route": "globe",
+            "fly_to": {"lat": 35.5, "lon": 31.0, "distance": 24.0},
+            "year": -1300,
+            "seconds": 10.0
+          },
+          {
+            "id": "med_step_2",
+            "title": "Ten tonnes of copper",
+            "caption": "The Uluburun ship sank in the late fourteenth century BCE with about ten tonnes of copper in oxhide ingots and a tonne of tin. That is one cargo, not a trade figure.",
+            "route": "globe",
+            "fly_to": {"lat": 36.13, "lon": 29.72, "distance": 12.0},
+            "year": -1320,
+            "claim_id": "med_claim_cargo",
+            "seconds": 11.0
+          },
+          {
+            "id": "med_step_3_choice",
+            "title": "Two ways in",
+            "caption": "The exhibit can follow the cargo, or follow the letters. Both are documented; neither explains the other. Choose one path.",
+            "route": "globe",
+            "year": -1330,
+            "seconds": 9.0,
+            "choices": [
+              {"label": "Follow the cargo", "goto_step_id": "med_step_4_cargo"},
+              {"label": "Follow the letters", "goto_step_id": "med_step_4_letters"}
+            ]
+          },
+          {
+            "id": "med_step_4_cargo",
+            "title": "Goods from several directions",
+            "caption": "Copper linked to Cyprus, tin from further east, glass and ivory from the Levant or Egypt. The cargo was gathered, not loaded from one port.",
+            "route": "globe",
+            "fly_to": {"lat": 35.1, "lon": 33.3, "distance": 14.0},
+            "year": -1320,
+            "claim_id": "med_claim_cargo_origin",
+            "seconds": 11.0
+          },
+          {
+            "id": "med_step_4_letters",
+            "title": "Letters between 'brothers'",
+            "caption": "At Amarna, some 380 tablets record rulers writing to each other as brothers about gifts, marriages and gold. It is the Egyptian court's own file.",
+            "route": "globe",
+            "fly_to": {"lat": 27.65, "lon": 30.90, "distance": 14.0},
+            "year": -1345,
+            "claim_id": "med_claim_amarna_brothers",
+            "seconds": 11.0
+          },
+          {
+            "id": "med_step_5_tablets",
+            "title": "Accounts, not stories",
+            "caption": "Linear B tablets list sheep, wool, oil, rations and chariots. They are palace accounts. They tell us nothing about what anyone thought of the sea.",
+            "route": "globe",
+            "fly_to": {"lat": 37.73, "lon": 22.76, "distance": 14.0},
+            "year": -1250,
+            "claim_id": "med_claim_linear_b",
+            "seconds": 10.0
+          },
+          {
+            "id": "med_step_6_backdrop",
+            "title": "A backdrop, not an object",
+            "caption": "The gallery image is a satellite basemap used as a study backdrop. It is not a photograph of the wreck or of any object from it, and the panel says so.",
+            "route": "museum",
+            "media_id": "med_media_backdrop",
+            "seconds": 9.0
+          },
+          {
+            "id": "med_step_7_lab",
+            "title": "Break the links",
+            "caption": "The collapse preset lowers copying between nodes. It shows what broken links do to a network, not why any palace burned.",
+            "route": "lab",
+            "lab_activity": "med_lab_collapse",
+            "seconds": 12.0
+          },
+          {
+            "id": "med_step_8_end",
+            "title": "The date that will not settle",
+            "caption": "Radiocarbon puts Thera in the late seventeenth century BCE. The traditional archaeological date is around 1500 BCE. This exhibit shows the argument and does not pick a winner.",
+            "route": "globe",
+            "fly_to": {"lat": 36.4, "lon": 25.4, "distance": 14.0},
+            "year": -1600,
+            "claim_id": "med_claim_thera_debate",
+            "seconds": 10.0
+          }
+        ]
+      }
+    }
+  ]
+}
