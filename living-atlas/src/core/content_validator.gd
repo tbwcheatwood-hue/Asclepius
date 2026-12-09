@@ -1,0 +1,331 @@
+class_name ContentValidator
+extends RefCounted
+
+## Validates exhibit packs before any of it reaches the screen.
+##
+## Errors stop a pack from being used. Warnings are shown in the boot report
+## but do not block. The rules encode the promises the app makes:
+## every claim has a source, every object has item-level rights, every study
+## has its four sections, and no date or coordinate is silently out of range.
+
+const CLAIM_TYPES := [
+	"documented_object",
+	"observation",
+	"reconstruction",
+	"scholarly_interpretation",
+	"model",
+]
+const CONFIDENCE_LEVELS := ["high", "moderate", "low", "uncertain"]
+const EVIDENCE_KINDS := ["observed", "documented", "inferred", "model"]
+const MEDIA_KINDS := ["documented_object", "archival_photograph", "document", "reconstruction", "model_output"]
+const STUDY_KEYS := ["asked", "measured", "concluded", "does_not_establish"]
+const ID_PATTERN := "^[a-z0-9][a-z0-9_]*$"
+const PACK_KEYS := ["pack_id", "pack_version", "sources", "studies", "places", "exhibits"]
+
+var errors: Array[String] = []
+var warnings: Array[String] = []
+
+
+func validate_packs(packs: Array) -> Dictionary:
+	errors.clear()
+	warnings.clear()
+	if packs.is_empty():
+		errors.append("no content packs were loaded")
+		return report()
+
+	var source_ids := {}
+	var study_ids := {}
+	var place_ids := {}
+	var exhibit_ids := {}
+	var media_ids := {}
+	var claim_ids := {}
+	var evidence_ids := {}
+	var lab_activity_ids := _collect_lab_activity_ids(packs)
+
+	for pack in packs:
+		if not (pack is Dictionary):
+			errors.append("pack is not a JSON object")
+			continue
+		var pack_name := str(pack.get("pack_id", "<unnamed pack>"))
+		for key in PACK_KEYS:
+			if not pack.has(key):
+				errors.append("%s: missing key '%s'" % [pack_name, key])
+		if not (pack.get("sources") is Array):
+			continue
+		for source in pack.get("sources", []):
+			_validate_source(pack_name, source, source_ids)
+		for study in pack.get("studies", []):
+			_validate_study(pack_name, study, study_ids)
+		for place in pack.get("places", []):
+			_validate_place(pack_name, place, place_ids)
+		for exhibit in pack.get("exhibits", []):
+			_validate_exhibit(
+				pack_name, exhibit, exhibit_ids, media_ids, claim_ids, evidence_ids,
+				source_ids, study_ids, place_ids, lab_activity_ids
+			)
+	return report()
+
+
+func report() -> Dictionary:
+	return {
+		"ok": errors.is_empty(),
+		"errors": errors.duplicate(),
+		"warnings": warnings.duplicate(),
+		"error_count": errors.size(),
+		"warning_count": warnings.size(),
+	}
+
+
+func _collect_lab_activity_ids(packs: Array) -> Dictionary:
+	var ids := {}
+	for pack in packs:
+		if not (pack is Dictionary):
+			continue
+		for activity in pack.get("lab_activities", []):
+			if activity is Dictionary and activity.has("id"):
+				ids[str(activity["id"])] = true
+	return ids
+
+
+func _check_id(kind: String, item: Dictionary, seen: Dictionary, pack_name: String) -> String:
+	if not item.has("id"):
+		errors.append("%s: %s has no id" % [pack_name, kind])
+		return ""
+	var id := str(item["id"])
+	var pattern := RegEx.new()
+	pattern.compile(ID_PATTERN)
+	if pattern.search(id) == null:
+		errors.append("%s: %s id '%s' is not lowercase snake_case" % [pack_name, kind, id])
+	if seen.has(id):
+		errors.append("%s: duplicate %s id '%s'" % [pack_name, kind, id])
+	seen[id] = true
+	return id
+
+
+func _validate_source(pack_name: String, source: Variant, seen: Dictionary) -> void:
+	if not (source is Dictionary):
+		errors.append("%s: source entry is not an object" % pack_name)
+		return
+	var id := _check_id("source", source, seen, pack_name)
+	for key in ["title", "year", "license", "url"]:
+		if str(source.get(key, "")).strip_edges().is_empty():
+			errors.append("%s: source '%s' has no '%s'" % [pack_name, id, key])
+	var year := int(source.get("year", 0))
+	if not AtlasMath.is_valid_year(year):
+		errors.append("%s: source '%s' has an invalid year %d" % [pack_name, id, year])
+	if source.has("doi") and str(source["doi"]).contains(" "):
+		errors.append("%s: source '%s' doi contains a space" % [pack_name, id])
+	if not source.has("reuse"):
+		warnings.append("%s: source '%s' does not state reuse rights" % [pack_name, id])
+
+
+func _validate_study(pack_name: String, study: Variant, seen: Dictionary) -> void:
+	if not (study is Dictionary):
+		errors.append("%s: study entry is not an object" % pack_name)
+		return
+	var id := _check_id("study", study, seen, pack_name)
+	for key in STUDY_KEYS:
+		if str(study.get(key, "")).strip_edges().is_empty():
+			errors.append("%s: study '%s' is missing '%s'" % [pack_name, id, key])
+	if str(study.get("source_id", "")).is_empty():
+		errors.append("%s: study '%s' has no source_id" % [pack_name, id])
+	if not (study.get("does_not_establish") is String) or str(study.get("does_not_establish", "")).length() < 20:
+		warnings.append("%s: study '%s' needs a fuller statement of what it does not establish" % [pack_name, id])
+
+
+func _validate_place(pack_name: String, place: Variant, seen: Dictionary) -> void:
+	if not (place is Dictionary):
+		errors.append("%s: place entry is not an object" % pack_name)
+		return
+	var id := _check_id("place", place, seen, pack_name)
+	if not place.has("lat") or not place.has("lon"):
+		errors.append("%s: place '%s' needs lat and lon" % [pack_name, id])
+		return
+	var lat := float(place["lat"])
+	var lon := float(place["lon"])
+	if lat < -90.0 or lat > 90.0:
+		errors.append("%s: place '%s' latitude %f is out of range" % [pack_name, id, lat])
+	if lon < -180.0 or lon > 180.0:
+		errors.append("%s: place '%s' longitude %f is out of range" % [pack_name, id, lon])
+
+
+func _validate_date_range(pack_name: String, owner: String, range_data: Variant, required := true) -> void:
+	if not (range_data is Dictionary):
+		if required:
+			errors.append("%s: %s has no date_range" % [pack_name, owner])
+		return
+	var start := int(range_data.get("start", 0))
+	var end := int(range_data.get("end", 0))
+	if not AtlasMath.is_valid_year(start) or not AtlasMath.is_valid_year(end):
+		errors.append("%s: %s date_range uses an invalid year (%d..%d)" % [pack_name, owner, start, end])
+	elif start > end:
+		errors.append("%s: %s date_range starts after it ends (%d..%d)" % [pack_name, owner, start, end])
+	if not range_data.has("basis"):
+		warnings.append("%s: %s date_range has no basis (estimate, terminus ante quem, ...)" % [pack_name, owner])
+
+
+func _validate_location(pack_name: String, owner: String, location: Variant) -> void:
+	if not (location is Dictionary):
+		errors.append("%s: %s has no location" % [pack_name, owner])
+		return
+	var lat := float(location.get("lat", 999.0))
+	var lon := float(location.get("lon", 999.0))
+	if lat < -90.0 or lat > 90.0:
+		errors.append("%s: %s latitude %f is out of range" % [pack_name, owner, lat])
+	if lon < -180.0 or lon > 180.0:
+		errors.append("%s: %s longitude %f is out of range" % [pack_name, owner, lon])
+	if float(location.get("precision_km", 0.0)) <= 0.0:
+		errors.append("%s: %s must state location precision_km" % [pack_name, owner])
+	if not location.has("status"):
+		warnings.append("%s: %s location has no status (approximate, documented, ...)" % [pack_name, owner])
+
+
+func _validate_exhibit(
+	pack_name: String,
+	exhibit: Variant,
+	exhibit_ids: Dictionary,
+	media_ids: Dictionary,
+	claim_ids: Dictionary,
+	evidence_ids: Dictionary,
+	source_ids: Dictionary,
+	study_ids: Dictionary,
+	place_ids: Dictionary,
+	lab_activity_ids: Dictionary
+) -> void:
+	if not (exhibit is Dictionary):
+		errors.append("%s: exhibit entry is not an object" % pack_name)
+		return
+	var id := _check_id("exhibit", exhibit, exhibit_ids, pack_name)
+	for key in ["title", "theme", "region", "summary"]:
+		if str(exhibit.get(key, "")).strip_edges().is_empty():
+			errors.append("%s: exhibit '%s' has no '%s'" % [pack_name, id, key])
+	_validate_date_range(pack_name, "exhibit '%s'" % id, exhibit.get("date_range"))
+	_validate_location(pack_name, "exhibit '%s'" % id, exhibit.get("location"))
+	if not exhibit.has("claims") or not (exhibit.get("claims") is Array) or exhibit.get("claims", []).is_empty():
+		errors.append("%s: exhibit '%s' has no claims" % [pack_name, id])
+
+	for claim in exhibit.get("claims", []):
+		if not (claim is Dictionary):
+			errors.append("%s: exhibit '%s' has a claim that is not an object" % [pack_name, id])
+			continue
+		var claim_id := _check_id("claim", claim, claim_ids, pack_name)
+		var owner := "claim '%s'" % claim_id
+		if str(claim.get("text", "")).strip_edges().is_empty():
+			errors.append("%s: %s has no text" % [pack_name, owner])
+		var claim_type := str(claim.get("claim_type", ""))
+		if not CLAIM_TYPES.has(claim_type):
+			errors.append("%s: %s claim_type '%s' is not one of %s" % [pack_name, owner, claim_type, CLAIM_TYPES])
+		if not CONFIDENCE_LEVELS.has(str(claim.get("confidence", ""))):
+			errors.append("%s: %s confidence must be one of %s" % [pack_name, owner, CONFIDENCE_LEVELS])
+		var claim_sources: Variant = claim.get("source_ids", [])
+		if not (claim_sources is Array) or claim_sources.is_empty():
+			errors.append("%s: %s has no source_ids" % [pack_name, owner])
+		else:
+			for source_id in claim_sources:
+				if not source_ids.has(str(source_id)):
+					errors.append("%s: %s cites unknown source '%s'" % [pack_name, owner, source_id])
+		if str(claim.get("locator", "")).strip_edges().is_empty():
+			warnings.append("%s: %s has no locator (page, figure, table or record id)" % [pack_name, owner])
+		_validate_date_range(pack_name, owner, claim.get("date_range"), false)
+		var competing: Variant = claim.get("competing", [])
+		if not (competing is Array):
+			errors.append("%s: %s competing must be a list" % [pack_name, owner])
+		elif str(claim.get("confidence", "")) in ["low", "uncertain"] and competing.is_empty():
+			warnings.append("%s: %s is low confidence but lists no competing interpretation" % [pack_name, owner])
+
+	for item in exhibit.get("evidence", []):
+		if not (item is Dictionary):
+			errors.append("%s: exhibit '%s' has evidence that is not an object" % [pack_name, id])
+			continue
+		var evidence_id := _check_id("evidence", item, evidence_ids, pack_name)
+		var owner := "evidence '%s'" % evidence_id
+		if not EVIDENCE_KINDS.has(str(item.get("kind", ""))):
+			errors.append("%s: %s kind must be one of %s" % [pack_name, owner, EVIDENCE_KINDS])
+		for source_id in item.get("source_ids", []):
+			if not source_ids.has(str(source_id)):
+				errors.append("%s: %s cites unknown source '%s'" % [pack_name, owner, source_id])
+		if not (item.get("source_ids", []) is Array) or item.get("source_ids", []).is_empty():
+			warnings.append("%s: %s has no source_ids" % [pack_name, owner])
+		_validate_date_range(pack_name, owner, item.get("date_range"))
+		if item.has("location"):
+			_validate_location(pack_name, owner, item.get("location"))
+
+	for media in exhibit.get("media", []):
+		if not (media is Dictionary):
+			errors.append("%s: exhibit '%s' has media that is not an object" % [pack_name, id])
+			continue
+		var media_id := _check_id("media", media, media_ids, pack_name)
+		var owner := "media '%s'" % media_id
+		if not MEDIA_KINDS.has(str(media.get("kind", ""))):
+			errors.append("%s: %s kind must be one of %s" % [pack_name, owner, MEDIA_KINDS])
+		for key in ["title", "credit", "rights", "source_url", "catalog_id"]:
+			if str(media.get(key, "")).strip_edges().is_empty():
+				errors.append("%s: %s has no '%s'" % [pack_name, owner, key])
+		var file_path := str(media.get("file", ""))
+		if file_path.is_empty():
+			errors.append("%s: %s has no file" % [pack_name, owner])
+		elif not FileAccess.file_exists(file_path):
+			errors.append("%s: %s file does not exist: %s" % [pack_name, owner, file_path])
+		if not (media.get("hotspots", []) is Array):
+			errors.append("%s: %s hotspots must be a list" % [pack_name, owner])
+		for hotspot in media.get("hotspots", []):
+			if not (hotspot is Dictionary):
+				errors.append("%s: %s has a hotspot that is not an object" % [pack_name, owner])
+				continue
+			_check_id("hotspot", hotspot, {}, pack_name)
+			var pos: Variant = hotspot.get("pos", [])
+			if not (pos is Array) or pos.size() != 2:
+				errors.append("%s: hotspot '%s' needs pos [x, y] in 0..1" % [pack_name, hotspot.get("id", "?")])
+			else:
+				var hx := float(pos[0])
+				var hy := float(pos[1])
+				if hx < 0.0 or hx > 1.0 or hy < 0.0 or hy > 1.0:
+					errors.append("%s: hotspot '%s' pos must be inside 0..1" % [pack_name, hotspot.get("id", "?")])
+			if str(hotspot.get("text", "")).strip_edges().is_empty():
+				errors.append("%s: hotspot '%s' has no text" % [pack_name, hotspot.get("id", "?")])
+			if not CLAIM_TYPES.has(str(hotspot.get("claim_type", ""))):
+				errors.append("%s: hotspot '%s' claim_type '%s' is invalid" % [pack_name, hotspot.get("id", "?"), hotspot.get("claim_type", "")])
+
+	for passage in exhibit.get("passages", []):
+		if not (passage is Dictionary):
+			errors.append("%s: exhibit '%s' has a passage that is not an object" % [pack_name, id])
+			continue
+		var passage_id := "passage '%s'" % str(passage.get("id", "?"))
+		if not source_ids.has(str(passage.get("source_id", ""))):
+			errors.append("%s: %s cites unknown source '%s'" % [pack_name, passage_id, passage.get("source_id", "")])
+		if str(passage.get("text", "")).strip_edges().is_empty():
+			errors.append("%s: %s has no text" % [pack_name, passage_id])
+		if not bool(passage.get("approved", false)):
+			warnings.append("%s: %s is not marked approved, so the guide will not see it" % [pack_name, passage_id])
+
+	for gap in exhibit.get("gaps", []):
+		if not (gap is Dictionary) or str(gap.get("title", "")).strip_edges().is_empty():
+			errors.append("%s: exhibit '%s' has a gap entry without a title" % [pack_name, id])
+
+	var tour: Variant = exhibit.get("tour", {})
+	if tour is Dictionary and not (tour as Dictionary).is_empty():
+		var steps: Variant = (tour as Dictionary).get("steps", [])
+		if not (steps is Array) or (steps as Array).is_empty():
+			errors.append("%s: exhibit '%s' tour has no steps" % [pack_name, id])
+		else:
+			for step in steps:
+				if not (step is Dictionary):
+					errors.append("%s: exhibit '%s' tour has a step that is not an object" % [pack_name, id])
+					continue
+				var step_route := str((step as Dictionary).get("route", ""))
+				if not ["globe", "museum", "lab"].has(step_route):
+					errors.append("%s: tour step '%s' has route '%s'" % [pack_name, (step as Dictionary).get("id", "?"), step_route])
+				if str((step as Dictionary).get("caption", "")).strip_edges().is_empty():
+					errors.append("%s: tour step '%s' has no caption" % [pack_name, (step as Dictionary).get("id", "?")])
+
+	for study_id in exhibit.get("study_ids", []):
+		if not study_ids.has(str(study_id)):
+			errors.append("%s: exhibit '%s' references unknown study '%s'" % [pack_name, id, study_id])
+	for place_id in exhibit.get("place_ids", []):
+		if not place_ids.has(str(place_id)):
+			warnings.append("%s: exhibit '%s' references unknown place '%s'" % [pack_name, id, place_id])
+	if not lab_activity_ids.is_empty() and not str(exhibit.get("lab_activity", "")).is_empty():
+		if not lab_activity_ids.has(str(exhibit["lab_activity"])):
+			errors.append("%s: exhibit '%s' references unknown lab activity '%s'" % [pack_name, id, exhibit["lab_activity"]])
+	if not exhibit.has("boundary_note"):
+		warnings.append("%s: exhibit '%s' does not describe how its boundaries were drawn" % [pack_name, id])

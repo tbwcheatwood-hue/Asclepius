@@ -14,6 +14,7 @@ The maintained sub-projects:
 | `k80-investig-tools/` | Diagnostic tools that produce those baselines: CUDA/Vulkan/driver probes in C | gcc, CUDA, Vulkan |
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
 | `tim-mcp-bridge/` | Local stdio MCP bridge exposing the workspace and IDE backend to Antigravity CLI, Freebuff and the retired Gemini CLI | Python 3, `mcp` SDK, pytest |
+| `living-atlas/` | Living Atlas: native desktop world atlas, museum gallery and cultural-evolution lab (one Pacific exhibit) | Godot 4.7.2, typed GDScript |
 
 Other top-level directories are further, independent experiments; do not assume
 one sub-project's conventions apply to another.
@@ -91,6 +92,22 @@ Clients spawn `scripts/run_bridge.sh`, which sets `PYTHONPATH` and the
 (Gemini blocks dangerous env overrides such as `PYTHONPATH`). The IDE backend in
 `src/ide_server/` is served by the user unit `tim-mcp-ide.service` on
 `127.0.0.1:8787`, and its suite runs with `.venv/bin/python -m pytest tests/ide_server`.
+
+### `living-atlas/`
+
+```bash
+cd living-atlas
+./tools/fetch_engine.sh     # downloads Godot 4.7.2 into .tools/ (git-ignored, 74 MB)
+./tools/run_tests.sh        # headless suite: content, routing, lab, guide, tour
+./tools/launch.sh           # native window; falls back to the Compatibility renderer
+./tools/install-linux.sh    # user-level install with a menu entry
+```
+
+`GODOT=/path/to/godot` overrides the engine binary. The suite is a `SceneTree`
+script (`src/tests/test_runner.gd`), not a plugin, so it needs no addon. Content
+packs in `content/*.json` are validated at boot; an error blocks the app and is
+reported on the boot screen. The engine version is pinned in
+`living-atlas/docs/ENGINE_VERSION.md`.
 
 ### `evolutionary_tree_spiral/`
 
