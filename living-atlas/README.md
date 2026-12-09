@@ -53,7 +53,7 @@ download is the only large file; the two media files are already in `assets/`.
 
 | Part | What it does | Where |
 | --- | --- | --- |
-| Globe | Earth with relief, clouds, day/night and atmosphere shaders, great-circle route arcs, fly-to, search, clustered markers, scrubbable BCE/CE timeline, filters, and a synced 2D flat map | `src/globe/` |
+| Globe | Earth with relief, day/night and atmosphere shaders, great-circle route arcs, fly-to, search, clustered markers, scrubbable BCE/CE timeline, filters, and a synced 2D flat map | `src/globe/` |
 | Gallery | 3D stage (a `.glb` model when a pack has one, a procedural plinth when not), turntable, hotspots, image carousel, provenance drawer, scale bar, side-by-side comparison | `src/museum/` |
 | Lab | Three deterministic models, seed control and baseline, a threaded seed sweep with min/mean/max bands, presets, CSV and JSON export, chart PNG | `src/lab/` |
 | Guide | LM Studio, Ollama and OpenAI behind one interface, streaming, cancel, timeout, citation guard, offline BM25 index, validated tool calls, local or system voices, branchable tour with captions and pause-and-ask | `src/guide/` |

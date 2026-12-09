@@ -47,7 +47,6 @@ var _star_count := 900
 var _exhibits: Array = []
 var _routes: RouteArcs
 var _night_glow := 0.0
-var _clouds := true
 var _drag_velocity := Vector2.ZERO
 var _last_click_ms := 0
 var _last_click_pos := Vector2.ZERO
@@ -445,12 +444,6 @@ func set_night_glow(strength: float) -> void:
 	_night_glow = clampf(strength, 0.0, 1.0)
 	if _earth != null and _earth.material_override is ShaderMaterial:
 		(_earth.material_override as ShaderMaterial).set_shader_parameter("night_glow", _night_glow)
-
-
-func set_clouds_enabled(enabled: bool) -> void:
-	_clouds = enabled
-	if _earth != null and _earth.material_override is ShaderMaterial:
-		(_earth.material_override as ShaderMaterial).set_shader_parameter("cloud_amount", 0.55 if enabled else 0.0)
 
 
 func _rebuild_markers() -> void:
