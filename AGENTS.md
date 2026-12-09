@@ -9,6 +9,7 @@ The maintained sub-projects:
 | Path | What it is | Toolchain |
 | --- | --- | --- |
 | `copper-eq/` | Copper EQ: Python DSP and audio UI (biquad filters, AutoEQ, controller, desktop app) | Python 3, pytest |
+| `Orbitarium/` | Orbitarium: Tk universe atlas, J2000 orrery, N-body sandbox and OpenGL 3.3 deep-sky renderer | Python 3.10+, Tk, pyglet 2.1, unittest |
 | `k80-investig/` | Tesla K80 / Linux GPU driver investigation: recorded diagnostic baselines and system-state logs | shell, gcc, markdown |
 | `k80-investig-tools/` | Diagnostic tools that produce those baselines: CUDA/Vulkan/driver probes in C | gcc, CUDA, Vulkan |
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
@@ -46,6 +47,24 @@ Warnings are part of the build: `-Wall -Wextra` clean is the bar for a change.
 build artifact that is checked in on purpose so a machine without `nvcc` can
 still load a kernel.
 
+### `Orbitarium/`
+
+```sh
+cd Orbitarium
+./Launch-Orbitarium.sh --setup            # local .venv with pyglet + Pillow
+./.venv/bin/python -m unittest -v         # all unit and GUI tests (GUI needs a display)
+ORBIT_GL_TEST=1 ./.venv/bin/python -m unittest test_shaders -v   # real GL shader compile
+./Launch-Orbitarium.sh                    # atlas; Open 3D view starts the renderer
+```
+
+Tests are `unittest` modules named `test_*.py` at the sub-project root. The
+catalog, state, ephemeris, camera, N-body, scene and shader-source tests run
+without a display; `test_atlas.test_native_window` needs one. The renderer
+smoke mode is `./.venv/bin/python -m engine.renderer <scene.json> --smoke`.
+`pyproject.toml` and `requirements.txt` pin `pyglet>=2.1,<3`; Pyglet is no
+longer vendored. The atlas must keep working without pyglet, and the renderer
+must degrade to direct rendering when the HDR float framebuffer is missing.
+
 ### `tim-mcp-bridge/`
 
 ```bash
@@ -56,6 +75,7 @@ cd tim-mcp-bridge
 ../scripts/mcp_probe.py                     # real MCP handshake + real tool calls
 ../scripts/mcp_doctor.sh                    # bridge, protocol, policy, IDE, clients
 ../scripts/start_stack.sh                   # start IDE backend if needed, then check
+../scripts/chatgpt_mcp_probe.py             # real OAuth + MCP over the read-only HTTP surface
 ../scripts/antigravity-bridge -p "..."      # agy + tim-bridge, read-only tools pre-approved
 ```
 
