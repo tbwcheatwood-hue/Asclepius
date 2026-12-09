@@ -590,6 +590,8 @@ func _on_route_changed(route_id: String, _context: ExhibitContext) -> void:
 	_museum_panel.visible = route_id == ROUTE_MUSEUM
 	_lab_panel.visible = route_id == ROUTE_LAB
 	_top_bar.visible = route_id != ROUTE_BOOT
+	# The globe has its own status line; the shell line is for the other routes.
+	_shell_status.visible = route_id != ROUTE_GLOBE
 	state.set_mode(_mode_for(route_id))
 	for key in _route_buttons.keys():
 		var button: Button = _route_buttons[key]
@@ -791,6 +793,11 @@ func _prepare_shot_state() -> void:
 				_guide_panel.show_tour_step(1, steps[1], steps.size())
 		"gallery":
 			_go_route(ROUTE_MUSEUM)
+		"map":
+			globe.toggle_map()
+			state.set_year(-3200)
+			_timeline.set_year(-3200, true)
+			globe.refresh()
 		_:
 			globe_view.fly_to(6.0, 168.0, 34.0, 0.0)
 			state.set_year(-3200)

@@ -31,6 +31,11 @@ var _selected_card: PanelContainer
 var _status_label: Label
 var _bands: Array = []
 var _results: Array = []
+var _flat_map: FlatMap
+var _map_button: Button
+var _map_mode := false
+var _points: Array = []
+var _routes: Array = []
 
 
 func setup(content: ContentDB, app_state: AppState, globe: GlobeView, bar: TimelineBar, hud_root: Control) -> void:
@@ -44,6 +49,10 @@ func setup(content: ContentDB, app_state: AppState, globe: GlobeView, bar: Timel
 
 
 func _build() -> void:
+	_flat_map = FlatMap.new()
+	_flat_map.visible = false
+	_hud.add_child(_flat_map)
+
 	var scroll := ScrollContainer.new()
 	scroll.anchor_left = 0.0
 	scroll.anchor_right = 0.0
@@ -104,13 +113,19 @@ func _build() -> void:
 	var open_row := HBoxContainer.new()
 	open_row.add_theme_constant_override("separation", 6)
 	var open_gallery := Button.new()
-	open_gallery.text = "Open the gallery"
+	open_gallery.text = "Gallery"
 	open_gallery.pressed.connect(func() -> void: route_requested.emit("museum"))
 	open_row.add_child(open_gallery)
 	var open_lab := Button.new()
-	open_lab.text = "Open the lab"
+	open_lab.text = "Lab"
 	open_lab.pressed.connect(func() -> void: route_requested.emit("lab"))
 	open_row.add_child(open_lab)
+	_map_button = Button.new()
+	_map_button.text = "2D map"
+	_map_button.tooltip_text = "Equirectangular map with the same markers, routes and year"
+	_map_button.toggle_mode = false
+	_map_button.pressed.connect(func() -> void: toggle_map())
+	open_row.add_child(_map_button)
 	selected_column.add_child(open_row)
 
 	_claims_card = PanelContainer.new()
@@ -172,6 +187,15 @@ func _add_legend_row(parent: VBoxContainer, colour: Color, name: String, detail:
 
 func _wire() -> void:
 	view.marker_activated.connect(_on_marker_activated)
+	view.route_activated.connect(show_route)
+	_flat_map.place_activated.connect(func(place_id: String) -> void: show_place(place_id))
+	_flat_map.exhibit_activated.connect(func(exhibit_id: String) -> void:
+		state.select_artifact(exhibit_id, "", "")
+		_show_exhibit_card(exhibit_id)
+		_fill_claim_list(exhibit_id)
+		exhibit_chosen.emit(exhibit_id)
+		route_requested.emit("museum"))
+	_flat_map.route_activated.connect(show_route)
 	view.view_changed.connect(func(view_state: Dictionary) -> void:
 		state.set_camera(view_state))
 	view.status_changed.connect(_set_status)
@@ -192,6 +216,7 @@ func refresh() -> void:
 			"location": {"lat": float(location.get("lat", 0.0)), "lon": float(location.get("lon", 0.0))},
 			"precision_km": float(location.get("precision_km", 0.0)),
 			"category": "exhibit",
+			"theme": str(exhibit.get("theme", "documented_object")),
 			"pack_id": str(exhibit.get("pack_id", "")),
 			"date_range": exhibit.get("date_range", {}),
 		})
@@ -207,15 +232,20 @@ func refresh() -> void:
 			"pack_id": str(place.get("pack_id", "")),
 			"region": str(place.get("region", "")),
 		})
-	view.set_exhibits(points)
+	_points = points
+	view.set_exhibits(_points_for_year())
 
 	var evidence: Array = []
 	for exhibit_id in exhibit_ids:
 		for item in db.get_exhibit(exhibit_id).get("evidence", []):
 			evidence.append(item)
 	view.set_evidence(evidence)
-	if view.has_method("set_routes"):
-		view.call("set_routes", _route_list())
+	_routes = _route_list()
+	view.set_routes(_routes)
+	view.set_year(state.year)
+	_flat_map.set_data(_points_for_year(), _routes)
+	_flat_map.set_year(state.year)
+	_update_night_glow()
 	_bands = []
 	for exhibit_id in exhibit_ids:
 		for claim in db.claims_for_exhibit(exhibit_id):
@@ -239,6 +269,22 @@ func refresh() -> void:
 	_filter_search(_search.text)
 
 
+## Shows the flat map and hides the 3D globe, or the other way round. Both read
+## the same points, routes, year and selection.
+func toggle_map() -> bool:
+	_map_mode = not _map_mode
+	_flat_map.visible = _map_mode
+	view.visible = not _map_mode
+	if _map_button != null:
+		_map_button.text = "2D globe" if _map_mode else "2D map"
+	_set_status("Flat map: same markers, routes and year. Click a place, an exhibit or a route." if _map_mode else "3D globe. Drag to orbit, wheel to zoom.")
+	return _map_mode
+
+
+func map_mode() -> bool:
+	return _map_mode
+
+
 func _route_list() -> Array:
 	var list: Array = []
 	for route_id in db.route_ids():
@@ -246,7 +292,7 @@ func _route_list() -> Array:
 		var points: Array = []
 		for point in route.get("points", []):
 			if point is Array and (point as Array).size() == 2:
-				points.append(Vector2(float((point as Array)[1]), float((point as Array)[0])))
+				points.append([float((point as Array)[0]), float((point as Array)[1])])
 		list.append({
 			"id": str(route_id),
 			"label": str(route.get("label", route_id)),
@@ -342,6 +388,7 @@ func show_route(route_id: String) -> void:
 		str(range_data.get("basis", "")),
 		str(route.get("pack_id", "")),
 	]
+	_flat_map.select_route(route_id)
 	_set_status("Route: %s. A stated link between places, not a dated voyage." % str(route.get("label", "")))
 
 
@@ -405,6 +452,36 @@ func _on_marker_activated(point_id: String) -> void:
 	route_requested.emit("museum")
 
 
+## Markers follow the timeline: an exhibit whose date window is outside the
+## selected year is hidden, while a place (which has no date) stays.
+func _points_for_year() -> Array:
+	var result: Array = []
+	for point in _points:
+		if str(point.get("category", "place")) != "exhibit":
+			result.append(point)
+			continue
+		var range_data: Dictionary = point.get("date_range", {})
+		if range_data.is_empty() or not range_data.has("start"):
+			result.append(point)
+			continue
+		if state.year >= int(range_data.get("start", 0)) - 60 and state.year <= int(range_data.get("end", 0)) + 60:
+			result.append(point)
+	return result
+
+
+func _update_night_glow() -> void:
+	var total := 0
+	var visible := 0
+	for point in _points:
+		if str(point.get("category", "place")) != "exhibit":
+			continue
+		total += 1
+		var range_data: Dictionary = point.get("date_range", {})
+		if range_data.is_empty() or state.year >= int(range_data.get("start", 0)) - 60 and state.year <= int(range_data.get("end", 0)) + 60:
+			visible += 1
+	view.set_night_glow(0.15 + 0.65 * (float(visible) / float(maxi(1, total))))
+
+
 func _on_year_changed(year: int) -> void:
 	state.set_year(year)
 	var exhibit := db.get_exhibit(state.exhibit_id)
@@ -416,8 +493,11 @@ func _on_year_changed(year: int) -> void:
 		if int(range_data.get("start", 0)) <= year + 60 and int(range_data.get("end", 0)) >= year - 60:
 			visible += 1
 	_set_status("%s · %d claim(s) in this window" % [AtlasMath.format_year(year), visible])
-	if view.has_method("set_year"):
-		view.call("set_year", year)
+	view.set_year(year)
+	view.set_exhibits(_points_for_year())
+	_flat_map.set_year(year)
+	_flat_map.set_data(_points_for_year(), _routes)
+	_update_night_glow()
 
 
 func _on_filter_changed(region: String, topic: String) -> void:

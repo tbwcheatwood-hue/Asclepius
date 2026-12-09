@@ -8,6 +8,7 @@ extends Node3D
 ## so a marker at 178 E really sits over 178 E.
 
 signal marker_activated(exhibit_id: String)
+signal route_activated(route_id: String)
 signal view_changed(view: Dictionary)
 signal status_changed(text: String)
 
@@ -43,6 +44,16 @@ var _markers: Array = []
 var _atmosphere_enabled := true
 var _star_count := 900
 var _exhibits: Array = []
+var _routes: RouteArcs
+var _night_glow := 0.0
+var _clouds := true
+var _drag_velocity := Vector2.ZERO
+var _last_click_ms := 0
+var _last_click_pos := Vector2.ZERO
+var _drag_moved := false
+var _gamepad_look := Vector2(0.0, 0.0)
+var _marker_dirty := false
+var _marker_age := 0.0
 
 
 func _ready() -> void:
@@ -56,6 +67,11 @@ func _ready() -> void:
 	_arc_root = Node3D.new()
 	_arc_root.name = "Evidence"
 	add_child(_arc_root)
+	_routes = RouteArcs.new()
+	_routes.name = "RouteArcs"
+	add_child(_routes)
+	_routes.setup(camera)
+	_routes.route_activated.connect(func(route_id: String) -> void: route_activated.emit(route_id))
 	_apply_view()
 
 
@@ -338,9 +354,37 @@ func _kind_color(kind: String) -> Color:
 	return Color(0.9, 0.9, 0.9)
 
 
+## Routes come from the active packs; the controller refreshes them whenever a
+## pack is toggled or a route is selected.
+func set_routes(list: Array) -> void:
+	if _routes == null:
+		return
+	_routes.set_routes(list)
+
+
+func set_year(year: int) -> void:
+	if _routes != null:
+		_routes.set_year(year)
+
+
+## Strength of the night-side warm glow, scaled by the number of sites in the
+## current window. It is decoration on the basemap, not a measure of population.
+func set_night_glow(strength: float) -> void:
+	_night_glow = clampf(strength, 0.0, 1.0)
+	if _earth != null and _earth.material_override is ShaderMaterial:
+		(_earth.material_override as ShaderMaterial).set_shader_parameter("night_glow", _night_glow)
+
+
+func set_clouds_enabled(enabled: bool) -> void:
+	_clouds = enabled
+	if _earth != null and _earth.material_override is ShaderMaterial:
+		(_earth.material_override as ShaderMaterial).set_shader_parameter("cloud_amount", 0.55 if enabled else 0.0)
+
+
 func _rebuild_markers() -> void:
 	if _marker_root == null:
 		return
+	_marker_screen.clear()
 	for child in _marker_root.get_children():
 		child.queue_free()
 	var points: Array = []
@@ -352,6 +396,8 @@ func _rebuild_markers() -> void:
 			"lon": float(location.get("lon", 0.0)),
 			"label": str(exhibit.get("title", "")),
 			"precision_km": float(location.get("precision_km", 0.0)),
+			"category": str(exhibit.get("category", "place")),
+			"theme": str(exhibit.get("theme", "documented_object")),
 		})
 	var view_dir := AtlasMath.lonlat_to_unit(lat, lon)
 	var clusters := MarkerCluster.build(points, view_dir, _cluster_rule)
@@ -375,7 +421,7 @@ func _add_marker_node(cluster: Dictionary, points: Array) -> void:
 	sphere.rings = 6
 	pin.mesh = sphere
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(1.0, 0.82, 0.42) if count == 1 else Color(0.55, 0.85, 1.0)
+	material.albedo_color = _colour_for(cluster, points) if count == 1 else Color(0.55, 0.85, 1.0)
 	material.emission_enabled = true
 	material.emission = material.albedo_color
 	material.emission_energy_multiplier = 1.6
@@ -399,6 +445,18 @@ func _add_marker_node(cluster: Dictionary, points: Array) -> void:
 	root.add_child(label)
 
 	_marker_screen.append({"ids": cluster["ids"], "count": count, "node": root})
+
+
+## Colour by kind: an exhibit takes the colour of its main claim type, a place
+## takes the neutral marker colour, and anything else stays readable.
+func _colour_for(cluster: Dictionary, points: Array) -> Color:
+	for point in points:
+		if str(point.get("id", "")) != str((cluster.get("ids", []) as Array)[0]):
+			continue
+		if str(point.get("category", "place")) == "exhibit":
+			return AppTheme.type_color(str(point.get("theme", "documented_object")))
+		return Color(1.0, 0.86, 0.72)
+	return Color(1.0, 0.82, 0.42)
 
 
 func _label_for(cluster: Dictionary, points: Array) -> String:
@@ -428,9 +486,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_dragging = true
 				_drag_distance = 0.0
+				_drag_velocity = Vector2.ZERO
 			else:
+				var now := Time.get_ticks_msec()
+				var was_double := now - _last_click_ms < 320 and mb.position.distance_to(_last_click_pos) < 14.0
 				if _dragging and _drag_distance < 6.0:
-					_try_pick(mb.position)
+					var hit := _try_pick(mb.position)
+					if was_double and not hit:
+						# Double-click zooms to the next step, eased, so it feels like
+						# moving closer rather than teleporting.
+						fly_to(lat, lon, distance * 0.68, 0.55)
+				_last_click_ms = now
+				_last_click_pos = mb.position
 				_dragging = false
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			fly_to(lat, lon, distance * 0.88, 0.25)
@@ -439,10 +506,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _dragging:
 		var mm := event as InputEventMouseMotion
 		_drag_distance += mm.relative.length()
+		_drag_velocity = mm.relative
 		lat += mm.relative.y * 0.18
 		lon -= mm.relative.x * 0.18
 		_apply_view()
-		_rebuild_markers()
+		_marker_dirty = true
+		_marker_age = 0.06
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).keycode
 		match key:
@@ -468,9 +537,30 @@ func _unhandled_input(event: InputEvent) -> void:
 				fly_to(lat, lon, distance * 1.18, 0.2)
 			KEY_R:
 				reset_view()
+			KEY_W:
+				lat += 2.0
+				_apply_view()
+				_marker_dirty = true
+				_marker_age = 0.06
+			KEY_S:
+				lat -= 2.0
+				_apply_view()
+				_marker_dirty = true
+				_marker_age = 0.06
+			KEY_A:
+				lon -= 3.0
+				_apply_view()
+				_marker_dirty = true
+				_marker_age = 0.06
+			KEY_D:
+				lon += 3.0
+				_apply_view()
+				_marker_dirty = true
+				_marker_age = 0.06
 
 
-func _try_pick(mouse_position: Vector2) -> void:
+## Returns true when the click hit a marker or a route.
+func _try_pick(mouse_position: Vector2) -> bool:
 	_update_marker_screen()
 	var best: Variant = null
 	var best_distance := 30.0
@@ -481,16 +571,53 @@ func _try_pick(mouse_position: Vector2) -> void:
 		if d < best_distance:
 			best_distance = d
 			best = entry
-	if best == null:
-		return
-	var ids: Array = best["ids"]
-	if ids.size() == 1:
-		marker_activated.emit(str(ids[0]))
-	else:
-		var first := str(ids[0])
-		marker_activated.emit(first)
+	if best != null:
+		var ids: Array = best["ids"]
+		if ids.size() == 1:
+			marker_activated.emit(str(ids[0]))
+		else:
+			var first := str(ids[0])
+			marker_activated.emit(first)
+		return true
+	if _routes != null:
+		var route_id := _routes.pick(mouse_position, camera)
+		if not route_id.is_empty():
+			route_activated.emit(route_id)
+			return true
+	return false
 
 
 func _process(delta: float) -> void:
-	if is_visible_in_tree() and camera != null and camera.current:
-		_update_marker_screen()
+	if not is_visible_in_tree() or camera == null or not camera.current:
+		return
+	_update_marker_screen()
+	_poll_gamepad(delta)
+	if not _dragging and _drag_velocity.length() > 0.05:
+		# Damped inertial orbit: the map keeps turning briefly after a flick.
+		lat += _drag_velocity.y * delta * 12.0
+		lon -= _drag_velocity.x * delta * 12.0
+		_drag_velocity *= 0.86
+		_apply_view()
+		_marker_dirty = true
+	if _marker_dirty and _marker_age > 0.06:
+		_marker_age = 0.0
+		_marker_dirty = false
+		_rebuild_markers()
+	_marker_age += delta
+
+
+## Left stick orbits, triggers zoom, the d-pad pans. Polling beats an action map
+## here because the project has no input map to keep in sync.
+func _poll_gamepad(_delta: float) -> void:
+	if not Input.get_connected_joypads().size() > 0:
+		return
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	if stick.length() > 0.18:
+		lon -= stick.x * 2.2
+		lat += stick.y * 1.6
+		_apply_view()
+		_marker_dirty = true
+	var zoom := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
+	if absf(zoom) > 0.2:
+		distance = clampf(distance * (1.0 - zoom * 0.02), MIN_DISTANCE, MAX_DISTANCE)
+		_apply_view()
