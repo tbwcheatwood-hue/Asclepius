@@ -11,6 +11,10 @@ signal back_requested()
 signal lab_requested()
 signal reduced_motion_toggled(enabled: bool)
 signal open_url(url: String)
+signal image_selected(index: int)
+signal compare_selected(exhibit_id: String)
+signal scale_bar_toggled(enabled: bool)
+signal simulate_requested(preset_id: String)
 
 var media: Dictionary = {}
 var exhibit: Dictionary = {}
@@ -28,6 +32,14 @@ var _annotation_badge: Label
 var _claim_list: ItemList
 var _reduced_motion: CheckButton
 var _gap_label: Label
+var _carousel: HBoxContainer
+var _image_caption: Label
+var _provenance: RichTextLabel
+var _simulate_preset := ""
+var _compare_box: RichTextLabel
+var _compare_select: OptionButton
+var _scale_button: CheckButton
+var _simulate_button: Button
 
 
 func _ready() -> void:
@@ -128,6 +140,58 @@ func _build() -> void:
 	_gap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gaps_column.add_child(_gap_label)
 
+	var image_card := PanelContainer.new()
+	column.add_child(image_card)
+	var image_column := VBoxContainer.new()
+	image_column.add_theme_constant_override("separation", 6)
+	image_card.add_child(image_column)
+	image_column.add_child(AppTheme.heading("Images", 15))
+	image_column.add_child(AppTheme.caption("Every view of the object that this pack ships. One image means one view, and the app says so rather than implying more."))
+	_carousel = HBoxContainer.new()
+	_carousel.add_theme_constant_override("separation", 6)
+	image_column.add_child(_carousel)
+	_image_caption = AppTheme.caption("")
+	image_column.add_child(_image_caption)
+	_scale_button = CheckButton.new()
+	_scale_button.text = "Scale reference bar"
+	_scale_button.tooltip_text = "A bar whose length is computed from the camera distance"
+	_scale_button.toggled.connect(func(on: bool) -> void: scale_bar_toggled.emit(on))
+	image_column.add_child(_scale_button)
+
+	var provenance_card := PanelContainer.new()
+	column.add_child(provenance_card)
+	var provenance_column := VBoxContainer.new()
+	provenance_column.add_theme_constant_override("separation", 6)
+	provenance_card.add_child(provenance_column)
+	provenance_column.add_child(AppTheme.heading("Provenance and citation", 15))
+	_provenance = RichTextLabel.new()
+	_provenance.bbcode_enabled = true
+	_provenance.fit_content = true
+	_provenance.scroll_active = false
+	_provenance.custom_minimum_size = Vector2(0, 80)
+	_provenance.text = "[color=#9cb0c6]No item-level record loaded.[/color]"
+	provenance_column.add_child(_provenance)
+
+	var compare_card := PanelContainer.new()
+	column.add_child(compare_card)
+	var compare_column := VBoxContainer.new()
+	compare_column.add_theme_constant_override("separation", 6)
+	compare_card.add_child(compare_column)
+	compare_column.add_child(AppTheme.heading("Compare two exhibits", 15))
+	_compare_select = OptionButton.new()
+	_compare_select.add_item("Choose an exhibit to compare")
+	_compare_select.item_selected.connect(func(index: int) -> void:
+		if index > 0:
+			compare_selected.emit(str(_compare_select.get_item_metadata(index))))
+	compare_column.add_child(_compare_select)
+	_compare_box = RichTextLabel.new()
+	_compare_box.bbcode_enabled = true
+	_compare_box.fit_content = true
+	_compare_box.scroll_active = false
+	_compare_box.custom_minimum_size = Vector2(0, 60)
+	_compare_box.text = ""
+	compare_column.add_child(_compare_box)
+
 	var controls := PanelContainer.new()
 	column.add_child(controls)
 	var controls_column := VBoxContainer.new()
@@ -150,10 +214,21 @@ func _build() -> void:
 	lab.pressed.connect(func() -> void: lab_requested.emit())
 	row.add_child(lab)
 	controls_column.add_child(row)
+	_simulate_button = Button.new()
+	_simulate_button.text = "Simulate this exhibit"
+	_simulate_button.tooltip_text = "Open the lab with this exhibit's preset"
+	_simulate_button.disabled = true
+	_simulate_button.pressed.connect(func() -> void: simulate_requested.emit(_simulate_preset))
+	controls_column.add_child(_simulate_button)
 
 
 func show_exhibit(new_exhibit: Dictionary) -> void:
 	exhibit = new_exhibit
+	var presets: Array = exhibit.get("lab_presets", [])
+	_simulate_preset = str((presets[0] as Dictionary).get("id", "")) if not presets.is_empty() else ""
+	if _simulate_button != null:
+		_simulate_button.disabled = _simulate_preset.is_empty()
+		_simulate_button.text = "Simulate this exhibit" if _simulate_preset.is_empty() else "Simulate: %s" % str((presets[0] as Dictionary).get("label", _simulate_preset))
 	_claim_list.clear()
 	for claim in exhibit.get("claims", []):
 		var index := _claim_list.add_item("%s  ·  %s" % [
@@ -226,6 +301,83 @@ func select_claim(claim_id: String, silent := false) -> void:
 
 func set_reduced_motion_state(enabled: bool) -> void:
 	_reduced_motion.set_pressed_no_signal(enabled)
+
+
+## One button per shipped image. Selecting one asks the view to show that image.
+func set_images(images: Array, selected := 0) -> void:
+	if _carousel == null:
+		return
+	for child in _carousel.get_children():
+		child.queue_free()
+	if images.is_empty():
+		_image_caption.text = "This exhibit ships no image."
+		return
+	for index in images.size():
+		var entry: Dictionary = images[index]
+		var button := Button.new()
+		button.text = str(entry.get("label", "View %d" % (index + 1)))
+		button.toggle_mode = true
+		button.set_pressed_no_signal(index == selected)
+		var captured := index
+		button.pressed.connect(func() -> void: image_selected.emit(captured))
+		_carousel.add_child(button)
+	var current: Dictionary = images[clampi(selected, 0, images.size() - 1)]
+	_image_caption.text = str(current.get("caption", ""))
+
+
+## Item-level rights and the file's own record, from assets/provenance.json.
+func show_provenance(entry: Dictionary) -> void:
+	if _provenance == null:
+		return
+	if entry.is_empty():
+		_provenance.text = "[color=#9cb0c6]No item-level record for this file in assets/provenance.json. That is a gap, not a clearance.[/color]"
+		return
+	var lines := PackedStringArray()
+	lines.append("[b]%s[/b]" % str(entry.get("catalog_note", entry.get("id", ""))))
+	for key in ["artist", "date_of_object", "institution", "license", "license_url", "reuse", "retrieved"]:
+		var value := str(entry.get(key, ""))
+		if value.is_empty():
+			continue
+		lines.append("[color=#9cb0c6]%s:[/color] %s" % [key.replace("_", " ").capitalize(), value])
+	if entry.has("page_url"):
+		lines.append("[color=#9cb0c6]Record:[/color] [url=%s]%s[/url]" % [str(entry["page_url"]), str(entry["page_url"])])
+	if entry.has("sha256"):
+		var digest := str(entry["sha256"])
+		lines.append("[color=#9cb0c6]SHA256:[/color] %s…" % digest.substr(0, 16))
+	_provenance.text = "\n".join(lines)
+
+
+## Side-by-side facts. No judgement about which exhibit is better, only what
+## each one states.
+func show_compare(rows: Array, titles: Array) -> void:
+	if _compare_box == null:
+		return
+	if rows.is_empty():
+		_compare_box.text = ""
+		return
+	var lines := PackedStringArray()
+	for row in rows:
+		lines.append("[b]%s[/b]" % str((row as Dictionary).get("label", "")))
+		var values: Array = (row as Dictionary).get("values", [])
+		for index in values.size():
+			var title := str(titles[index]) if index < titles.size() else "Exhibit %d" % (index + 1)
+			lines.append("  [color=#9cb0c6]%s:[/color] %s" % [title, str(values[index])])
+	_compare_box.text = "\n".join(lines)
+
+
+func set_compare_options(entries: Array) -> void:
+	if _compare_select == null:
+		return
+	_compare_select.clear()
+	_compare_select.add_item("Choose an exhibit to compare")
+	for entry in entries:
+		_compare_select.add_item(str(entry.get("label", "")))
+		_compare_select.set_item_metadata(_compare_select.item_count - 1, str(entry.get("id", "")))
+
+
+func set_scale_bar_enabled(enabled: bool) -> void:
+	if _scale_button != null:
+		_scale_button.set_pressed_no_signal(enabled)
 
 
 func _on_claim_selected(index: int) -> void:

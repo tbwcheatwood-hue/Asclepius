@@ -12,6 +12,8 @@ const SERIES := [
 
 var series: Array = []
 var baseline: Array = []
+## A Monte Carlo summary: per-generation min, mean and max across seeds.
+var band: Array = []
 var title := "No run yet"
 
 var _pad_left := 46.0
@@ -28,12 +30,22 @@ func _ready() -> void:
 func show_run(run_series: Array, run_baseline: Array = []) -> void:
 	series = run_series
 	baseline = run_baseline
+	band = []
+	queue_redraw()
+
+
+## Shows the mean of a seed sweep, with the min and max across seeds as a band.
+func show_sweep(summary: Array) -> void:
+	band = summary
+	series = MonteCarlo.mean_series(summary)
+	baseline = []
 	queue_redraw()
 
 
 func clear() -> void:
 	series = []
 	baseline = []
+	band = []
 	title = "No run yet"
 	queue_redraw()
 
@@ -67,6 +79,15 @@ func _draw() -> void:
 		for definition in SERIES:
 			var points := _points_for(baseline, str(definition["key"]), rect, last_generation)
 			draw_polyline(points, Color(definition["color"] as Color, 0.28), 1.5, true)
+
+	# Sweep band: the min and max across seeds, drawn faintly around the mean.
+	if band.size() > 1:
+		var lower := MonteCarlo.bound_series(band, "", false)
+		var upper := MonteCarlo.bound_series(band, "", true)
+		for definition in SERIES:
+			var colour: Color = definition["color"]
+			draw_polyline(_points_for(lower, str(definition["key"]), rect, last_generation), Color(colour, 0.22), 1.0, true)
+			draw_polyline(_points_for(upper, str(definition["key"]), rect, last_generation), Color(colour, 0.22), 1.0, true)
 
 	for definition in SERIES:
 		var points := _points_for(series, str(definition["key"]), rect, last_generation)

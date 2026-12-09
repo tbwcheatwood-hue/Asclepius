@@ -19,6 +19,7 @@ var runner: LabRunner
 var _last_result: Dictionary = {}
 var _last_baseline: Dictionary = {}
 var _pending_preset := ""
+var monte := MonteCarloRunner.new()
 
 
 func setup(content: ContentDB, app_state: AppState, lab_panel: LabPanel, lab_runner: LabRunner) -> void:
@@ -26,7 +27,10 @@ func setup(content: ContentDB, app_state: AppState, lab_panel: LabPanel, lab_run
 	state = app_state
 	panel = lab_panel
 	runner = lab_runner
+	monte.name = "MonteCarloRunner"
+	add_child(monte)
 	_wire()
+	refresh_presets()
 
 
 func _wire() -> void:
@@ -34,6 +38,11 @@ func _wire() -> void:
 	panel.cancel_requested.connect(func() -> void: runner.cancel())
 	panel.close_requested.connect(func() -> void: route_requested.emit("globe"))
 	panel.export_requested.connect(export_run)
+	panel.export_png_requested.connect(export_png)
+	panel.sweep_requested.connect(start_sweep)
+	panel.preset_selected.connect(func(preset_id: String) -> void: apply_preset(preset_id))
+	monte.progress_changed.connect(panel.set_progress)
+	monte.finished.connect(_on_sweep_finished)
 	runner.progress_changed.connect(panel.set_progress)
 	runner.cancelled.connect(func() -> void: panel.set_status("Cancelling after the current generation..."))
 	runner.finished.connect(_on_finished)
@@ -102,6 +111,67 @@ func preset_ids() -> Array:
 	return db.preset_ids()
 
 
+## The preset list follows the active packs, so importing a pack adds its
+## presets without a restart.
+func refresh_presets() -> void:
+	var entries: Array = []
+	for preset_id in db.preset_ids():
+		var preset := db.get_lab_preset(str(preset_id))
+		entries.append({
+			"id": str(preset_id),
+			"label": str(preset.get("label", preset_id)),
+			"model_id": str(preset.get("model_id", "")),
+		})
+	panel.set_presets(entries)
+
+
+func start_sweep(model_id: String, params: Dictionary, seeds: int, generations: int) -> void:
+	if monte.is_running() or runner.is_running():
+		panel.set_status("A run is already going. Cancel it first.")
+		return
+	var seed_list := MonteCarlo.seeds(seeds, 0)
+	panel.set_busy(true)
+	panel.set_status("Sweeping %d seeds of %s..." % [seed_list.size(), model_id])
+	if not monte.start(model_id, params, seed_list, generations):
+		panel.set_busy(false)
+		panel.set_status("The worker pool could not start the sweep.")
+
+
+func _on_sweep_finished(result: Dictionary) -> void:
+	if result.has("error"):
+		panel.set_busy(false)
+		panel.set_status("Sweep failed: %s" % str(result.get("error", "")))
+		return
+	panel.show_sweep(result)
+	state.set_lab({"sweep_seeds": int(result.get("run_count", 0)), "model_id": str(result.get("model_id", "")),
+		"params": result.get("params", {}), "running": false})
+	status_changed.emit("Sweep finished: %d runs." % int(result.get("run_count", 0)))
+
+
+## Captures the chart area of this window as a PNG. It is the graph as drawn,
+## not a re-render, so what is exported is what was on screen.
+func export_png() -> void:
+	var rect := panel.graph_rect()
+	if rect.size.x < 4.0 or rect.size.y < 4.0:
+		panel.set_status("There is no chart area to capture yet.")
+		return
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	var bounds := Rect2i(Vector2i(rect.position), Vector2i(rect.size)).intersection(Rect2i(Vector2i.ZERO, image.get_size()))
+	if bounds.size.x < 4 or bounds.size.y < 4:
+		panel.set_status("The chart area is outside the window.")
+		return
+	var cropped := image.get_region(bounds)
+	DirAccess.make_dir_recursive_absolute("user://exports")
+	var stamp := Time.get_datetime_string_from_system(true).replace(":", "").replace("-", "").replace("T", "_")
+	var path := "user://exports/chart_%s.png" % stamp
+	var error := cropped.save_png(path)
+	if error == OK:
+		panel.set_status("Chart saved to %s" % ProjectSettings.globalize_path(path))
+	else:
+		panel.set_status("Chart export failed: %s" % error_string(error))
+
+
 ## "Simulate this": run a preset from the active packs. Returns false and says
 ## why when the id is unknown or the params do not fit the model.
 func apply_preset(preset_id: String) -> bool:
@@ -120,7 +190,7 @@ func apply_preset(preset_id: String) -> bool:
 		str(preset.get("label", preset_id)), model_id, seeds, str(preset.get("note", ""))])
 	var generations := panel.current_generations()
 	start_run(model_id, params, 1, generations)
-	state.set_guide({"last_preset": preset_id})
+	state.set_lab({"last_preset": preset_id})
 	return true
 
 

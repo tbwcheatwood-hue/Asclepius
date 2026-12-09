@@ -5,9 +5,12 @@ extends Control
 ## "Model, not history" is on the panel at all times, not only in the README.
 
 signal run_requested(model_id: String, params: Dictionary, seed: int, generations: int)
+signal sweep_requested(model_id: String, params: Dictionary, seeds: int, generations: int)
 signal cancel_requested()
 signal close_requested()
 signal export_requested(result: Dictionary)
+signal export_png_requested()
+signal preset_selected(preset_id: String)
 signal tour_requested()
 
 const MODELS := [
@@ -40,6 +43,10 @@ var _version_label: Label
 var _result: Dictionary = {}
 var _baseline: Dictionary = {}
 var _busy := false
+var _seeds: SpinBox
+var _sweep_button: Button
+var _preset_select: OptionButton
+var _sweep_summary: Dictionary = {}
 
 
 func _ready() -> void:
@@ -86,6 +93,13 @@ func _build() -> void:
 		_model_select.add_item(str(model["label"]))
 	_model_select.item_selected.connect(_apply_model)
 	column.add_child(_model_select)
+
+	_preset_select = OptionButton.new()
+	_preset_select.add_item("Load a preset from the active packs")
+	_preset_select.item_selected.connect(func(index: int) -> void:
+		if index > 0:
+			preset_selected.emit(str(_preset_select.get_item_metadata(index))))
+	column.add_child(_preset_select)
 	_model_note = AppTheme.caption("")
 	column.add_child(_model_note)
 
@@ -118,6 +132,23 @@ func _build() -> void:
 	_compare.button_pressed = true
 	column.add_child(_compare)
 
+	var sweep_row := HBoxContainer.new()
+	sweep_row.add_theme_constant_override("separation", 8)
+	var sweep_label := Label.new()
+	sweep_label.text = "Seeds in a sweep"
+	sweep_row.add_child(sweep_label)
+	_seeds = SpinBox.new()
+	_seeds.min_value = 2
+	_seeds.max_value = 100
+	_seeds.value = 12
+	sweep_row.add_child(_seeds)
+	_sweep_button = Button.new()
+	_sweep_button.text = "Sweep seeds"
+	_sweep_button.tooltip_text = "Run the model once per seed on the worker pool and draw the spread"
+	_sweep_button.pressed.connect(func() -> void: _on_sweep())
+	sweep_row.add_child(_sweep_button)
+	column.add_child(sweep_row)
+
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	_run_button = Button.new()
@@ -141,11 +172,15 @@ func _build() -> void:
 	var export_row := HBoxContainer.new()
 	export_row.add_theme_constant_override("separation", 8)
 	var export_button := Button.new()
-	export_button.text = "Export CSV"
+	export_button.text = "Export CSV + JSON"
 	export_button.pressed.connect(func() -> void:
 		if not _result.is_empty():
 			export_requested.emit(_result))
 	export_row.add_child(export_button)
+	var png_button := Button.new()
+	png_button.text = "Export chart PNG"
+	png_button.pressed.connect(func() -> void: export_png_requested.emit())
+	export_row.add_child(png_button)
 	var back := Button.new()
 	back.text = "Back to exhibit"
 	back.pressed.connect(func() -> void: close_requested.emit())
@@ -285,16 +320,72 @@ func _update_status_preview() -> void:
 
 func _on_run() -> void:
 	var model_id := str(MODELS[_model_select.selected]["id"])
+	set_busy(true)
+	run_requested.emit(model_id, current_params(), int(_seed.value), int(_generations.value))
+
+
+func current_params() -> Dictionary:
 	var params := {}
 	for key in _slider_values.keys():
 		params[key] = _slider_values[key]
+	return params
+
+
+func _on_sweep() -> void:
 	set_busy(true)
-	run_requested.emit(model_id, params, int(_seed.value), int(_generations.value))
+	sweep_requested.emit(current_model_id(), current_params(), int(_seeds.value), int(_generations.value))
+
+
+## Presets from the active packs, labelled with the model they drive.
+func set_presets(entries: Array) -> void:
+	if _preset_select == null:
+		return
+	_preset_select.clear()
+	_preset_select.add_item("Load a preset from the active packs")
+	for entry in entries:
+		_preset_select.add_item("%s (%s)" % [str(entry.get("label", "")), str(entry.get("model_id", ""))])
+		_preset_select.set_item_metadata(_preset_select.item_count - 1, str(entry.get("id", "")))
+
+
+func show_sweep(result: Dictionary) -> void:
+	_sweep_summary = result
+	set_busy(false)
+	var summary: Array = result.get("summary", [])
+	if bool(result.get("cancelled", false)):
+		_status.text = "Sweep cancelled after %d run(s)." % int(result.get("run_count", 0))
+		set_busy(false)
+		if not summary.is_empty():
+			_graph.show_sweep(summary)
+		return
+	_graph.show_sweep(summary)
+	var described: Dictionary = result.get("describe", {})
+	var final: Dictionary = described.get("final", {})
+	var lines := PackedStringArray()
+	lines.append("[b]Sweep of %d seeds, %d generation(s)[/b]" % [int(result.get("run_count", 0)), int(result.get("generations", 0))])
+	lines.append("Lines are means. Faint lines are the min and max across seeds.")
+	lines.append("[color=#73b8fa]expressivity[/color]  %.2f (range %.2f-%.2f)" % [
+		float(final.get("expressivity_mean", 0.0)), float(final.get("expressivity_min", 0.0)), float(final.get("expressivity_max", 0.0))])
+	lines.append("[color=#f9c759]transmission accuracy[/color]  %.2f (range %.2f-%.2f)" % [
+		float(final.get("transmission_accuracy_mean", 0.0)), float(final.get("transmission_accuracy_min", 0.0)), float(final.get("transmission_accuracy_max", 0.0))])
+	lines.append("[color=#78d9a6]structural regularity[/color]  %.2f (range %.2f-%.2f)" % [
+		float(final.get("structural_regularity_mean", 0.0)), float(final.get("structural_regularity_min", 0.0)), float(final.get("structural_regularity_max", 0.0))])
+	lines.append("[color=#9cb0c6]The range is the spread over seeds, not a confidence interval.[/color]")
+	_metric_card.text = "\n".join(lines)
+	_status.text = "Sweep finished: %d runs on the worker pool." % int(result.get("run_count", 0))
+
+
+func last_sweep() -> Dictionary:
+	return _sweep_summary
+
+
+func graph_rect() -> Rect2:
+	return _graph.get_global_rect()
 
 
 func set_busy(busy: bool) -> void:
 	_busy = busy
 	_run_button.disabled = busy
+	_sweep_button.disabled = busy
 	_cancel_button.disabled = not busy
 	if not busy:
 		_progress.value = 0.0

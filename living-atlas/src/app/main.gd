@@ -99,6 +99,8 @@ func _reload_content(active_ids: Array = []) -> void:
 	if not db.exhibit_ids().is_empty() and db.get_exhibit(state.exhibit_id).is_empty():
 		state.select_artifact(str(db.exhibit_ids()[0]), "", "")
 	globe.refresh()
+	if lab != null:
+		lab.refresh_presets()
 	_show_boot_report()
 	_save_state()
 
@@ -453,6 +455,9 @@ func _wire() -> void:
 	museum.status_changed.connect(_status)
 	museum.lab_requested.connect(func() -> void: _go_route(ROUTE_LAB))
 	museum.back_requested.connect(func() -> void: _go_route(ROUTE_GLOBE))
+	museum.simulate_requested.connect(func(preset_id: String) -> void:
+		_go_route(ROUTE_LAB)
+		lab.apply_preset(preset_id))
 
 	lab.status_changed.connect(_status)
 	lab.route_requested.connect(func(route_id: String) -> void: _go_route(route_id))

@@ -33,6 +33,11 @@ var _distance := 7.0
 var _dragging := false
 var _idle_time := 0.0
 var _has_photo := false
+var _stage: Node3D
+var _stage_label: Label3D
+var _model: Node3D
+var _model_spin := 0.0
+var _scale_bar := true
 
 
 func _ready() -> void:
@@ -84,6 +89,28 @@ func _build_room() -> void:
 	_hotspot_root.name = "Hotspots"
 	_hotspot_root.position = Vector3(0.0, 0.05, 0.02)
 	add_child(_hotspot_root)
+
+	# The 3D stage is always there. When an exhibit has no cleared object, the
+	# stage shows an empty exhibition plinth instead of a broken black room, and
+	# the panel says why it is empty.
+	_stage = Node3D.new()
+	_stage.name = "Stage"
+	_stage.position = Vector3(0.0, 0.05, 0.0)
+	_stage.visible = false
+	add_child(_stage)
+	_build_plinth()
+
+	_stage_label = Label3D.new()
+	_stage_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_stage_label.pixel_size = 0.0032
+	_stage_label.font_size = 40
+	_stage_label.outline_size = 10
+	_stage_label.modulate = Color(0.92, 0.95, 1.0)
+	_stage_label.outline_modulate = Color(0.02, 0.03, 0.05, 0.95)
+	_stage_label.position = Vector3(0.0, 1.55, 0.0)
+	_stage_label.text = ""
+	_stage_label.layers = LAYER_MUSEUM
+	_stage.add_child(_stage_label)
 
 
 func _build_camera() -> void:
@@ -143,13 +170,134 @@ func _build_lights() -> void:
 	_lights.append(rim)
 
 
+func _build_plinth() -> void:
+	var base := MeshInstance3D.new()
+	base.name = "PlinthBase"
+	var base_mesh := CylinderMesh.new()
+	base_mesh.top_radius = 1.05
+	base_mesh.bottom_radius = 1.2
+	base_mesh.height = 0.16
+	base_mesh.radial_segments = 48
+	base.mesh = base_mesh
+	base.position = Vector3(0.0, -2.05, 0.0)
+	var base_material := StandardMaterial3D.new()
+	base_material.albedo_color = Color(0.11, 0.105, 0.10)
+	base_material.roughness = 0.7
+	base.material_override = base_material
+	base.layers = LAYER_MUSEUM
+	_stage.add_child(base)
+
+	var column := MeshInstance3D.new()
+	column.name = "PlinthColumn"
+	var column_mesh := BoxMesh.new()
+	column_mesh.size = Vector3(1.1, 0.9, 1.1)
+	column.mesh = column_mesh
+	column.position = Vector3(0.0, -1.55, 0.0)
+	var column_material := StandardMaterial3D.new()
+	column_material.albedo_color = Color(0.085, 0.09, 0.105)
+	column_material.roughness = 0.6
+	column.material_override = column_material
+	column.layers = LAYER_MUSEUM
+	_stage.add_child(column)
+
+	var plaque := MeshInstance3D.new()
+	plaque.name = "Plaque"
+	var plaque_mesh := BoxMesh.new()
+	plaque_mesh.size = Vector3(0.55, 0.16, 0.02)
+	plaque.mesh = plaque_mesh
+	plaque.position = Vector3(0.0, -1.45, 0.56)
+	var plaque_material := StandardMaterial3D.new()
+	plaque_material.albedo_color = Color(0.82, 0.75, 0.55)
+	plaque_material.emission_enabled = true
+	plaque_material.emission = Color(0.55, 0.45, 0.25)
+	plaque_material.emission_energy_multiplier = 0.25
+	plaque.material_override = plaque_material
+	plaque.layers = LAYER_MUSEUM
+	_stage.add_child(plaque)
+
+
+## Loads a real 3D object at runtime when a pack points at one. A pack without
+## a model keeps the plinth: the stage is never empty or broken.
+func load_model(path: String, height := 2.4) -> bool:
+	if _model != null:
+		_model.queue_free()
+		_model = null
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return false
+	if not path.to_lower().ends_with(".glb") and not path.to_lower().ends_with(".gltf"):
+		return false
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	if document.append_from_file(ProjectSettings.globalize_path(path) if path.begins_with("res://") else path, state) != OK:
+		return false
+	var scene := document.generate_scene(state)
+	if scene == null:
+		return false
+	_model = scene
+	_model.name = "ArtifactModel"
+	_stage.add_child(_model)
+	_fit_model(height)
+	return true
+
+
+func _fit_model(target_height: float) -> void:
+	if _model == null:
+		return
+	var bounds := AABB()
+	var first := true
+	for child in _model.get_children():
+		if child is MeshInstance3D and (child as MeshInstance3D).mesh != null:
+			var box: AABB = (child as MeshInstance3D).mesh.get_aabb()
+			bounds = box if first else bounds.merge(box)
+			first = false
+	if first or bounds.size.y <= 0.0001:
+		return
+	var scale_factor := target_height / bounds.size.y
+	_model.scale = Vector3.ONE * scale_factor
+	_model.position = Vector3(0.0, -bounds.get_center().y * scale_factor, 0.0)
+
+
+func set_scale_bar_visible(enabled: bool) -> void:
+	_scale_bar = enabled
+
+
+func scale_bar_visible() -> bool:
+	return _scale_bar
+
+
+## A reference bar in centimetres. The width is derived from the camera
+## distance and the field of view, so it changes with zoom instead of lying.
+func scale_bar_width_cm(screen_width: float) -> float:
+	if camera == null:
+		return 10.0
+	var visible_height_m := 2.0 * _distance * tan(deg_to_rad(camera.fov) * 0.5)
+	var pixels_per_m := screen_width / maxf(0.001, visible_height_m)
+	var bar_pixels := screen_width * 0.16
+	var centimetres := (bar_pixels / maxf(1.0, pixels_per_m)) * 100.0
+	# Round to a readable step: 1, 2, 5, 10, 20, 50 cm.
+	var steps := [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0]
+	var chosen: float = steps[steps.size() - 1]
+	for step in steps:
+		if centimetres <= float(step):
+			chosen = float(step)
+			break
+	return chosen
+
+
 func set_media(new_media: Dictionary) -> void:
 	media = new_media
 	_has_photo = false
+	_stage_label.text = ""
+	_stage.visible = new_media.is_empty() or new_media.has("model_file")
+	if _model != null:
+		_model.queue_free()
+		_model = null
 	if media.is_empty():
 		_photo.visible = false
 		_clear_hotspots()
 		return
+	if media.has("model_file"):
+		load_model(str(media.get("model_file", "")))
 	var path := str(media.get("file", ""))
 	if path.is_empty() or not ResourceLoader.exists(path):
 		_photo.visible = false
@@ -260,6 +408,22 @@ func reset_view() -> void:
 	_apply_camera()
 
 
+## Moves the camera toward a hotspot so the annotation can be read in place.
+func focus_hotspot(hotspot_id: String) -> void:
+	for entry in _hotspots:
+		if str(entry["id"]) != hotspot_id:
+			continue
+		var node: Node3D = entry["node"]
+		if not is_instance_valid(node):
+			return
+		var target := node.position
+		_yaw = clampf(atan2(target.x, 6.0) * 1.4, -0.42, 0.42)
+		_pitch = clampf(-target.y * 0.06, -0.24, 0.24)
+		_distance = 5.6
+		_apply_camera()
+		return
+
+
 ## The panel takes the left third of the window, so aim slightly left of the
 ## object: the object then sits in the visual centre of the free space.
 func _look_target() -> Vector3:
@@ -282,9 +446,19 @@ func _apply_camera() -> void:
 	view_changed.emit()
 
 
+## Text on the plinth when an exhibit has no cleared object.
+func show_stage_label(text: String) -> void:
+	if _stage_label != null:
+		_stage_label.text = text
+
+
 func _process(delta: float) -> void:
 	if camera == null or not camera.current:
 		return
+	if _model != null and not reduced_motion:
+		# A slow turntable, so a real model can be read from every side.
+		_model_spin += delta * 0.22
+		_model.rotation.y = _model_spin
 	if reduced_motion:
 		return
 	_idle_time += delta
