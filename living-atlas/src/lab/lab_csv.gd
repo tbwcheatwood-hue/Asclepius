@@ -31,6 +31,44 @@ static func to_csv(result: Dictionary) -> String:
 	return "\n".join(lines) + "\n"
 
 
+## A full run snapshot: the model, its version, the seed, the parameters, the
+## final metrics and every series row. This is what a later reader needs to
+## reproduce the run, so nothing is rounded away.
+static func snapshot(result: Dictionary) -> Dictionary:
+	var series: Array = result.get("series", [])
+	var last: Dictionary = series[series.size() - 1] if not series.is_empty() else {}
+	return {
+		"model": str(result.get("model_id", "unknown")),
+		"model_version": str(result.get("version", "unknown")),
+		"seed": result.get("seed", 0),
+		"generations": result.get("generations", series.size()),
+		"parameters": result.get("params", {}),
+		"final": {
+			"expressivity": float(last.get("expressivity", 0.0)),
+			"transmission_accuracy": float(last.get("transmission_accuracy", 0.0)),
+			"structural_regularity": float(last.get("structural_regularity", 0.0)),
+		},
+		"cancelled": bool(result.get("cancelled", false)),
+		"series": series,
+		"exported_utc": Time.get_datetime_string_from_system(true),
+	}
+
+
+static func to_json(result: Dictionary) -> String:
+	return JSON.stringify(snapshot(result), "  ", false) + "\n"
+
+
+static func write_json(path: String, result: Dictionary) -> Error:
+	if not result.has("series"):
+		return ERR_INVALID_DATA
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(to_json(result))
+	file.close()
+	return OK
+
+
 static func write_file(path: String, result: Dictionary) -> Error:
 	var csv := to_csv(result)
 	if csv.is_empty():

@@ -21,6 +21,9 @@ const MEDIA_KINDS := ["documented_object", "archival_photograph", "document", "r
 const STUDY_KEYS := ["asked", "measured", "concluded", "does_not_establish"]
 const ID_PATTERN := "^[a-z0-9][a-z0-9_]*$"
 const PACK_KEYS := ["pack_id", "pack_version", "sources", "studies", "places", "exhibits"]
+const MODEL_IDS := ["iterated_learning", "contact_diffusion", "cumulative_innovation"]
+const ROUTE_KINDS := ["maritime", "overland"]
+const TOUR_ROUTES := ["globe", "museum", "lab"]
 
 var errors: Array[String] = []
 var warnings: Array[String] = []
@@ -41,6 +44,7 @@ func validate_packs(packs: Array) -> Dictionary:
 	var claim_ids := {}
 	var evidence_ids := {}
 	var lab_activity_ids := _collect_lab_activity_ids(packs)
+	var pack_ids := _collect_pack_ids(packs)
 
 	for pack in packs:
 		if not (pack is Dictionary):
@@ -50,6 +54,7 @@ func validate_packs(packs: Array) -> Dictionary:
 		for key in PACK_KEYS:
 			if not pack.has(key):
 				errors.append("%s: missing key '%s'" % [pack_name, key])
+		_validate_pack_meta(pack_name, pack, pack_ids)
 		if not (pack.get("sources") is Array):
 			continue
 		for source in pack.get("sources", []):
@@ -61,7 +66,7 @@ func validate_packs(packs: Array) -> Dictionary:
 		for exhibit in pack.get("exhibits", []):
 			_validate_exhibit(
 				pack_name, exhibit, exhibit_ids, media_ids, claim_ids, evidence_ids,
-				source_ids, study_ids, place_ids, lab_activity_ids
+				source_ids, study_ids, place_ids, lab_activity_ids, pack_ids
 			)
 	return report()
 
@@ -190,7 +195,8 @@ func _validate_exhibit(
 	source_ids: Dictionary,
 	study_ids: Dictionary,
 	place_ids: Dictionary,
-	lab_activity_ids: Dictionary
+	lab_activity_ids: Dictionary,
+	pack_ids: Dictionary
 ) -> void:
 	if not (exhibit is Dictionary):
 		errors.append("%s: exhibit entry is not an object" % pack_name)
@@ -308,15 +314,27 @@ func _validate_exhibit(
 		if not (steps is Array) or (steps as Array).is_empty():
 			errors.append("%s: exhibit '%s' tour has no steps" % [pack_name, id])
 		else:
+			var step_ids := {}
 			for step in steps:
 				if not (step is Dictionary):
 					errors.append("%s: exhibit '%s' tour has a step that is not an object" % [pack_name, id])
 					continue
 				var step_route := str((step as Dictionary).get("route", ""))
-				if not ["globe", "museum", "lab"].has(step_route):
+				if not TOUR_ROUTES.has(step_route):
 					errors.append("%s: tour step '%s' has route '%s'" % [pack_name, (step as Dictionary).get("id", "?"), step_route])
 				if str((step as Dictionary).get("caption", "")).strip_edges().is_empty():
 					errors.append("%s: tour step '%s' has no caption" % [pack_name, (step as Dictionary).get("id", "?")])
+				var step_id := str((step as Dictionary).get("id", ""))
+				if step_id.is_empty():
+					errors.append("%s: exhibit '%s' has a tour step with no id" % [pack_name, id])
+				elif step_ids.has(step_id):
+					errors.append("%s: duplicate tour step id '%s'" % [pack_name, step_id])
+				step_ids[step_id] = true
+			_validate_tour_choices(pack_name, id, steps, step_ids)
+
+	_validate_routes(pack_name, id, exhibit.get("routes", []))
+	_validate_related_sites(pack_name, id, exhibit.get("related_sites", []), place_ids, pack_ids)
+	_validate_lab_presets(pack_name, id, exhibit.get("lab_presets", []))
 
 	for study_id in exhibit.get("study_ids", []):
 		if not study_ids.has(str(study_id)):
@@ -329,3 +347,133 @@ func _validate_exhibit(
 			errors.append("%s: exhibit '%s' references unknown lab activity '%s'" % [pack_name, id, exhibit["lab_activity"]])
 	if not exhibit.has("boundary_note"):
 		warnings.append("%s: exhibit '%s' does not describe how its boundaries were drawn" % [pack_name, id])
+
+
+func _collect_pack_ids(packs: Array) -> Dictionary:
+	var ids := {}
+	for pack in packs:
+		if pack is Dictionary:
+			var pack_id := str((pack as Dictionary).get("pack_id", ""))
+			if not pack_id.is_empty():
+				ids[pack_id] = true
+	return ids
+
+
+## Pack-level metadata: schema version, region, era, author, licence and
+## dependencies. Only schema_version and dependency targets are required; the
+## rest are warnings, so an older pack still loads.
+func _validate_pack_meta(pack_name: String, pack: Dictionary, pack_ids: Dictionary) -> void:
+	if not pack.has("schema_version"):
+		warnings.append("%s: no schema_version; assuming 1" % pack_name)
+	elif int(pack.get("schema_version", 0)) < 1:
+		errors.append("%s: schema_version must be 1 or higher" % pack_name)
+	for key in ["region", "author", "license"]:
+		if str(pack.get(key, "")).strip_edges().is_empty():
+			warnings.append("%s: pack metadata has no '%s'" % [pack_name, key])
+	if pack.has("era_range"):
+		_validate_date_range(pack_name, "pack era_range", pack.get("era_range"), false)
+	var dependencies: Variant = pack.get("dependencies", [])
+	if not (dependencies is Array):
+		errors.append("%s: dependencies must be a list of pack ids" % pack_name)
+	else:
+		for dependency in dependencies:
+			if not pack_ids.has(str(dependency)):
+				warnings.append("%s: dependency '%s' is not loaded; cross-pack links to it stay unresolved" % [pack_name, dependency])
+
+
+func _validate_tour_choices(pack_name: String, exhibit_id: String, steps: Array, step_ids: Dictionary) -> void:
+	for step in steps:
+		if not (step is Dictionary):
+			continue
+		var step_dict: Dictionary = step
+		var choices: Variant = step_dict.get("choices", [])
+		if not (choices is Array):
+			errors.append("%s: tour step '%s' choices must be a list" % [pack_name, step_dict.get("id", "?")])
+			continue
+		if choices.is_empty():
+			continue
+		if choices.size() > 4:
+			warnings.append("%s: tour step '%s' offers more than four choices" % [pack_name, step_dict.get("id", "?")])
+		for choice in choices:
+			if not (choice is Dictionary):
+				errors.append("%s: tour step '%s' has a choice that is not an object" % [pack_name, step_dict.get("id", "?")])
+				continue
+			if str((choice as Dictionary).get("label", "")).strip_edges().is_empty():
+				errors.append("%s: tour step '%s' has a choice with no label" % [pack_name, step_dict.get("id", "?")])
+			var target := str((choice as Dictionary).get("goto_step_id", ""))
+			if target.is_empty():
+				errors.append("%s: tour step '%s' has a choice with no goto_step_id" % [pack_name, step_dict.get("id", "?")])
+			elif not step_ids.has(target):
+				errors.append("%s: tour step '%s' branches to unknown step '%s'" % [pack_name, step_dict.get("id", "?"), target])
+
+
+func _validate_routes(pack_name: String, exhibit_id: String, routes: Variant) -> void:
+	if not (routes is Array):
+		errors.append("%s: exhibit '%s' routes must be a list" % [pack_name, exhibit_id])
+		return
+	for route in routes:
+		if not (route is Dictionary):
+			errors.append("%s: exhibit '%s' has a route that is not an object" % [pack_name, exhibit_id])
+			continue
+		var route_dict: Dictionary = route
+		var route_id := _check_id("route", route_dict, {}, pack_name)
+		var owner := "route '%s'" % route_id
+		if str(route_dict.get("label", "")).strip_edges().is_empty():
+			errors.append("%s: %s has no label" % [pack_name, owner])
+		var kind := str(route_dict.get("kind", ""))
+		if not ROUTE_KINDS.has(kind):
+			errors.append("%s: %s kind '%s' must be one of %s" % [pack_name, owner, kind, ROUTE_KINDS])
+		var points: Variant = route_dict.get("points", [])
+		if not (points is Array) or (points as Array).size() < 2:
+			errors.append("%s: %s needs at least two points" % [pack_name, owner])
+		else:
+			for point in points:
+				if not (point is Array) or (point as Array).size() != 2:
+					errors.append("%s: %s has a point that is not [lat, lon]" % [pack_name, owner])
+					continue
+				var lat := float((point as Array)[0])
+				var lon := float((point as Array)[1])
+				if lat < -90.0 or lat > 90.0 or lon < -180.0 or lon > 180.0:
+					errors.append("%s: %s has a point outside the map (%f, %f)" % [pack_name, owner, lat, lon])
+		_validate_date_range(pack_name, owner, route_dict.get("date_range"), false)
+
+
+func _validate_related_sites(pack_name: String, exhibit_id: String, refs: Variant, place_ids: Dictionary, pack_ids: Dictionary) -> void:
+	if not (refs is Array):
+		errors.append("%s: exhibit '%s' related_sites must be a list" % [pack_name, exhibit_id])
+		return
+	for reference in refs:
+		var text := str(reference).strip_edges()
+		if text.is_empty():
+			errors.append("%s: exhibit '%s' has an empty related_sites entry" % [pack_name, exhibit_id])
+			continue
+		var colon := text.find(":")
+		if colon > 0:
+			var target_pack := text.substr(0, colon)
+			if not pack_ids.has(target_pack):
+				warnings.append("%s: related site '%s' names a pack that is not loaded" % [pack_name, text])
+				continue
+			text = text.substr(colon + 1)
+		if not place_ids.has(text):
+			warnings.append("%s: related site '%s' does not resolve to a place in any loaded pack" % [pack_name, reference])
+
+
+func _validate_lab_presets(pack_name: String, exhibit_id: String, presets: Variant) -> void:
+	if not (presets is Array):
+		errors.append("%s: exhibit '%s' lab_presets must be a list" % [pack_name, exhibit_id])
+		return
+	for preset in presets:
+		if not (preset is Dictionary):
+			errors.append("%s: exhibit '%s' has a lab preset that is not an object" % [pack_name, exhibit_id])
+			continue
+		var preset_dict: Dictionary = preset
+		var preset_id := _check_id("lab preset", preset_dict, {}, pack_name)
+		var owner := "lab preset '%s'" % preset_id
+		if str(preset_dict.get("label", "")).strip_edges().is_empty():
+			errors.append("%s: %s has no label" % [pack_name, owner])
+		if not MODEL_IDS.has(str(preset_dict.get("model_id", ""))):
+			errors.append("%s: %s model_id '%s' must be one of %s" % [pack_name, owner, preset_dict.get("model_id", ""), MODEL_IDS])
+		if not (preset_dict.get("params", {}) is Dictionary):
+			errors.append("%s: %s params must be an object" % [pack_name, owner])
+		if int(preset_dict.get("seeds", 1)) < 1:
+			warnings.append("%s: %s should sweep at least one seed" % [pack_name, owner])

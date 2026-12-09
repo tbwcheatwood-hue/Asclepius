@@ -1,6 +1,12 @@
 {
   "pack_id": "pacific",
   "pack_version": "1.0.0",
+  "schema_version": 1,
+  "region": "Remote Oceania",
+  "era_range": {"start": -3200, "end": 1884},
+  "author": "Living Atlas curators",
+  "license": "Exhibit text: CC BY 4.0. Cited papers keep their publisher licences; the CC0 photograph keeps its public domain dedication.",
+  "dependencies": [],
   "title": "Pacific voyaging and language transmission",
   "curated_by": "Living Atlas curator notes, v1.0.0",
   "reviewed_on": "2026-12-09",
