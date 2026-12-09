@@ -16,7 +16,7 @@ ERROR: Parse JSON failed. Error at line 0: Expected key
        [0] _read_json (res://src/core/persistence.gd:87)
        [1] load_state (res://src/core/persistence.gd:33)
        [2] run (res://src/tests/test_persistence.gd:29)
-       [3] _initialize (res://src/tests/test_runner.gd:26)
+       [3] _initialize (res://src/tests/test_runner.gd:27)
 
 == lab
 
@@ -28,10 +28,12 @@ ERROR: Parse JSON failed. Error at line 0: Expected key
 
 == globe
 
+== ocean
+
 == palette
 
 ----
-checks: 355, failures: 0
+checks: 395, failures: 0
 RESULT: PASS
 WARNING: 1 RID of type "CanvasItem" was leaked.
    at: _free_rids (servers/rendering/renderer_canvas_cull.cpp:2733)

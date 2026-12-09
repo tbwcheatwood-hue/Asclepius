@@ -13,6 +13,7 @@ signal view_changed(view: Dictionary)
 signal status_changed(text: String)
 
 const GLOBE_RADIUS := 10.0
+const OVERLAY_SCALE := 1.004
 const SUN_DIR := Vector3(0.28, 0.34, -0.90)
 const LAYER_GLOBE := 1
 const MIN_DISTANCE := 13.5
@@ -54,12 +55,16 @@ var _drag_moved := false
 var _gamepad_look := Vector2(0.0, 0.0)
 var _marker_dirty := false
 var _marker_age := 0.0
+var _overlay: MeshInstance3D
+var _overlay_enabled := false
+var _overlay_grid: OceanCostGrid
 
 
 func _ready() -> void:
 	_build_camera()
 	_build_starfield()
 	_build_earth()
+	_build_overlay()
 	_build_sun()
 	_marker_root = Node3D.new()
 	_marker_root.name = "Markers"
@@ -159,6 +164,73 @@ func _rebuild_earth_mesh() -> void:
 		return
 	_earth.mesh = GlobeMesh.build(GLOBE_RADIUS, _rings, _segments)
 	_detail_built = Vector2i(_rings, _segments)
+
+
+## The simulation overlay is a transparent shell just above the surface. It
+## draws the cached water-cost grid the diffusion model uses, so the field on
+## the globe is the same field in the model.
+func _build_overlay() -> void:
+	if _overlay != null:
+		return
+	_overlay = MeshInstance3D.new()
+	_overlay.name = "SimulationOverlay"
+	_overlay.layers = LAYER_GLOBE
+	_overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shell := SphereMesh.new()
+	shell.radius = GLOBE_RADIUS * OVERLAY_SCALE
+	shell.height = GLOBE_RADIUS * OVERLAY_SCALE * 2.0
+	shell.radial_segments = 128
+	shell.rings = 64
+	_overlay.mesh = shell
+	var material := ShaderMaterial.new()
+	var shader := load("res://src/globe/shaders/simulation_overlay.gdshader")
+	if shader != null:
+		material.shader = shader
+	_overlay.material_override = material
+	_overlay.visible = _overlay_enabled
+	add_child(_overlay)
+	_apply_overlay_grid()
+
+
+func _active_grid() -> OceanCostGrid:
+	return _overlay_grid if _overlay_grid != null else OceanCostGrid.shared()
+
+
+func _apply_overlay_grid() -> void:
+	if _overlay == null:
+		return
+	var material := _overlay.material_override as ShaderMaterial
+	var grid := _active_grid()
+	if material == null or grid == null:
+		return
+	var texture := grid.texture()
+	if texture != null:
+		material.set_shader_parameter("cost_tex", texture)
+
+
+func set_overlay_grid(grid: OceanCostGrid) -> void:
+	_overlay_grid = grid
+	_apply_overlay_grid()
+
+
+func set_overlay_enabled(enabled: bool) -> void:
+	_overlay_enabled = enabled
+	if _overlay != null:
+		_overlay.visible = enabled
+	if enabled:
+		_apply_overlay_grid()
+
+
+func overlay_enabled() -> bool:
+	return _overlay_enabled
+
+
+## The size of the sampled grid that the overlay and the models share.
+func overlay_grid_size() -> Vector2i:
+	var grid := _active_grid()
+	if grid == null or not grid.is_ready():
+		return Vector2i.ZERO
+	return Vector2i(grid.cols, grid.rows)
 
 
 func _build_starfield() -> void:

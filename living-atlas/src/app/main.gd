@@ -533,6 +533,8 @@ func _apply_settings() -> void:
 	var layout: Variant = settings.get("layout", {})
 	if layout is Dictionary:
 		state.set_layout(layout)
+	if globe.view != null:
+		globe.set_simulation_overlay(bool(state.layout.get("sim_overlay", false)))
 	_high_contrast = state.is_high_contrast()
 	if _high_contrast:
 		_root.theme = AppTheme.build()
@@ -734,6 +736,9 @@ func _run_command(id: String) -> void:
 			_toggle_high_contrast()
 		"diagnostics":
 			_toggle_diagnostics()
+		"sim_overlay":
+			_go_route(ROUTE_GLOBE)
+			globe.toggle_simulation_overlay()
 
 
 ## A click on a citation chip or an offline result. Three forms are accepted:
@@ -856,6 +861,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key == KEY_R and router.current_route == ROUTE_GLOBE:
 		globe_view.reset_view()
 		return
+	if key == KEY_O and router.current_route == ROUTE_GLOBE:
+		globe.toggle_simulation_overlay()
+		return
 	if router.current_route == ROUTE_MUSEUM and not ctrl and key in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]:
 		var media := museum.current_media()
 		var hotspots: Array = media.get("hotspots", [])
@@ -924,6 +932,9 @@ func _prepare_shot_state() -> void:
 				_guide_panel.show_tour_step(1, steps[1], steps.size())
 		"palette":
 			_palette.open()
+		"overlay":
+			globe_view.fly_to(0.0, 170.0, 30.0, 0.0)
+			globe.set_simulation_overlay(true)
 		"gallery":
 			_go_route(ROUTE_MUSEUM)
 		"map":

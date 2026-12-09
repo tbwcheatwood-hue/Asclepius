@@ -33,6 +33,7 @@ var _bands: Array = []
 var _results: Array = []
 var _flat_map: FlatMap
 var _map_button: Button
+var _sim_button: Button
 var _map_mode := false
 var _points: Array = []
 var _routes: Array = []
@@ -126,6 +127,12 @@ func _build() -> void:
 	_map_button.toggle_mode = false
 	_map_button.pressed.connect(func() -> void: toggle_map())
 	open_row.add_child(_map_button)
+	_sim_button = Button.new()
+	_sim_button.text = "Sim field"
+	_sim_button.toggle_mode = true
+	_sim_button.tooltip_text = "Show the water-cost grid that the diffusion model uses"
+	_sim_button.toggled.connect(func(enabled: bool) -> void: set_simulation_overlay(enabled))
+	open_row.add_child(_sim_button)
 	selected_column.add_child(open_row)
 
 	_claims_card = PanelContainer.new()
@@ -283,6 +290,30 @@ func toggle_map() -> bool:
 
 func map_mode() -> bool:
 	return _map_mode
+
+
+## Turns the water-cost overlay on the globe on or off. The overlay shows the
+## same cached grid the diffusion model reads, so the field is not decoration.
+func set_simulation_overlay(enabled: bool) -> void:
+	view.set_overlay_enabled(enabled)
+	if _sim_button != null:
+		_sim_button.set_pressed_no_signal(enabled)
+	state.set_layout({"sim_overlay": enabled})
+	if enabled:
+		var size := view.overlay_grid_size()
+		_set_status("Simulation overlay: open water costs %d times land in the diffusion model. The mask is sampled once into a %d by %d grid; it is a model assumption, not a measured route." % [
+			int(round(OceanCostGrid.WATER_COST)), size.x, size.y])
+	else:
+		_set_status("Simulation overlay off.")
+
+
+func toggle_simulation_overlay() -> bool:
+	set_simulation_overlay(not view.overlay_enabled())
+	return view.overlay_enabled()
+
+
+func simulation_overlay_enabled() -> bool:
+	return view.overlay_enabled()
 
 
 func _route_list() -> Array:

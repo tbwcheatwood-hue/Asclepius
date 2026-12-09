@@ -8,7 +8,7 @@ works with the internet and every model server off.
 - Engine: **Godot 4.7.2-stable**, typed GDScript, Forward+ renderer.
 - Platform verified here: **Linux** (X11/Wayland), NVIDIA RTX 3050 and an AMD
   Radeon integrated GPU.
-- Tests: **355 checks, 0 failures** (`docs/test-results.txt`).
+- Tests: **395 checks, 0 failures** (`docs/test-results.txt`).
 - No web view, no browser, no network call at start.
 
 ![The globe](docs/shots/globe.png)
@@ -178,6 +178,7 @@ settings. `tools/launch.sh` and the installed launcher do the relaunch for you.
 | Gallery | `1` `2` `3` | select a hotspot |
 | Anywhere | `Tab` | move between controls (every button and list is focusable) |
 | Globe | Map button | 2D flat map, same markers, arcs and timeline |
+| Globe | `O`, or the Sim field button | simulation overlay: the cached water-cost grid the diffusion model reads |
 | Anywhere | `G` | open the guide |
 | Anywhere | `Ctrl+K` | command palette: every site, object, route, preset and command |
 | Anywhere | `F3` | performance HUD: frame time, draw calls, VRAM, shader tier, packs |
@@ -226,7 +227,8 @@ history* on the panel:
    shape+motion pattern with probability `pressure`. Metrics: expressivity,
    transmission accuracy, structural regularity.
 2. **Contact diffusion**. A variant spreads over a ring network with extra
-   links; people copy a contact or invent a variant.
+   links; people copy a contact or invent a variant. People sit at seeded
+   positions, and a contact over open water is damped by `ocean_barrier`.
 3. **Cumulative innovation**. A toolkit is copied with imperfect fidelity and
    may gain one new element per generation.
 
@@ -243,11 +245,21 @@ seed and parameters.
 - **Export chart PNG** saves the chart as it is drawn.
 - Runs happen on a worker thread; **Cancel** stops at the next generation.
 
+**Water cost.** `OceanCostGrid` samples `assets/earth_ocean_mask.png`
+(1024×512) once into a cached 96×48 grid of ocean fractions. The contact
+diffusion model reads that grid: the midpoint of a contact pair decides whether
+the crossing is over water, and `ocean_barrier` sets how much a water crossing
+is damped. **Sim field** on the globe (or `O`) draws the same grid as an
+overlay, so the field on the map is the field in the model. Only the diffusion
+model has geography; iterated learning and cumulative innovation do not.
+
 Stated assumptions (also on the lab panel): a fixed invented vocabulary, a
 learner who sees only part of it, and — for iterated learning — a learner that
 keeps the model's form for a feature it never saw. Without that last assumption
 structure does not build up; it is a choice of this implementation, not a
-finding. The models omit real speakers, borrowing, population change and
+finding. The diffusion model also assumes that people sit at seeded positions
+on a sphere; that placement is a working assumption, not a claim about where a
+population lived. The models omit real speakers, borrowing, population change and
 history. Different parameters give different plausible outcomes; none is proof
 that an event happened.
 
@@ -362,7 +374,7 @@ To add an exhibit:
 ./.tools/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://src/tests/test_runner.gd
 ```
 
-Result on this machine: **355 checks, 0 failures**
+Result on this machine: **395 checks, 0 failures**
 ([`docs/test-results.txt`](docs/test-results.txt)).
 The suite covers dates without a year zero, the antimeridian, the poles,
 timeline mapping, the content validator (one broken pack per rule), routing and
@@ -372,7 +384,8 @@ cancellation, CSV contents, citation validation, stream parsing for both
 provider formats, prompt scoping, the tour, marker clustering, multi-pack
 discovery and cross-pack links, great-circle arcs and projection, the worker
 pool sweep summary, the BM25 retriever, the tool protocol and its refusals, the
-sentence chunker, branch targets, and the command palette match. The last run is
+sentence chunker, branch targets, the command palette match, the ocean cost
+grid and its overlay, and the diffusion model's water barrier. The last run is
 in `docs/test-results.txt`.
 
 Screenshots and frame timing come from the same path:
@@ -382,8 +395,9 @@ Screenshots and frame timing come from the same path:
   --resolution 1600x900 -- --shot=/tmp/globe.png --shot-view=globe
 ```
 
-`--shot-view` accepts `boot`, `globe`, `map`, `museum`, `gallery`, `lab`, `guide` and `palette`. The run prints
-the renderer, GPU, window size, quality and frame timing, then quits.
+`--shot-view` accepts `boot`, `globe`, `map`, `museum`, `gallery`, `lab`, `guide`,
+`palette` and `overlay`. The run prints the renderer, GPU, window size, quality
+and frame timing, then quits.
 
 ### Measured on this machine
 
@@ -426,8 +440,9 @@ general.
 - The globe uses one 4096×2048 basemap, not level-of-detail tiles. Zooming past a
   regional view shows the texture resolution limit. Markers cluster by a lat/lon
   grid, not by screen-space distance.
-- The lab does not project simulation waves onto the globe, and the ocean mask
-  is not yet a traversal cost in the models.
+- The globe overlay draws the water-cost grid, not per-site model output. Only
+  the contact diffusion model reads the grid; the other two models have no
+  geography, so the overlay says nothing about their results.
 - Neural speech and model tool calling were tested with fixtures only: no local
   TTS server, no `piper` binary and no model server were available here.
 - The timeline shows claim windows, not a continuous record; it is a filter, not

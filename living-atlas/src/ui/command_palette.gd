@@ -108,6 +108,7 @@ func _refresh_entries() -> void:
 		{"id": "tour", "label": "Start the scripted tour", "hint": "Command"},
 		{"id": "contrast", "label": "Toggle high contrast", "hint": "Command"},
 		{"id": "diagnostics", "label": "Toggle the performance HUD", "hint": "Command"},
+		{"id": "sim_overlay", "label": "Toggle the simulation overlay on the globe", "hint": "Command"},
 	]:
 		_entries.append({"kind": "command", "id": str(command["id"]), "label": str(command["label"]),
 			"hint": str(command["hint"]), "payload": {}})
