@@ -1,0 +1,5 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: sh -c for d in /sys/class/rfkill/*; do echo "$d: name=$(cat "$d/name") type=$(cat "$d/type") soft=$(cat "$d/soft") hard=$(cat "$d/hard")"; done
+/sys/class/rfkill/rfkill0: name=hci0 type=bluetooth soft=0 hard=0
+/sys/class/rfkill/rfkill1: name=phy0 type=wlan soft=0 hard=0
+# exit: 0

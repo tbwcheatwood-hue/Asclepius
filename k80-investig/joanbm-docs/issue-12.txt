@@ -1,0 +1,48 @@
+--- 2026-03-27 | Bonmiuken | [closed] Black screen
+Hey, when I installed your GPU driver, it reported success and no errors, but when I restarted, the screen went black.
+
+--- comments:
+--- 2026-04-05 | joanbm | (comment)
+Hi! Some questions to try to narrow down the issue:
+- What is your GPU model? Did you ever have any luck with this card with Linux in the past?
+- What is your Linux distribution and desktop environment?
+- Do you get any output at all while booting the computer? Can you get to a TTY by pressing CTRL-ALT-F2 or a similar combination?
+- If you can get to a TTY (or connect via a method like SSH), can you get the output of the following commands?
+  - `dmesg`
+  - `journalctl -b`
+  - `nvidia-smi`
+
+(If you're having trouble getting your computer to boot at all, you may have luck adding `module_blacklist=nvidia` to your kernel command line when booting.)
+
+--- 2026-04-11 | Bonmiuken | (comment)
+'m using a GT 730 Kepler and it worked fine on Linux before with the 470 drivers. Right now I'm on Ubuntu 26.04 (dev branch) running Kernel 7.0-rc4 with GNOME. The boot process just hangs at the logo and the whole system freezes, so I can't even get to a TTY via Ctrl+Alt+F2. lol
+
+--- 2026-04-19 | joanbm | (comment)
+I installed the driver on Ubuntu 26.04 (GNOME) and ran into similar issues. I suspect it's [because Ubuntu 25.10+ dropped support for GNOME on Xorg](https://discourse.ubuntu.com/t/ubuntu-25-10-drops-support-for-gnome-on-xorg/62538/18). It also similarly froze on the Ubuntu logo and I could not switch to a TTY but just reboot via CTRL+ALT+DEL.
+
+I managed to make it bootable again by [booting Ubuntu into a root shell via recovery mode](https://wiki.ubuntu.com/RecoveryMode) and disabling GDM via:
+```sh
+mount -o remount,rw /
+rm /etc/systemd/system/display-manager.service
+sync
+```
+
+After this, I was able to reboot and log in to a TTY where I could [replace GNOME with XFCE following this guide](https://linuxconfig.org/how-to-disable-wayland-on-ubuntu-26-04), which was able to start successfully:
+
+<img width="1547" height="1238" alt="Image" src="https://github.com/user-attachments/assets/fe3e81bc-5100-4ada-ac95-51d640041fa3" />
+
+Given this, for Ubuntu 26.04+ it's likely going to be a better experience to go directly to Xubuntu/Lubuntu instead.
+
+(*) If disabling GDM doesn't help, I suggest going to GRUB and adding `module_blacklist=nvidia` should at least allow you to get to a TTY.
+
+--- 2026-04-29 | Bonmiuken | (comment)
+But if I install this Nvidia driver on Arch Linux, will it work? =)
+
+--- 2026-04-30 | joanbm | (comment)
+If you try to use GNOME on Arch Linux you will also hit problems since GNOME 49 removed  Xorg support.
+
+Both Ubuntu 26.04 & Arch Linux should work if you use a desktop environment that still supports Xorg, such as XFCE.
+
+--- 2026-05-06 | Bonmiuken | (comment)
+Thank you ! =))
+

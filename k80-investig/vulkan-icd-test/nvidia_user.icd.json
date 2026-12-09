@@ -1,0 +1,7 @@
+{
+    "file_format_version": "1.0.0",
+    "ICD": {
+        "library_path": "/home/livingroom/JAWBS/k80-investig/nvidia-src/libGLX_nvidia.so.470.256.02",
+        "api_version": "1.2.175"
+    }
+}

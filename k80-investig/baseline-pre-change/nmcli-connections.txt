@@ -1,0 +1,7 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: nmcli -t -f NAME,TYPE,DEVICE,AUTOCONNECT connection show
+netplan-enp10s0:802-3-ethernet:enp10s0:yes
+br-2e6a6097d584:bridge:br-2e6a6097d584:yes
+lo:loopback:lo:yes
+docker0:bridge:docker0:yes
+# exit: 0

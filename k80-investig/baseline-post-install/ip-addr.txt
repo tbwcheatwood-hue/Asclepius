@@ -1,0 +1,16 @@
+# date: 2026-11-24T13:14:46-05:00
+# command: ip -br addr
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+enp10s0          UP             10.0.0.18/24 fe80::365a:60ff:fe01:7dcd/64 
+wlp9s0           DOWN           
+docker0          DOWN           172.17.0.1/16 
+br-2e6a6097d584  UP             172.18.0.1/16 fe80::dced:e3ff:feb3:117b/64 
+vethf431786@if2  UP             fe80::8e6:ffff:fedd:d295/64 
+veth71bcfec@if2  UP             fe80::8048:6cff:fe7e:41a7/64 
+veth3fab40e@if2  UP             fe80::a891:80ff:fecc:468d/64 
+veth2cf5dbe@if2  UP             fe80::e0c6:28ff:fe09:f9cd/64 
+veth4fc551d@if2  UP             fe80::20e4:22ff:fea8:c698/64 
+vethfa432e3@if2  UP             fe80::7c2d:5bff:fef9:3665/64 
+vethaf92be0@if2  UP             fe80::4888:71ff:fe45:1d4/64 
+veth6839214@if2  UP             fe80::a035:94ff:fe08:6dd6/64 
+# exit: 0

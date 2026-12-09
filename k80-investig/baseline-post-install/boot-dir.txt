@@ -1,0 +1,20 @@
+# date: 2026-11-24T13:14:46-05:00
+# command: sh -c ls -la /boot; ls /lib/modules
+total 65748
+drwxr-xr-x  4 root root     4096 Nov 24 11:27 .
+drwxr-xr-x 20 root root     4096 Nov 24 10:35 ..
+-rw-------  1 root root 10892719 Nov  5 20:23 System.map-7.0.0-44-generic
+-rw-r--r--  1 root root   308652 Nov  5 20:23 config-7.0.0-44-generic
+drwxr-xr-x  3 root root     4096 Dec 31  1969 efi
+drwxr-xr-x  5 root root     4096 Nov 24 10:50 grub
+lrwxrwxrwx  1 root root       27 Nov 24 10:35 initrd.img -> initrd.img-7.0.0-44-generic
+-rw-------  1 root root 38426536 Nov 24 11:27 initrd.img-7.0.0-44-generic
+lrwxrwxrwx  1 root root       27 Nov 24 10:50 initrd.img.old -> initrd.img-7.0.0-44-generic
+-rw-r--r--  1 root root   156672 Nov 29  2025 mt86+ia32
+-rw-r--r--  1 root root   161280 Nov 29  2025 mt86+x64
+lrwxrwxrwx  1 root root       24 Nov 24 10:35 vmlinuz -> vmlinuz-7.0.0-44-generic
+-rw-------  1 root root 17357192 Nov  5 20:28 vmlinuz-7.0.0-44-generic
+lrwxrwxrwx  1 root root       24 Nov 24 10:50 vmlinuz.old -> vmlinuz-7.0.0-44-generic
+7.0.0-30-generic
+7.0.0-44-generic
+# exit: 0

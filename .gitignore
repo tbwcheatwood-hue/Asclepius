@@ -28,3 +28,7 @@ k80-investig/kernel-return-thunk-source/linux-v7.0/
 k80-investig-tools/vulkan_enum
 *.so
 *.ko
+
+# vendor installers and apt indices
+*.run
+Packages.xz

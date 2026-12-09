@@ -26,16 +26,20 @@ __all__ = [
     "Biquad",
     "band_response_db",
     "band_sections",
+    "band_stability",
     "bandpass",
     "combined_response_db",
     "first_order_highpass",
     "first_order_lowpass",
     "high_shelf",
     "highpass",
+    "is_stable",
     "low_shelf",
     "lowpass",
     "notch",
     "peaking",
+    "pole_radius",
+    "validate_section",
 ]
 
 
@@ -76,6 +80,51 @@ class Biquad:
         """Magnitude response in dB."""
         mag = np.abs(self.complex_response(freqs, rate))
         return 20.0 * np.log10(np.maximum(mag, 1e-12))
+
+
+#: A pole this close to the unit circle is treated as marginally stable.
+STABILITY_EPS = 1e-9
+
+
+def pole_radius(section: Biquad) -> float:
+    """Largest pole magnitude of a normalised section (``< 1`` means stable)."""
+    a1, a2 = section.a1, section.a2
+    disc = a1 * a1 - 4.0 * a2
+    if disc >= 0.0:
+        root = math.sqrt(disc)
+        return max(abs((-a1 + root) / 2.0), abs((-a1 - root) / 2.0))
+    return math.sqrt(max(abs(a2), 0.0))
+
+
+def is_stable(section: Biquad) -> bool:
+    """True when every coefficient is finite and both poles are inside the unit circle."""
+    if not all(math.isfinite(value) for value in section.coefficients()):
+        return False
+    if section.a0 == 0.0:
+        return False
+    return pole_radius(section) < 1.0 - STABILITY_EPS
+
+
+def validate_section(section: Biquad) -> list[str]:
+    """Problems that would make a section unusable or unstable (empty is good)."""
+    problems: list[str] = []
+    if not all(math.isfinite(value) for value in section.coefficients()):
+        problems.append("non-finite coefficient")
+    if section.a0 == 0.0:
+        problems.append("a0 is zero")
+    radius = pole_radius(section)
+    if radius >= 1.0 - STABILITY_EPS:
+        problems.append(f"unstable filter (pole radius {radius:.5f})")
+    return problems
+
+
+def band_stability(band: Band, rate: int = DEFAULT_SAMPLE_RATE) -> list[str]:
+    """Validation messages for every section a band expands to."""
+    problems: list[str] = []
+    for index, section in enumerate(band_sections(band, rate=rate)):
+        for problem in validate_section(section):
+            problems.append(f"section {index}: {problem}")
+    return problems
 
 
 def _normalise(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float) -> Biquad:

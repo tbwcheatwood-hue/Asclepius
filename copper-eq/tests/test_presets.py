@@ -120,3 +120,123 @@ def test_save_state_updates_state_name(manager: PresetManager) -> None:
     manager.save_state("Renamed", state)
     assert state.name == "Renamed"
     assert manager.load("Renamed").state.name == "Renamed"
+
+
+# --------------------------------------------------------------------------- #
+# Metadata, search and organisation
+# --------------------------------------------------------------------------- #
+
+
+def test_metadata_round_trip(manager: PresetManager) -> None:
+    manager.save_state("Studio", _state())
+    assert manager.set_category("Studio", "Headphones") is True
+    assert manager.set_favorite("Studio", True) is True
+    assert manager.set_description("Studio", "Warm tilt") is True
+    info = {entry.name: entry for entry in manager.entries()}
+    assert info["Studio"].category == "Headphones"
+    assert info["Studio"].favorite is True
+    assert info["Studio"].description == "Warm tilt"
+    assert info["Studio"].band_count == 2
+    assert info["Studio"].created > 0
+    loaded = manager.load("Studio")
+    assert loaded.category == "Headphones"
+    assert loaded.favorite is True
+
+
+def test_created_is_preserved_and_updated_refreshed(manager: PresetManager) -> None:
+    manager.ensure_directory()
+    path = manager.directory / "Legacy.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "name": "Legacy",
+                "created": 111.0,
+                "custom": [1, 2],
+                "meta": {"category": "DJ", "plugin": "x"},
+                "state": {"name": "Legacy", "bands": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    manager.save_state("Legacy", EQState(name="Legacy", preamp=-3.0))
+    data = json.loads(path.read_text())
+    assert data["created"] == pytest.approx(111.0)
+    assert data["updated"] > 0
+    assert data["custom"] == [1, 2]
+    assert data["meta"]["category"] == "DJ"
+    assert data["meta"]["plugin"] == "x"
+    assert manager.load("Legacy").state.preamp == pytest.approx(-3.0)
+
+
+def test_categories_and_search(manager: PresetManager) -> None:
+    manager.save_state("Neutral", EQState(name="Neutral"))
+    manager.save_state("Bassy", EQState(name="Bassy"))
+    manager.save_state("Bright", EQState(name="Bright"))
+    manager.set_category("Bassy", "Headphones")
+    manager.set_category("Bright", "Speakers")
+    manager.set_favorite("Bright", True)
+    assert manager.categories() == ["Headphones", "Speakers"]
+    assert [entry.name for entry in manager.search("head")] == ["Bassy"]
+    assert [entry.name for entry in manager.search("bright")] == ["Bright"]
+    assert len(manager.search("")) == 3
+    assert manager.search("nothing") == []
+
+
+def test_duplicate_and_rename_metadata(manager: PresetManager) -> None:
+    manager.save_state("One", _state())
+    manager.set_category("One", "Headphones")
+    assert manager.rename("One", "Two") is True
+    assert manager.exists("Two") and not manager.exists("One")
+    assert manager.load("Two").state.name == "Two"
+    assert manager.load("Two").category == "Headphones"
+    copy = manager.duplicate("Two", "Three")
+    assert copy == "Three"
+    assert manager.load("Three").state.bands[0].freq == pytest.approx(250.0)
+    assert manager.load("Three").category == "Headphones"
+    auto = manager.duplicate("Two")
+    assert auto == "Two copy"
+    assert manager.duplicate("Two", "Three") is None
+
+
+def test_invalid_names_are_rejected(manager: PresetManager) -> None:
+    manager.save_state("Ok", EQState(name="Ok"))
+    assert manager.rename("Ok", "   ") is False
+    assert manager.rename("Ok", "../..") is False
+    assert manager.duplicate("Ok", "   ") is None
+    assert manager.exists("Ok")
+    assert manager.rename("Missing", "Whatever") is False
+
+
+def test_backups_on_overwrite_and_delete(manager: PresetManager) -> None:
+    manager.save_state("Guard", EQState(name="Guard"))
+    manager.save_state("Guard", EQState(name="Guard", preamp=-6.0))
+    backups = manager.backups("Guard")
+    assert len(backups) == 1
+    first = json.loads(backups[0].read_text())
+    assert first["state"]["preamp"] == pytest.approx(0.0)
+    assert manager.delete("Guard") is True
+    assert len(manager.backups("Guard")) == 2
+    assert manager.backup_dir.name == ".backups"
+
+
+def test_backups_are_capped(manager: PresetManager) -> None:
+    manager.save_state("Loop", EQState(name="Loop"))
+    for index in range(24):
+        manager.save_state("Loop", EQState(name="Loop", preamp=float(index % 5)))
+    assert len(manager.backups("Loop")) <= 20
+
+
+def test_corrupt_presets_are_skipped(manager: PresetManager) -> None:
+    manager.ensure_directory()
+    (manager.directory / "Broken.json").write_text("{not json", encoding="utf-8")
+    (manager.directory / "List.json").write_text("[1, 2, 3]", encoding="utf-8")
+    manager.save_state("Good", EQState(name="Good"))
+    assert [entry.name for entry in manager.entries()] == ["Good"]
+    assert manager.names() == ["Broken", "Good", "List"]
+    assert manager.search("good")[0].band_count == 0
+
+
+def test_list_names_alias(manager: PresetManager) -> None:
+    manager.save_state("Alias", EQState(name="Alias"))
+    assert manager.list_names() == manager.names()

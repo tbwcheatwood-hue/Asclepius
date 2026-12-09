@@ -660,6 +660,10 @@ class StereoMeter(QWidget):
         self._hold_until = [0.0, 0.0]
         self._clip = [False, False]
         self._clip_since = [0.0, 0.0]
+        # configurable fall timings; the class constants stay the defaults
+        self._fall_rate = float(self.FALL_DB_PER_SECOND)
+        self._hold_seconds = float(self.HOLD_SECONDS)
+        self._clip_seconds = float(self.CLIP_SECONDS)
         self._clock = QElapsedTimer()
         self._clock.start()
         self._last_update = 0.0
@@ -685,15 +689,42 @@ class StereoMeter(QWidget):
             self._peak[index] = peak_db
             if peak_db >= self._hold[index]:
                 self._hold[index] = peak_db
-                self._hold_until[index] = now + self.HOLD_SECONDS
+                self._hold_until[index] = now + self._hold_seconds
             elif now > self._hold_until[index]:
-                self._hold[index] = max(peak_db, self._hold[index] - self.FALL_DB_PER_SECOND * delta)
+                self._hold[index] = max(peak_db, self._hold[index] - self._fall_rate * delta)
             if peak_db >= self.CLIP_DB:
                 self._clip[index] = True
                 self._clip_since[index] = now
-            elif self._clip[index] and now - self._clip_since[index] > self.CLIP_SECONDS:
+            elif self._clip[index] and now - self._clip_since[index] > self._clip_seconds:
                 self._clip[index] = False
         self.update()
+
+    # -- tuning ------------------------------------------------------------ #
+    def set_decay(self, db_per_second: float) -> None:
+        """How fast the peak-hold marker falls (dB per second)."""
+        self._fall_rate = _clamp(float(db_per_second), 1.0, 200.0)
+
+    def set_hold_seconds(self, seconds: float) -> None:
+        """How long a peak stays pinned before it starts falling."""
+        self._hold_seconds = _clamp(float(seconds), 0.0, 10.0)
+
+    def set_clip_hold(self, seconds: float) -> None:
+        """How long the clip LED latches after an over."""
+        self._clip_seconds = _clamp(float(seconds), 0.2, 10.0)
+
+    def reset_hold(self) -> None:
+        """Drop the hold markers back to the current RMS level."""
+        self._hold = list(self._rms)
+        self._hold_until = [0.0, 0.0]
+        self.update()
+
+    def levels(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """``((rms_l, rms_r), (peak_l, peak_r))`` in dBFS."""
+        return (self._rms[0], self._rms[1]), (self._peak[0], self._peak[1])
+
+    def hold_levels(self) -> tuple[float, float]:
+        """Current peak-hold marker per channel, in dBFS."""
+        return self._hold[0], self._hold[1]
 
     def set_orientation(self, vertical: bool) -> None:
         self._vertical = bool(vertical)
@@ -877,6 +908,97 @@ class StereoMeter(QWidget):
 # --------------------------------------------------------------------------- #
 
 
+class GainReductionMeter(QWidget):
+    """Horizontal limiter gain-reduction bar (0 to -24 dB).
+
+    ``set_reduction()`` takes the limiter's gain change in dB, i.e. ``0.0``
+    when the signal passes untouched and a negative value while it is being
+    pulled down.  The bar fills towards the right as more reduction is applied
+    and shows the current amount as text.
+    """
+
+    MAX_REDUCTION = 24.0
+
+    def __init__(self, title: str = "GR", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._title = title
+        self._reduction = 0.0
+        self.setMinimumSize(120, 26)
+        self.setMaximumHeight(34)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    # -- API --------------------------------------------------------------- #
+    def set_reduction(self, db: float) -> None:
+        try:
+            value = float(db)
+        except (TypeError, ValueError):
+            value = 0.0
+        if value != value:  # NaN
+            value = 0.0
+        self._reduction = _clamp(value, -self.MAX_REDUCTION, 0.0)
+        self.update()
+
+    def reduction(self) -> float:
+        """Current gain change in dB (negative while the limiter is working)."""
+        return self._reduction
+
+    def reset(self) -> None:
+        self.set_reduction(0.0)
+
+    def set_title(self, title: str) -> None:
+        self._title = title
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(180, 30)
+
+    # -- painting ---------------------------------------------------------- #
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setOpacity(1.0 if self.isEnabled() else 0.5)
+
+        rect = QRectF(self.rect())
+        painter.setFont(_ui_font(7.5, bold=True))
+        painter.setPen(qcolor("text_faint"))
+        painter.drawText(
+            QRectF(0.0, 0.0, 24.0, rect.height()),
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            self._title.upper(),
+        )
+
+        bar = QRectF(26.0, rect.height() / 2.0 - 4.0, max(20.0, rect.width() - 78.0), 8.0)
+        painter.setBrush(qcolor("surface_high"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(bar, 4.0, 4.0)
+
+        fraction = _clamp(-self._reduction / self.MAX_REDUCTION, 0.0, 1.0)
+        if fraction > 0.002:
+            fill = QRectF(bar.left(), bar.top(), bar.width() * fraction, bar.height())
+            gradient = QLinearGradient(bar.left(), bar.top(), bar.right(), bar.top())
+            gradient.setColorAt(0.0, qcolor("ok"))
+            gradient.setColorAt(0.6, qcolor("warn"))
+            gradient.setColorAt(1.0, qcolor("accent_bright"))
+            painter.setBrush(gradient)
+            painter.drawRoundedRect(fill, 4.0, 4.0)
+
+        # -3 / -6 / -12 dB reference ticks
+        painter.setPen(QPen(qcolor("border_strong"), 1.0))
+        for mark in (3.0, 6.0, 12.0):
+            x = bar.left() + bar.width() * (mark / self.MAX_REDUCTION)
+            painter.drawLine(QPointF(x, bar.top() - 2.0), QPointF(x, bar.bottom() + 2.0))
+
+        painter.setFont(mono_font(7.5))
+        painter.setPen(qcolor("text_dim") if self._reduction > -0.05 else qcolor("accent_bright"))
+        text = f"{self._reduction:5.1f} dB" if self._reduction < -0.05 else "  0.0 dB"
+        painter.drawText(
+            QRectF(rect.width() - 50.0, 0.0, 50.0, rect.height()),
+            int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+            text,
+        )
+        painter.end()
+
+
 class Led(QWidget):
     """A tiny status LED with a soft glow when lit."""
 
@@ -1027,6 +1149,7 @@ class ValueDisplay(QLabel):
 
 
 __all__ = [
+    "GainReductionMeter",
     "IconButton",
     "Knob",
     "Led",

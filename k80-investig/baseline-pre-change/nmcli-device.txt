@@ -1,0 +1,17 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status
+enp10s0:ethernet:connected:netplan-enp10s0
+br-2e6a6097d584:bridge:connected (externally):br-2e6a6097d584
+lo:loopback:connected (externally):lo
+docker0:bridge:connected (externally):docker0
+wlp9s0:wifi:disconnected:
+p2p-dev-wlp9s0:wifi-p2p:disconnected:
+veth2cf5dbe:ethernet:unmanaged:
+veth3fab40e:ethernet:unmanaged:
+veth4fc551d:ethernet:unmanaged:
+veth6839214:ethernet:unmanaged:
+veth71bcfec:ethernet:unmanaged:
+vethaf92be0:ethernet:unmanaged:
+vethf431786:ethernet:unmanaged:
+vethfa432e3:ethernet:unmanaged:
+# exit: 0

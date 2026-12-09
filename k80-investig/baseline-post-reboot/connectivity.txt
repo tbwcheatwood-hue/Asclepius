@@ -1,0 +1,6 @@
+# date: 2026-11-24T13:36:24-05:00
+# command: sh -c for u in http://archive.ubuntu.com/ubuntu/dists/ https://github.com/ https://us.download.nvidia.com/XFree86/Linux-x86_64/470.256.02/; do curl -sS -o /dev/null --max-time 15 -w "$u -> HTTP %{http_code} (%{time_total}s)\n" "$u"; done
+http://archive.ubuntu.com/ubuntu/dists/ -> HTTP 200 (0.234978s)
+https://github.com/ -> HTTP 200 (1.392439s)
+https://us.download.nvidia.com/XFree86/Linux-x86_64/470.256.02/ -> HTTP 404 (0.945907s)
+# exit: 0

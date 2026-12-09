@@ -1,9 +1,10 @@
-"""Event-driven PipeWire sink discovery.
+"""Event-driven PipeWire sink/source discovery.
 
 The UI needs to know which physical sinks exist so it can retarget the filter
-chain and apply a per-device preset.  Nothing here polls: :class:`DeviceWatcher`
-subscribes to ``pactl subscribe`` (or ``pw-mon -p`` as a fallback) and refreshes
-through a single debounced timer when a sink/server event arrives.
+chain and apply a per-device preset, and it needs to know about input devices
+so the metering panel can explain what is available.  Nothing here polls:
+:class:`DeviceWatcher` subscribes to ``pactl subscribe`` (or ``pw-mon -p`` as a
+fallback) and refreshes through a single debounced timer when an event arrives.
 
 All parsers are defensive on purpose: PipeWire's JSON changes between releases,
 objects can be missing ``info``/``props``/``params`` and ``pactl`` output is
@@ -22,8 +23,12 @@ from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 __all__ = [
     "DeviceWatcher",
     "SinkInfo",
+    "SourceInfo",
+    "classify_event_line",
     "parse_pactl_sinks",
+    "parse_pactl_sources",
     "parse_pw_dump",
+    "parse_pw_dump_sources",
     "parse_wpctl_status",
     "pick_hardware_sink",
 ]
@@ -35,30 +40,9 @@ COPPER_PREFIX = "copper_eq"
 COPPER_DESCRIPTION = "copper eq"
 
 _SINK_CLASS = "Audio/Sink"
+_SOURCE_CLASSES = ("Audio/Source", "Audio/Source/Virtual")
 _DEBOUNCE_MS = 250
-
-
-@dataclass(frozen=True, slots=True)
-class SinkInfo:
-    """One audio sink as reported by PipeWire or PulseAudio."""
-
-    id: int
-    name: str
-    description: str
-    nick: str = ""
-    media_class: str = _SINK_CLASS
-    priority: int = 0
-    is_hardware: bool = False
-    is_copper: bool = False
-
-    @property
-    def display_name(self) -> str:
-        return self.description or self.nick or self.name or f"sink {self.id}"
-
-    @property
-    def key(self) -> str:
-        """Stable identity used for per-device presets."""
-        return self.name or str(self.id)
+_START_TIMEOUT_MS = 800
 
 
 def _as_int(value: object, default: int = 0) -> int:
@@ -76,6 +60,21 @@ def _as_int(value: object, default: int = 0) -> int:
         return default
 
 
+def _as_float(value: object, default: float = 0.0) -> float:
+    try:
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return default
+        if isinstance(value, (int, float)):
+            return float(value)
+        if isinstance(value, str):
+            return float(value)
+        return default
+    except (TypeError, ValueError):
+        return default
+
+
 def _text(value: object, default: str = "") -> str:
     if value is None:
         return default
@@ -83,6 +82,139 @@ def _text(value: object, default: str = "") -> str:
         return str(value)
     except Exception:  # pragma: no cover - defensive
         return default
+
+
+def _truthy(value: object) -> bool:
+    """PipeWire serialises booleans as ``true``/``"true"``/``1``."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return _text(value).strip().lower() in ("true", "1", "yes", "on")
+
+
+@dataclass(frozen=True, slots=True)
+class SinkInfo:
+    """One audio sink as reported by PipeWire or PulseAudio."""
+
+    id: int
+    name: str
+    description: str
+    nick: str = ""
+    media_class: str = _SINK_CLASS
+    priority: int = 0
+    is_hardware: bool = False
+    is_copper: bool = False
+    # -- added detail, all optional so old constructions keep working ------ #
+    rate: int = 0
+    channels: int = 0
+    form_factor: str = ""
+    bus: str = ""
+    serial: str = ""
+    state: str = ""
+    is_bluetooth: bool = False
+    is_usb: bool = False
+    is_hdmi: bool = False
+    is_monitor: bool = False
+    is_default: bool = False
+    available: bool = True
+
+    @property
+    def display_name(self) -> str:
+        return self.description or self.nick or self.name or f"sink {self.id}"
+
+    @property
+    def key(self) -> str:
+        """Stable identity used for per-device presets."""
+        return self.name or str(self.id)
+
+    @property
+    def kind(self) -> str:
+        """Coarse transport label used for icons and grouping."""
+        if self.is_copper:
+            return "virtual"
+        if self.is_bluetooth:
+            return "bluetooth"
+        if self.is_usb:
+            return "usb"
+        if self.is_hdmi:
+            return "hdmi"
+        if self.bus:
+            return self.bus
+        return "analog" if self.is_hardware else "unknown"
+
+    @property
+    def active(self) -> bool:
+        """Whether the node is currently processing (not merely available)."""
+        return self.available and self.state.lower() == "running"
+
+    @property
+    def display_label(self) -> str:
+        """``Name · usb · 48 kHz · 2 ch`` for device lists."""
+        parts = [self.display_name]
+        if self.kind and self.kind != "unknown":
+            parts.append(self.kind)
+        if self.rate > 0:
+            parts.append(f"{self.rate / 1000:g} kHz")
+        if self.channels > 0:
+            parts.append(f"{self.channels} ch")
+        return " · ".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class SourceInfo:
+    """One capture device (microphone, monitor or virtual source)."""
+
+    id: int
+    name: str
+    description: str
+    nick: str = ""
+    media_class: str = "Audio/Source"
+    priority: int = 0
+    is_hardware: bool = False
+    is_monitor: bool = False
+    rate: int = 0
+    channels: int = 0
+    form_factor: str = ""
+    bus: str = ""
+    state: str = ""
+    is_bluetooth: bool = False
+    is_usb: bool = False
+    available: bool = True
+
+    @property
+    def display_name(self) -> str:
+        return self.description or self.nick or self.name or f"source {self.id}"
+
+    @property
+    def key(self) -> str:
+        return self.name or str(self.id)
+
+    @property
+    def kind(self) -> str:
+        if self.is_monitor:
+            return "monitor"
+        if self.is_bluetooth:
+            return "bluetooth"
+        if self.is_usb:
+            return "usb"
+        return self.bus or ("analog" if self.is_hardware else "unknown")
+
+    @property
+    def display_label(self) -> str:
+        parts = [self.display_name]
+        if self.kind and self.kind != "unknown":
+            parts.append(self.kind)
+        if self.rate > 0:
+            parts.append(f"{self.rate / 1000:g} kHz")
+        if self.channels > 0:
+            parts.append(f"{self.channels} ch")
+        return " · ".join(parts)
+
+
+# --------------------------------------------------------------------------- #
+# shared property interpretation
+# --------------------------------------------------------------------------- #
 
 
 def _looks_hardware(name: str, description: str, properties: dict[str, object]) -> bool:
@@ -99,8 +231,73 @@ def _looks_hardware(name: str, description: str, properties: dict[str, object]) 
     return any(marker in haystack for marker in ("alsa", "bluez", "usb audio", "hdmi"))
 
 
-def _sink_from_node(node: object) -> SinkInfo | None:
-    """Convert one ``pw-dump`` object into a :class:`SinkInfo` (or ``None``)."""
+def _transport(name: str, description: str, properties: dict[str, object]) -> dict[str, object]:
+    """Detect the physical transport of a node from its properties."""
+    haystack = f"{name} {description}".lower()
+    api = _text(properties.get("device.api")).lower()
+    bus = _text(properties.get("device.bus")).lower()
+    alsa_path = _text(properties.get("api.alsa.path")).lower()
+    bluetooth = (
+        name.startswith(("bluez_output", "bluez_input"))
+        or "bluez" in api
+        or bus in ("bluetooth", "bluez")
+        or any(str(key).startswith("api.bluez") for key in properties)
+    )
+    usb = "usb" in name.lower() or "usb" in alsa_path or bus == "usb"
+    hdmi = "hdmi" in haystack or "displayport" in haystack or bus in ("hdmi", "displayport")
+    if bluetooth:
+        bus = "bluetooth"
+    elif usb:
+        bus = "usb"
+    elif hdmi:
+        bus = "hdmi"
+    return {
+        "bus": bus,
+        "is_bluetooth": bluetooth,
+        "is_usb": usb and not bluetooth,
+        "is_hdmi": hdmi and not bluetooth and not usb,
+        "form_factor": _text(properties.get("device.form_factor")).lower()
+        or _text(properties.get("device.profile.description")).lower(),
+        "serial": _text(properties.get("api.bluez5.address"))
+        or _text(properties.get("device.serial"))
+        or _text(properties.get("alsa.card_name")),
+    }
+
+
+def _rate_and_channels(info: dict[str, object], properties: dict[str, object]) -> tuple[int, int]:
+    """Read the negotiated format, falling back to node properties."""
+    rate = _as_int(properties.get("audio.rate"), 0)
+    channels = _as_int(properties.get("audio.channels"), 0)
+    params = info.get("params")
+    if isinstance(params, dict):
+        for key in ("Format", "EnumFormat"):
+            entries = params.get(key)
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                fmt = entry.get("format")
+                if not isinstance(fmt, dict):
+                    continue
+                rate = _as_int(fmt.get("rate"), rate)
+                channels = _as_int(fmt.get("channels"), channels)
+                if rate or channels:
+                    return rate, channels
+    return rate, channels
+
+
+def _is_monitor_node(name: str, properties: dict[str, object]) -> bool:
+    return (
+        name.endswith(".monitor")
+        or ".monitor" in name
+        or _truthy(properties.get("stream.monitor"))
+        or _truthy(properties.get("monitor.channel-volumes"))
+    )
+
+
+def _node_info(node: object) -> tuple[dict[str, object], dict[str, object], str] | None:
+    """Return ``(info, props, state)`` for a node object, or ``None``."""
     if not isinstance(node, dict):
         return None
     if node.get("type") != "PipeWire:Interface:Node":
@@ -111,6 +308,17 @@ def _sink_from_node(node: object) -> SinkInfo | None:
     properties = info.get("props")
     if not isinstance(properties, dict):
         properties = {}
+    return info, properties, _text(info.get("state")).lower()
+
+
+def _sink_from_node(node: object) -> SinkInfo | None:
+    """Convert one ``pw-dump`` object into a :class:`SinkInfo` (or ``None``)."""
+    if not isinstance(node, dict):
+        return None
+    parsed = _node_info(node)
+    if parsed is None:
+        return None
+    info, properties, state = parsed
     media_class = _text(properties.get("media.class"))
     if media_class != _SINK_CLASS:
         return None
@@ -123,6 +331,8 @@ def _sink_from_node(node: object) -> SinkInfo | None:
         properties.get("priority.session"),
         _as_int(properties.get("priority.driver"), 0),
     )
+    rate, channels = _rate_and_channels(info, properties)
+    transport = _transport(name, description, properties)
     return SinkInfo(
         id=_as_int(node.get("id"), 0),
         name=name or f"node-{_as_int(node.get('id'), 0)}",
@@ -132,7 +342,68 @@ def _sink_from_node(node: object) -> SinkInfo | None:
         priority=priority,
         is_hardware=False if is_copper else _looks_hardware(name, description, properties),
         is_copper=is_copper,
+        rate=rate,
+        channels=channels,
+        form_factor=_text(transport["form_factor"]),
+        bus=_text(transport["bus"]),
+        serial=_text(transport["serial"]),
+        state=state,
+        is_bluetooth=bool(transport["is_bluetooth"]),
+        is_usb=bool(transport["is_usb"]),
+        is_hdmi=bool(transport["is_hdmi"]),
+        is_monitor=_is_monitor_node(name, properties),
+        available=state not in ("error",),
     )
+
+
+def _source_from_node(node: object) -> SourceInfo | None:
+    """Convert one ``pw-dump`` object into a :class:`SourceInfo` (or ``None``)."""
+    if not isinstance(node, dict):
+        return None
+    parsed = _node_info(node)
+    if parsed is None:
+        return None
+    info, properties, state = parsed
+    media_class = _text(properties.get("media.class"))
+    if media_class not in _SOURCE_CLASSES:
+        return None
+    name = _text(properties.get("node.name"))
+    description = _text(properties.get("node.description")) or _text(properties.get("node.nick"))
+    rate, channels = _rate_and_channels(info, properties)
+    transport = _transport(name, description, properties)
+    return SourceInfo(
+        id=_as_int(node.get("id"), 0),
+        name=name or f"node-{_as_int(node.get('id'), 0)}",
+        description=description,
+        nick=_text(properties.get("node.nick")),
+        media_class=media_class,
+        priority=_as_int(properties.get("priority.session"), 0),
+        is_hardware=_looks_hardware(name, description, properties),
+        is_monitor=_is_monitor_node(name, properties),
+        rate=rate,
+        channels=channels,
+        form_factor=_text(transport["form_factor"]),
+        bus=_text(transport["bus"]),
+        state=state,
+        is_bluetooth=bool(transport["is_bluetooth"]),
+        is_usb=bool(transport["is_usb"]),
+        available=state not in ("error",),
+    )
+
+
+def _payload(data: str | bytes | list | dict | None) -> list | None:
+    if data is None:
+        return None
+    if isinstance(data, (str, bytes)):
+        try:
+            payload = json.loads(data)
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
+            return None
+    else:
+        payload = data
+    if isinstance(payload, dict):
+        payload = payload.get("objects") or payload.get("data") or []
+    return payload if isinstance(payload, list) else None
 
 
 def _dedupe(sinks: list[SinkInfo]) -> list[SinkInfo]:
@@ -143,24 +414,27 @@ def _dedupe(sinks: list[SinkInfo]) -> list[SinkInfo]:
             continue
         seen.add(sink.key)
         unique.append(sink)
-    unique.sort(key=lambda sink: (-sink.priority, sink.key))
+    unique.sort(key=lambda sink: (not sink.available, -sink.priority, sink.key))
+    return unique
+
+
+def _dedupe_sources(sources: list[SourceInfo]) -> list[SourceInfo]:
+    seen: set[str] = set()
+    unique: list[SourceInfo] = []
+    for source in sources:
+        if source.key in seen:
+            continue
+        seen.add(source.key)
+        unique.append(source)
+    # Monitors last: they are useful for metering but never a default input.
+    unique.sort(key=lambda src: (src.is_monitor, not src.available, -src.priority, src.key))
     return unique
 
 
 def parse_pw_dump(data: str | list | dict | None) -> list[SinkInfo]:
     """Parse ``pw-dump`` output into sinks.  Never raises."""
-    if data is None:
-        return []
-    if isinstance(data, (str, bytes)):
-        try:
-            payload = json.loads(data)
-        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
-            return []
-    else:
-        payload = data
-    if isinstance(payload, dict):
-        payload = payload.get("objects") or payload.get("data") or []
-    if not isinstance(payload, list):
+    payload = _payload(data)
+    if payload is None:
         return []
     sinks: list[SinkInfo] = []
     for node in payload:
@@ -173,15 +447,46 @@ def parse_pw_dump(data: str | list | dict | None) -> list[SinkInfo]:
     return _dedupe(sinks)
 
 
+def parse_pw_dump_sources(data: str | list | dict | None) -> list[SourceInfo]:
+    """Parse ``pw-dump`` output into capture sources.  Never raises."""
+    payload = _payload(data)
+    if payload is None:
+        return []
+    sources: list[SourceInfo] = []
+    for node in payload:
+        try:
+            source = _source_from_node(node)
+        except Exception:  # pragma: no cover - absolute last resort
+            continue
+        if source is not None:
+            sources.append(source)
+    return _dedupe_sources(sources)
+
+
 _PACTL_SINK_RE = re.compile(r"^Sink #(\d+)\s*$")
+_PACTL_SOURCE_RE = re.compile(r"^Source #(\d+)\s*$")
 _PACTL_PROP_RE = re.compile(r'^\s+([\w.\-]+)\s*=\s*(.*)$')
 
 
 def parse_pactl_sinks(text: str | None) -> list[SinkInfo]:
     """Parse ``pactl list sinks`` into sinks.  Never raises."""
+    return _parse_pactl_objects(text, _PACTL_SINK_RE, sink=True)  # type: ignore[return-value]
+
+
+def parse_pactl_sources(text: str | None) -> list[SourceInfo]:
+    """Parse ``pactl list sources`` into sources.  Never raises."""
+    return _parse_pactl_objects(text, _PACTL_SOURCE_RE, sink=False)  # type: ignore[return-value]
+
+
+def _parse_pactl_objects(
+    text: str | None,
+    header: re.Pattern[str],
+    *,
+    sink: bool,
+) -> list[SinkInfo] | list[SourceInfo]:
     if not text:
         return []
-    sinks: list[SinkInfo] = []
+    objects: list = []
     current: dict[str, object] | None = None
     in_properties = False
 
@@ -198,25 +503,65 @@ def parse_pactl_sinks(text: str | None) -> list[SinkInfo]:
         lowered = f"{name} {description}".lower()
         is_copper = name.startswith(COPPER_PREFIX) or COPPER_DESCRIPTION in lowered
         flags = _text(current.get("flags")).upper()
-        hardware = (
-            "HARDWARE" in flags
-            or _looks_hardware(name, description, properties)
+        hardware = "HARDWARE" in flags or _looks_hardware(name, description, properties)
+        transport = _transport(name, description, properties)
+        object_id = _as_int(current.get("id"), 0)
+        nick = _text(properties.get("node.nick"))
+        priority = _as_int(properties.get("node.priority.session"), 0)
+        rate = _as_int(properties.get("sample.specification.rate"), 0) or _as_int(
+            properties.get("audio.rate"), 0
         )
-        sinks.append(
-            SinkInfo(
-                id=_as_int(current.get("id"), 0),
-                name=name,
-                description=description,
-                nick=_text(properties.get("node.nick")),
-                media_class=_SINK_CLASS,
-                priority=_as_int(properties.get("node.priority.session"), 0),
-                is_hardware=False if is_copper else hardware,
-                is_copper=is_copper,
+        channels = _as_int(properties.get("audio.channels"), 0)
+        form_factor = _text(transport["form_factor"])
+        bus = _text(transport["bus"])
+        state = _text(current.get("state")).lower()
+        is_bluetooth = bool(transport["is_bluetooth"])
+        is_usb = bool(transport["is_usb"])
+        if sink:
+            objects.append(
+                SinkInfo(
+                    id=object_id,
+                    name=name,
+                    description=description,
+                    nick=nick,
+                    media_class=_SINK_CLASS,
+                    priority=priority,
+                    is_hardware=False if is_copper else hardware,
+                    is_copper=is_copper,
+                    rate=rate,
+                    channels=channels,
+                    form_factor=form_factor,
+                    bus=bus,
+                    state=state,
+                    is_bluetooth=is_bluetooth,
+                    is_usb=is_usb,
+                    is_hdmi=bool(transport["is_hdmi"]),
+                )
             )
-        )
+        else:
+            objects.append(
+                SourceInfo(
+                    id=object_id,
+                    name=name,
+                    description=description,
+                    nick=nick,
+                    media_class="Audio/Source",
+                    priority=priority,
+                    is_hardware=hardware,
+                    is_monitor="monitor" in lowered or name.endswith(".monitor"),
+                    rate=rate,
+                    channels=channels,
+                    form_factor=form_factor,
+                    bus=bus,
+                    state=state,
+                    is_bluetooth=is_bluetooth,
+                    is_usb=is_usb,
+                )
+            )
 
     for raw_line in text.splitlines():
-        match = _PACTL_SINK_RE.match(raw_line.strip())
+        stripped = raw_line.strip()
+        match = header.match(stripped)
         if match:
             flush()
             current = {"id": match.group(1), "properties": {}}
@@ -224,7 +569,6 @@ def parse_pactl_sinks(text: str | None) -> list[SinkInfo]:
             continue
         if current is None:
             continue
-        stripped = raw_line.strip()
         if not stripped:
             continue
         if stripped.startswith("Properties:"):
@@ -246,9 +590,13 @@ def parse_pactl_sinks(text: str | None) -> list[SinkInfo]:
             current["description"] = stripped.split(":", 1)[1].strip()
         elif stripped.startswith("Flags:"):
             current["flags"] = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("State:"):
+            current["state"] = stripped.split(":", 1)[1].strip()
 
     flush()
-    return _dedupe(sinks)
+    if sink:
+        return _dedupe(list(objects))
+    return _dedupe_sources(list(objects))
 
 
 def parse_wpctl_status(text: str | None) -> dict[str, object]:
@@ -284,8 +632,9 @@ def parse_wpctl_status(text: str | None) -> dict[str, object]:
 def pick_hardware_sink(sinks: list[SinkInfo], preferred: str | None = None) -> SinkInfo | None:
     """Choose the physical sink the chain should feed.
 
-    An explicitly *preferred* name always wins, then the highest priority
-    non-copper sink, then any non-copper sink.
+    An explicitly *preferred* name always wins (the user picked it), then the
+    best available non-copper, non-monitor sink: hardware nodes first, higher
+    session priority next, and running/idle nodes over suspended ones.
     """
     if not sinks:
         return None
@@ -293,25 +642,56 @@ def pick_hardware_sink(sinks: list[SinkInfo], preferred: str | None = None) -> S
         for sink in sinks:
             if sink.name == preferred or sink.key == preferred:
                 return sink
-    hardware = [sink for sink in sinks if not sink.is_copper]
-    if not hardware:
+    candidates = [sink for sink in sinks if not sink.is_copper and not sink.is_monitor]
+    if not candidates:
         return None
-    return max(hardware, key=lambda sink: (sink.is_hardware, sink.priority))
+    ranked = sorted(
+        candidates,
+        key=lambda sink: (
+            not sink.available,
+            not sink.is_hardware,
+            sink.state.lower() == "suspended",
+            -sink.priority,
+            sink.key,
+        ),
+    )
+    return ranked[0]
+
+
+_EVENT_RE = re.compile(r"event '[^']*' on ([a-z][a-z-]*)", re.IGNORECASE)
+
+
+def classify_event_line(line: str) -> str | None:
+    """Classify one ``pactl subscribe`` line: ``sink``/``source``/``server``.
+
+    Returns ``None`` for anything else (including malformed or localised text)
+    so the watcher can ignore it safely.
+    """
+    if not line:
+        return None
+    match = _EVENT_RE.search(line.strip().lower())
+    if not match:
+        return None
+    kind = match.group(1)
+    return kind if kind in ("sink", "source", "server") else None
 
 
 class DeviceWatcher(QObject):
-    """Watch PipeWire sinks without polling.
+    """Watch PipeWire sinks and sources without polling.
 
-    ``sinksChanged`` carries ``list[SinkInfo]`` and ``defaultSinkChanged`` the
-    :class:`SinkInfo` (or ``None``) that is currently the default output.
+    ``sinksChanged`` carries ``list[SinkInfo]``, ``sourcesChanged`` carries
+    ``list[SourceInfo]`` and ``defaultSinkChanged`` the :class:`SinkInfo` (or
+    ``None``) that is currently the default output.
     """
 
     sinksChanged = Signal(list)
+    sourcesChanged = Signal(list)
     defaultSinkChanged = Signal(object)
 
     def __init__(self, parent=None, *, debounce_ms: int = _DEBOUNCE_MS) -> None:
         super().__init__(parent)
         self._sinks: list[SinkInfo] = []
+        self._sources: list[SourceInfo] = []
         self._default: SinkInfo | None = None
         self._event_process: QProcess | None = None
         self._dump_process: QProcess | None = None
@@ -326,7 +706,7 @@ class DeviceWatcher(QObject):
 
     # -- lifecycle --------------------------------------------------------- #
     def start(self) -> None:
-        """Start listening for sink events (idempotent)."""
+        """Start listening for sink/source events (idempotent)."""
         if self._running:
             return
         self._running = True
@@ -339,7 +719,7 @@ class DeviceWatcher(QObject):
         process.readyReadStandardOutput.connect(self._on_event_data)
         process.finished.connect(self._on_event_process_finished)
         process.start("pactl", ["subscribe"])
-        if not process.waitForStarted(1500):
+        if not process.waitForStarted(_START_TIMEOUT_MS):
             process.deleteLater()
             self._start_pw_mon_fallback()
             return
@@ -354,7 +734,7 @@ class DeviceWatcher(QObject):
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.readyReadStandardOutput.connect(self._on_pw_mon_data)
         process.start("pw-mon", ["-p"])
-        if process.waitForStarted(1500):
+        if process.waitForStarted(_START_TIMEOUT_MS):
             self._event_process = process
         else:
             process.deleteLater()
@@ -364,14 +744,34 @@ class DeviceWatcher(QObject):
         if self._running:
             self._timer.start(1000)
 
+    def handle_event_text(self, text: str) -> bool:
+        """Schedule a refresh when *text* contains a relevant event.
+
+        Split out from the QProcess slot so the event contract can be tested
+        without a live PulseAudio server.
+        """
+        relevant = False
+        for line in (text or "").splitlines():
+            kind = classify_event_line(line)
+            if kind in ("sink", "source", "server"):
+                relevant = True
+                break
+        if relevant and self._running:
+            self._timer.start()
+            return True
+        return False
+
     def _on_event_data(self) -> None:
         process = self._event_process
         if process is None:
             return
-        data = bytes(process.readAllStandardOutput().data()).lower()
-        if not data:
+        data = bytes(process.readAllStandardOutput().data()).decode("utf-8", "replace")
+        if self.handle_event_text(data):
             return
-        if b"sink" in data or b"server" in data or b"node" in data:
+        # pulseaudio emits "Event 'change' on sink #1"; pw-mon does not, so a
+        # generic node/device mention still triggers a debounced refresh.
+        lowered = data.lower()
+        if self._running and ("node" in lowered or "device" in lowered):
             self._timer.start()
 
     def _on_pw_mon_data(self) -> None:
@@ -393,14 +793,15 @@ class DeviceWatcher(QObject):
                 continue
             try:
                 process.kill()
-                process.waitForFinished(500)
+                process.waitForFinished(300)
             except RuntimeError:  # pragma: no cover - already deleted
                 pass
             process.deleteLater()
+        self._pending = False
 
     # -- discovery --------------------------------------------------------- #
     def refresh(self) -> None:
-        """Read the current sink list (debounced by the watcher)."""
+        """Read the current sink/source list (debounced by the watcher)."""
         if not self._running:
             return
         if self._dump_process is not None:
@@ -409,7 +810,7 @@ class DeviceWatcher(QObject):
         process = QProcess(self)
         process.finished.connect(self._on_dump_finished)
         process.start("pw-dump", [])
-        if not process.waitForStarted(1500):
+        if not process.waitForStarted(_START_TIMEOUT_MS):
             process.deleteLater()
             self._read_pactl_fallback()
             return
@@ -423,18 +824,19 @@ class DeviceWatcher(QObject):
             text = bytes(process.readAllStandardOutput().data()).decode("utf-8", "replace")
             process.deleteLater()
         sinks = parse_pw_dump(text)
+        sources = parse_pw_dump_sources(text)
         if not sinks:
             self._read_pactl_fallback()
             return
-        self._finish_refresh(sinks)
+        self._finish_refresh(sinks, sources)
 
     def _read_pactl_fallback(self) -> None:
         process = QProcess(self)
         process.finished.connect(self._on_pactl_finished)
         process.start("pactl", ["list", "sinks"])
-        if not process.waitForStarted(1500):
+        if not process.waitForStarted(_START_TIMEOUT_MS):
             process.deleteLater()
-            self._finish_refresh([])
+            self._finish_refresh([], [])
             return
         self._dump_process = process
 
@@ -445,18 +847,23 @@ class DeviceWatcher(QObject):
         if process is not None:
             text = bytes(process.readAllStandardOutput().data()).decode("utf-8", "replace")
             process.deleteLater()
-        self._finish_refresh(parse_pactl_sinks(text))
+        self._finish_refresh(parse_pactl_sinks(text), [])
 
-    def _finish_refresh(self, sinks: list[SinkInfo]) -> None:
+    def _finish_refresh(
+        self, sinks: list[SinkInfo], sources: list[SourceInfo] | None = None
+    ) -> None:
         self._sinks = sinks
         self.sinksChanged.emit(list(sinks))
+        if sources is not None:
+            self._sources = sources
+            self.sourcesChanged.emit(list(sources))
         self._read_default_sink()
 
     def _read_default_sink(self) -> None:
         process = QProcess(self)
         process.finished.connect(self._on_default_finished)
         process.start("pactl", ["get-default-sink"])
-        if not process.waitForStarted(1500):
+        if not process.waitForStarted(_START_TIMEOUT_MS):
             process.deleteLater()
             self._set_default(None)
             return
@@ -482,5 +889,11 @@ class DeviceWatcher(QObject):
     def current_sinks(self) -> list[SinkInfo]:
         return list(self._sinks)
 
+    def current_sources(self) -> list[SourceInfo]:
+        return list(self._sources)
+
     def current_default(self) -> SinkInfo | None:
         return self._default
+
+    def is_running(self) -> bool:
+        return self._running

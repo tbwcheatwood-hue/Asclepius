@@ -1,0 +1,4 @@
+# date: 2026-11-24T12:32:47-05:00
+# command: sh -c command -v nvidia-smi || echo "nvidia-smi not installed"
+nvidia-smi not installed
+# exit: 0

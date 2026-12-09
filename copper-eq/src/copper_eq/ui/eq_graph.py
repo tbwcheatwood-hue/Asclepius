@@ -37,6 +37,7 @@ from ..model import (
     Band,
     EQState,
     clamp,
+    snap_frequency,
 )
 from .theme import COLORS, qcolor
 
@@ -119,11 +120,34 @@ class _LockedViewBox(pg.ViewBox):
         return QPoint(int(position.x()), int(position.y()))
 
     def _scene_pos(self, event: Any) -> QPointF:
+        # QGraphicsSceneMouseEvent positions are already in scene space; the
+        # widget-level QMouseEvent (hover) needs mapping through the view.
+        scene_pos = getattr(event, "scenePos", None)
+        if callable(scene_pos):
+            return QPointF(scene_pos())
         return self.mapToScene(self._local_pos(event))
+
+    def _global_pos(self, event: Any) -> QPoint:
+        """Screen position of a press, for either event flavour.
+
+        ``QGraphicsSceneMouseEvent`` exposes ``screenPos()``; only widget-level
+        ``QMouseEvent`` has ``globalPosition()``/``globalPos()``.
+        """
+        screen_pos = getattr(event, "screenPos", None)
+        if callable(screen_pos):
+            point = screen_pos()
+            return point.toPoint() if isinstance(point, QPointF) else QPoint(point)
+        global_pos = getattr(event, "globalPosition", None)
+        if callable(global_pos):
+            return global_pos().toPoint()
+        legacy_pos = getattr(event, "globalPos", None)
+        if callable(legacy_pos):
+            return QPoint(legacy_pos())
+        return QPoint(0, 0)
 
     # -- events ---------------------------------------------------------- #
     def mousePressEvent(self, event: Any) -> None:
-        global_pos = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+        global_pos = self._global_pos(event)
         if self._canvas._handle_press(self._scene_pos(event), event.button(), global_pos):
             event.accept()
             return
@@ -131,6 +155,12 @@ class _LockedViewBox(pg.ViewBox):
 
     def mouseMoveEvent(self, event: Any) -> None:
         if self._canvas._handle_move(self._scene_pos(event)):
+            event.accept()
+            return
+        event.ignore()
+
+    def mouseDoubleClickEvent(self, event: Any) -> None:
+        if self._canvas._handle_double_click(self._scene_pos(event)):
             event.accept()
             return
         event.ignore()
@@ -158,6 +188,7 @@ class EQGraphCanvas(pg.PlotWidget):
     bandQChanged = Signal(str, float)
     bandSelected = Signal(str)
     bandContextMenu = Signal(str, object)
+    bandAddRequested = Signal(float, float)
 
     def __init__(self, parent: Any = None) -> None:
         self._state = EQState()
@@ -169,6 +200,7 @@ class EQGraphCanvas(pg.PlotWidget):
         self._drag_id = ""
         self._drag_offset = QPointF(0.0, 0.0)
         self._spectrum_visible = True
+        self._snap = False
         self._view = _LockedViewBox(self)
         super().__init__(parent=parent, viewBox=self._view, background=COLORS["bg"])
 
@@ -521,6 +553,8 @@ class EQGraphCanvas(pg.PlotWidget):
                 return False
             view_pos = self._view_pos(scene_pos)
             new_freq = _x2f(view_pos.x() + self._drag_offset.x())
+            if self._snap:
+                new_freq = snap_frequency(new_freq)
             band.freq = new_freq
             if band.type.uses_gain:
                 gain = clamp(view_pos.y() + self._drag_offset.y(), GAIN_MIN, GAIN_MAX)
@@ -533,6 +567,28 @@ class EQGraphCanvas(pg.PlotWidget):
         band = self._band_at(scene_pos)
         self._set_hover(band, scene_pos)
         return band is not None
+
+    def _handle_double_click(self, scene_pos: QPointF) -> bool:
+        """Double-click on empty graph space adds a band at that point."""
+        if self._band_at(scene_pos) is not None:
+            return False
+        view_pos = self._view_pos(scene_pos)
+        freq = _x2f(view_pos.x())
+        if self._snap:
+            freq = snap_frequency(freq)
+        gain = clamp(view_pos.y(), GAIN_MIN, GAIN_MAX)
+        self.bandAddRequested.emit(float(freq), round(float(gain), 2))
+        return True
+
+    # ------------------------------------------------------------------ #
+    # snapping
+    # ------------------------------------------------------------------ #
+    def set_snap(self, enabled: bool) -> None:
+        """Snap dragged/added frequencies to a 1/24 octave grid."""
+        self._snap = bool(enabled)
+
+    def snap_enabled(self) -> bool:
+        return self._snap
 
     def _handle_release(self) -> None:
         self._drag_id = ""

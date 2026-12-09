@@ -1,0 +1,31 @@
+# date: 2026-11-24T13:14:46-05:00
+# command: journalctl -b -p err --no-pager --no-hostname
+Nov 24 10:43:47 kernel: KHO: Failed to reserve lowmem scratch buffer
+Nov 24 10:43:47 kernel: RDSEED32 is broken. Disabling the corresponding CPUID bit.
+Nov 24 10:43:47 kernel: nvme nvme0: failed to set APST feature (2)
+Nov 24 10:43:52 kernel: nouveau 0000:03:00.0: unknown chipset (0f22d0a1)
+Nov 24 10:43:52 kernel: nouveau 0000:04:00.0: unknown chipset (0f22d0a1)
+Nov 24 10:43:52 kernel: snd_hda_intel 0000:73:00.6: no codecs found!
+Nov 24 10:43:54 kernel: debugfs: 'simulate_fw_crash' already exists in 'pci-0000:09:00.0'
+Nov 24 10:43:54 kernel: debugfs: 'device_dp_stats' already exists in 'pci-0000:09:00.0'
+Nov 24 10:49:35 gdm-password][9044]: gkr-pam: unable to locate daemon control file
+Nov 24 12:55:50 kernel: NVRM: loading NVIDIA UNIX x86_64 Kernel Module  470.256.02  Thu May  2 14:37:44 UTC 2024
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:2277:28
+Nov 24 13:07:49 kernel: index 0 is out of range for type 'uvm_gpu_chunk_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:1953:44
+Nov 24 13:07:49 kernel: index 0 is out of range for type 'uvm_gpu_chunk_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:674:68
+Nov 24 13:07:49 kernel: index 0 is out of range for type 'uvm_gpu_chunk_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:1959:63
+Nov 24 13:07:49 kernel: index 1 is out of range for type 'uvm_gpu_chunk_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_mmu.c:392:51
+Nov 24 13:07:49 kernel: index 2048 is out of range for type 'uvm_page_directory_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_mmu.c:406:17
+Nov 24 13:07:49 kernel: index 1216 is out of range for type 'uvm_page_directory_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:2515:71
+Nov 24 13:07:49 kernel: index 0 is out of range for type 'uvm_gpu_chunk_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:756:45
+Nov 24 13:07:49 kernel: index 0 is out of range for type 'uvm_gpu_chunk_t *[*]'
+Nov 24 13:07:49 kernel: UBSAN: array-index-out-of-bounds in nvidia-uvm/uvm_pmm_gpu.c:783:39
+Nov 24 13:07:49 kernel: index 0 is out of range for type 'uvm_gpu_chunk_t *[*]'
+# exit: 0
