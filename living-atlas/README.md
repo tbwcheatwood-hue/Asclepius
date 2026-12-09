@@ -1,13 +1,14 @@
 # Living Atlas
 
-A native desktop app: a GPU-rendered world atlas, a museum gallery with one
-documented object, and a cultural-evolution lab. One Pacific exhibit is built
-end to end. Everything works with the internet and every model server off.
+A native desktop app: a GPU-rendered world atlas, a museum gallery with a 3D
+stage, and a cultural-evolution lab. Four region packs ship with it: the
+Pacific, the Silk Road, the Bronze Age Mediterranean and the Andes. Everything
+works with the internet and every model server off.
 
 - Engine: **Godot 4.7.2-stable**, typed GDScript, Forward+ renderer.
 - Platform verified here: **Linux** (X11/Wayland), NVIDIA RTX 3050 and an AMD
   Radeon integrated GPU.
-- Tests: **179 checks, 0 failures** (`docs/test-results.txt`).
+- Tests: **355 checks, 0 failures** (`docs/test-results.txt`).
 - No web view, no browser, no network call at start.
 
 ![The globe](docs/shots/globe.png)
@@ -52,12 +53,12 @@ download is the only large file; the two media files are already in `assets/`.
 
 | Part | What it does | Where |
 | --- | --- | --- |
-| Globe | Earth with day/night, atmosphere, orbit camera, fly-to, search, list view, clustered markers, scrubbable BCE/CE timeline, region and topic filters | `src/globe/` |
-| Gallery | One documented object in a lit inspection station, three hotspots, provenance and rights, reduced-motion route | `src/museum/` |
-| Lab | Three deterministic models, seed control, baseline comparison, CSV export, runs off the main thread | `src/lab/` |
-| Guide | LM Studio, Ollama and OpenAI behind one interface, streaming, cancel, timeout, citation guard, scripted tour with captions | `src/guide/` |
-| Content | One versioned exhibit pack with sources, locators, confidence, competing views and gaps, plus a validator | `content/`, `src/core/` |
-| Shell | ID-based router, one exhibit context, local state, quality presets, renderer diagnostics | `src/app/`, `src/core/` |
+| Globe | Earth with relief, clouds, day/night and atmosphere shaders, great-circle route arcs, fly-to, search, clustered markers, scrubbable BCE/CE timeline, filters, and a synced 2D flat map | `src/globe/` |
+| Gallery | 3D stage (a `.glb` model when a pack has one, a procedural plinth when not), turntable, hotspots, image carousel, provenance drawer, scale bar, side-by-side comparison | `src/museum/` |
+| Lab | Three deterministic models, seed control and baseline, a threaded seed sweep with min/mean/max bands, presets, CSV and JSON export, chart PNG | `src/lab/` |
+| Guide | LM Studio, Ollama and OpenAI behind one interface, streaming, cancel, timeout, citation guard, offline BM25 index, validated tool calls, local or system voices, branchable tour with captions and pause-and-ask | `src/guide/` |
+| Content | Four versioned packs with sources, locators, confidence, competing views and gaps, cross-pack links, a pack manager and a validator | `content/`, `src/core/`, `src/ui/pack_manager.gd` |
+| Shell | ID-based router, typed app state, local layout state, command palette, quality presets, performance HUD | `src/app/`, `src/core/`, `src/ui/` |
 
 The exhibit is *Pulses and pauses: languages across the Pacific*. It moves from
 the globe, to the language tree, to a Marshallese stick chart collected in 1884,
@@ -128,6 +129,20 @@ import cache once (this is required: a copy without `.godot/` cannot resolve
 `class_name` globals), writes a launcher, and writes
 `~/.local/share/applications/living-atlas.desktop`.
 
+### Windows 11
+
+The app uses no platform-specific code. The PowerShell scripts mirror the Linux
+ones and look for the engine in `.tools` or on `PATH`:
+
+```powershell
+tools\install-windows.ps1   # copy to %LOCALAPPDATA%\LivingAtlas, Desktop and Start Menu shortcut
+tools\launch-windows.ps1    # start the app, Forward+ then Compatibility
+tools\run-tests.ps1         # headless suite, same runner as Linux
+```
+
+These scripts were not run here: this machine has no PowerShell. Treat them as
+untested on Windows until `tools\run-tests.ps1` passes there.
+
 ### Renderer and recovery
 
 `tools/launch.sh` starts Forward+. If the process dies in its first six seconds
@@ -162,9 +177,11 @@ settings. `tools/launch.sh` and the installed launcher do the relaunch for you.
 | Gallery | drag, wheel, arrows, `R` | orbit the object, zoom, reset |
 | Gallery | `1` `2` `3` | select a hotspot |
 | Anywhere | `Tab` | move between controls (every button and list is focusable) |
+| Globe | Map button | 2D flat map, same markers, arcs and timeline |
 | Anywhere | `G` | open the guide |
-| Anywhere | `F3` | renderer and frame timing |
-| Anywhere | `Esc` | close the guide |
+| Anywhere | `Ctrl+K` | command palette: every site, object, route, preset and command |
+| Anywhere | `F3` | performance HUD: frame time, draw calls, VRAM, shader tier, packs |
+| Anywhere | `Esc` | close the palette, the guide, or a panel |
 
 ## 5. Evidence rules
 
@@ -213,11 +230,18 @@ history* on the panel:
 3. **Cumulative innovation**. A toolkit is copied with imperfect fidelity and
    may gain one new element per generation.
 
-Every run reports its model id, model version, seed and parameters. **Export
-CSV** writes `model, model_version, seed, parameters, generation, expressivity,
-transmission_accuracy, structural_regularity` to
-`~/.local/share/living-atlas/exports/`. Runs happen on a worker thread;
-**Cancel** stops at the next generation.
+**Sweep seeds** runs the same model once per seed (2 to 100 seeds) on
+`WorkerThreadPool`; the chart then draws the mean with faint min and max lines.
+It is a spread over seeds, not a confidence interval. **Load a preset** takes
+one from the active packs, and **Simulate this exhibit** in the gallery opens
+the lab on that exhibit's preset. Every run reports its model id, model version,
+seed and parameters.
+
+- **Export CSV + JSON** writes `model, model_version, seed, parameters,
+  generation, expressivity, transmission_accuracy, structural_regularity` and the
+  full run snapshot to `~/.local/share/living-atlas/exports/`.
+- **Export chart PNG** saves the chart as it is drawn.
+- Runs happen on a worker thread; **Cancel** stops at the next generation.
 
 Stated assumptions (also on the lab panel): a fixed invented vocabulary, a
 learner who sees only part of it, and — for iterated learning — a learner that
@@ -250,17 +274,35 @@ that an event happened.
   `CitationGuard` removes every citation id that was not in the prompt and
   reports how many it removed. An answer with no valid citation is marked
   "unsourced".
-- The guide cannot navigate, write content, run tools or change settings. The
-  scripted tour is a separate object with fixed steps from the content pack; the
-  AI has no handle on it.
-- Speech uses the operating system voice (`DisplayServer.tts_*`). Captions are
-  always on screen, so the tour works with the sound off or with no voice
-  installed.
+- The guide may ask for seven actions: `fly_to`, `set_year`, `set_era_window`,
+  `open_artifact`, `compare_artifacts`, `run_lab_preset` and `toggle_map_mode`.
+  `ToolProtocol` checks every call against the loaded packs. An invented id, an
+  unknown tool or a bad year is refused and shown in the transcript, never run.
+  An accepted action appears as a short line: "Flew to Nan Madol". The guide
+  cannot write content or change settings.
+- Offline: `LocalRetriever` builds a BM25 index over every active pack. Its
+  results are added to the prompt as grounding snippets. With no model
+  connected, the same index answers as a list of clickable records, so the guide
+  works with the network and every server off.
+- Speech has three local back ends, tried in this order: an OpenAI-compatible
+  `/v1/audio/speech` server on loopback, a local `piper` binary with an `.onnx`
+  voice, then the operating system voice (`DisplayServer.tts_*`). Set them in
+  the Guide panel. Streamed answers are split into sentences and queued, so
+  speech starts on the first sentence. Captions are always on screen.
+- The tour has pauses and branches. A question asked mid-tour pauses the timer;
+  **Resume tour** continues from the same stop. A stop can offer branch buttons,
+  and the validator checks that every branch names a step in the same script.
 
 ## 9. Content pipeline and how to add an exhibit
 
 Packs live in `content/*.json`; every file is loaded and validated at boot. The
 boot screen shows the result and refuses to open the atlas if there is an error.
+
+Four packs ship: `content/pacific.v1.json`, `content/silk_road.v1.json`,
+`content/mediterranean_bronze.v1.json` and `content/andean_networks.v1.json`.
+The **Packs** dialog turns a pack on or off, shows its diagnostics, reloads the
+packs live, and imports an outside `.json` pack into `user://packs/`. Only
+active packs are indexed, and a validation error still blocks the boot screen.
 
 Validator rules (errors block, warnings do not):
 
@@ -272,7 +314,10 @@ Validator rules (errors block, warnings do not):
 - every media item has a catalogue id, credit, rights, source URL and a file
   that exists; hotspots sit inside 0..1;
 - every study has all four sections; every exhibit states its boundary note;
-- every tour step has a route (`globe`, `museum`, `lab`) and a caption;
+- every tour step has a route (`globe`, `museum`, `lab`) and a caption, and
+  every branch target names another step in the same tour;
+- pack metadata is present and `schema_version` is supported; lab presets name a
+  real model and keep their parameters in range; related ids resolve.
 - every approved passage points at a real source.
 
 To add an exhibit:
@@ -317,14 +362,18 @@ To add an exhibit:
 ./.tools/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://src/tests/test_runner.gd
 ```
 
-Result on this machine: **179 checks, 0 failures**
+Result on this machine: **355 checks, 0 failures**
 ([`docs/test-results.txt`](docs/test-results.txt)).
 The suite covers dates without a year zero, the antimeridian, the poles,
 timeline mapping, the content validator (one broken pack per rule), routing and
 context round trips, state and settings persistence (including that a key is
 never written), model reproducibility, metric bounds, extreme inputs,
 cancellation, CSV contents, citation validation, stream parsing for both
-provider formats, prompt scoping, the tour, and marker clustering.
+provider formats, prompt scoping, the tour, marker clustering, multi-pack
+discovery and cross-pack links, great-circle arcs and projection, the worker
+pool sweep summary, the BM25 retriever, the tool protocol and its refusals, the
+sentence chunker, branch targets, and the command palette match. The last run is
+in `docs/test-results.txt`.
 
 Screenshots and frame timing come from the same path:
 
@@ -333,7 +382,7 @@ Screenshots and frame timing come from the same path:
   --resolution 1600x900 -- --shot=/tmp/globe.png --shot-view=globe
 ```
 
-`--shot-view` accepts `boot`, `globe`, `museum`, `lab`, `guide`. The run prints
+`--shot-view` accepts `boot`, `globe`, `map`, `museum`, `gallery`, `lab`, `guide` and `palette`. The run prints
 the renderer, GPU, window size, quality and frame timing, then quits.
 
 ### Measured on this machine
@@ -370,13 +419,17 @@ general.
 
 ## 12. Known limitations
 
-- One exhibit. The schema supports more packs, but no other region is filled in,
-  because unsourced content would be worse than an empty slot.
+- Four packs, each a first pass. The schema supports more, and a user pack can
+  be imported, but no region is filled to the depth of a full catalog.
+- No shipped pack has a `.glb` model. The 3D stage builds a plinth and plaque
+  instead, and the panel says the object is a photograph, not a 3D scan.
 - The globe uses one 4096×2048 basemap, not level-of-detail tiles. Zooming past a
   regional view shows the texture resolution limit. Markers cluster by a lat/lon
   grid, not by screen-space distance.
-- The object is a photograph in an inspection station, not a 3D scan. The app
-  says so on the card.
+- The lab does not project simulation waves onto the globe, and the ocean mask
+  is not yet a traversal cost in the models.
+- Neural speech and model tool calling were tested with fixtures only: no local
+  TTS server, no `piper` binary and no model server were available here.
 - The timeline shows claim windows, not a continuous record; it is a filter, not
   a chronology of events.
 - The guide's citation guard removes invented ids but cannot check that a
@@ -389,14 +442,14 @@ general.
 ```
 living-atlas/
   project.godot            Godot 4.7 project (Forward+, 1600x900 base)
-  content/pacific.v1.json  the exhibit pack
+  content/*.json           four packs: Pacific, Silk Road, Bronze Age Mediterranean, Andes
   assets/                  basemap, ocean mask, object photo, provenance.json
   src/app/                 main scene, router wiring, screenshots
   src/core/                context, router, content db, validator, persistence, quality, diagnostics
   src/globe/               mesh, shaders, camera, markers, clustering
   src/museum/              inspection station
   src/lab/                 three models, runner, CSV
-  src/guide/               providers, streaming, prompt builder, citation guard, speech, tour
+  src/guide/               providers, streaming, prompt builder, citation guard, retriever, tools, speech, tour
   src/ui/                  theme, panels, timeline, graph
   src/tests/               headless suite and runner
   tools/                   engine fetch, asset fetch/prep, launch, install, launcher, tests

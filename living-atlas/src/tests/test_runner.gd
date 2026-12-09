@@ -15,6 +15,7 @@ const SUITES := [
 	preload("res://src/tests/test_tour.gd"),
 	preload("res://src/tests/test_cluster.gd"),
 	preload("res://src/tests/test_globe.gd"),
+	preload("res://src/tests/test_palette.gd"),
 ]
 
 

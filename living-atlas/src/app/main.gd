@@ -61,6 +61,8 @@ var _shot_step := -1
 var _shot_frames := 0
 var _last_save_ms := 0
 var _restored := false
+var _palette: CommandPalette
+var _high_contrast := false
 
 
 func _ready() -> void:
@@ -101,6 +103,8 @@ func _reload_content(active_ids: Array = []) -> void:
 	globe.refresh()
 	if lab != null:
 		lab.refresh_presets()
+	if guide != null:
+		guide.refresh_index()
 	_show_boot_report()
 	_save_state()
 
@@ -172,6 +176,11 @@ func _build_ui() -> void:
 
 	_pack_manager = PackManager.new()
 	_root.add_child(_pack_manager)
+
+	_palette = CommandPalette.new()
+	_palette.name = "CommandPalette"
+	_root.add_child(_palette)
+	_palette.setup(db)
 
 	_diag_label = Label.new()
 	_diag_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -465,6 +474,9 @@ func _wire() -> void:
 	guide.status_changed.connect(_status)
 	guide.visibility_changed.connect(_on_guide_visibility)
 	guide.route_requested.connect(_apply_tour_step)
+	guide.action_requested.connect(_apply_guide_action)
+	_guide_panel.open_source.connect(_on_open_source)
+	_palette.chosen.connect(_on_palette_chosen)
 
 	_pack_manager.active_packs_changed.connect(func(ids: Array) -> void: _reload_content(ids))
 	_pack_manager.reload_requested.connect(func() -> void: _reload_content(db.active_pack_ids.duplicate()))
@@ -521,6 +533,10 @@ func _apply_settings() -> void:
 	var layout: Variant = settings.get("layout", {})
 	if layout is Dictionary:
 		state.set_layout(layout)
+	_high_contrast = state.is_high_contrast()
+	if _high_contrast:
+		_root.theme = AppTheme.build()
+		AppTheme.high_contrast(_root.theme)
 	if state.exhibit_id.is_empty() and not db.exhibit_ids().is_empty():
 		# Start on an exhibit that has an object to look at, so the gallery is
 		# never an empty room on the first run.
@@ -641,6 +657,111 @@ func _apply_tour_step(route_id: String, patch: Dictionary) -> void:
 		globe_view.fly_to(float(fly.get("lat", 0.0)), float(fly.get("lon", 0.0)), float(fly.get("distance", 34.0)), 1.4)
 
 
+## Actions the guide asked for, after ToolProtocol checked them against the
+## packs. Nothing reaches this function unchecked.
+func _apply_guide_action(action: Dictionary) -> void:
+	match str(action.get("kind", "")):
+		"route":
+			_apply_tour_step(str(action.get("route", ROUTE_GLOBE)), action.get("patch", {}))
+		"year":
+			state.set_year(int(action.get("year", state.year)))
+			_timeline.set_year(state.year, true)
+			_go_route(ROUTE_GLOBE)
+		"window":
+			state.set_window(int(action.get("start", state.start_year)), int(action.get("end", state.end_year)))
+			_timeline.set_window(state.start_year, state.end_year)
+			globe.refresh()
+		"lab_preset":
+			_go_route(ROUTE_LAB)
+			lab.apply_preset(str(action.get("preset_id", "")))
+		"compare":
+			state.select_artifact(str(action.get("a", "")), str(state.media_id), "")
+			_go_route(ROUTE_MUSEUM)
+			museum.compare_with(str(action.get("b", "")))
+		"map_mode":
+			_go_route(ROUTE_GLOBE)
+			var want_map := str(action.get("mode", "globe")) == "map"
+			if globe.map_mode() != want_map:
+				globe.toggle_map()
+
+
+func _on_palette_chosen(kind: String, id: String, payload: Dictionary) -> void:
+	match kind:
+		"place":
+			var place := db.get_place(id)
+			state.select_place(id)
+			_go_route(ROUTE_GLOBE)
+			globe.show_place(id)
+			globe_view.fly_to(float(place.get("lat", 0.0)), float(place.get("lon", 0.0)), 20.0, 1.0)
+		"exhibit":
+			state.select_artifact(id, "", "")
+			_go_route(ROUTE_MUSEUM)
+			museum.prepare(id)
+		"media":
+			var exhibit_id := str(payload.get("exhibit_id", ""))
+			state.select_artifact(exhibit_id, id, "")
+			_go_route(ROUTE_MUSEUM)
+			museum.prepare(exhibit_id)
+		"route":
+			_go_route(ROUTE_GLOBE)
+			globe.show_route(id)
+		"preset":
+			_go_route(ROUTE_LAB)
+			lab.apply_preset(id)
+		"command":
+			_run_command(id)
+
+
+func _run_command(id: String) -> void:
+	match id:
+		"globe":
+			_go_route(ROUTE_GLOBE)
+		"map":
+			_go_route(ROUTE_GLOBE)
+			if not globe.map_mode():
+				globe.toggle_map()
+		"museum":
+			_go_route(ROUTE_MUSEUM)
+		"lab":
+			_go_route(ROUTE_LAB)
+		"guide":
+			guide.set_visible(true)
+		"packs":
+			_pack_manager.open()
+		"tour":
+			guide.tour_action("start")
+		"contrast":
+			_toggle_high_contrast()
+		"diagnostics":
+			_toggle_diagnostics()
+
+
+## A click on a citation chip or an offline result. Three forms are accepted:
+## a source id, "retriever:KIND:ID", and "exhibit:ID" from the guide panel.
+func _on_open_source(reference: String) -> void:
+	if reference.begins_with("retriever:"):
+		var parts := reference.split(":")
+		if parts.size() >= 3:
+			var kind := parts[1]
+			var record_id := ":".join(parts.slice(2))
+			_on_palette_chosen(kind, record_id, {"exhibit_id": state.exhibit_id})
+		return
+	if db.get_source(reference).is_empty():
+		_status("No source record with id %s." % reference)
+		return
+	_go_route(ROUTE_MUSEUM)
+	museum.select_claim(reference)
+
+
+func _toggle_high_contrast() -> void:
+	_high_contrast = not _high_contrast
+	_root.theme = AppTheme.build()
+	if _high_contrast:
+		AppTheme.high_contrast(_root.theme)
+	state.set_layout({"high_contrast": _high_contrast})
+	_status("High contrast %s." % ("on" if _high_contrast else "off"))
+
+
 func _on_guide_visibility(visible: bool) -> void:
 	_guide_button.set_pressed_no_signal(visible)
 	globe.set_claims_visible(router.current_route == ROUTE_GLOBE and not visible)
@@ -716,8 +837,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key == KEY_F3:
 		_toggle_diagnostics()
 		return
+	if ctrl and key == KEY_K:
+		_palette.toggle()
+		return
 	if key == KEY_ESCAPE:
-		if _pack_manager.visible:
+		if _palette.visible:
+			_palette.close()
+		elif _pack_manager.visible:
 			_pack_manager.close()
 		elif _guide_panel.visible:
 			guide.set_visible(false)
@@ -796,6 +922,8 @@ func _prepare_shot_state() -> void:
 			var steps: Array = db.get_exhibit(exhibit_id).get("tour", {}).get("steps", [])
 			if steps.size() > 1:
 				_guide_panel.show_tour_step(1, steps[1], steps.size())
+		"palette":
+			_palette.open()
 		"gallery":
 			_go_route(ROUTE_MUSEUM)
 		"map":

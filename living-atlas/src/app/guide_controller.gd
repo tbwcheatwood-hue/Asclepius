@@ -10,6 +10,7 @@ extends Node
 
 signal status_changed(text: String)
 signal route_requested(route_id: String, patch: Dictionary)
+signal action_requested(action: Dictionary)
 signal visibility_changed(visible: bool)
 
 var db: ContentDB
@@ -17,12 +18,18 @@ var state: AppState
 var service: GuideService
 var panel: GuidePanel
 var tour: TourRunner
+var speech := SpeechService.new()
+var retriever := LocalRetriever.new()
 
 var settings: Dictionary = {}
 
 var _allowed_sources: Array = []
 var _testing_connection := false
 var _reduced_motion := false
+var _speech_buffer := ""
+var _paused_tour_for_question := false
+var _retrieved: Array = []
+var _asked_question := ""
 
 
 func setup(content: ContentDB, app_state: AppState, guide_service: GuideService, guide_panel: GuidePanel, tour_runner: TourRunner) -> void:
@@ -31,6 +38,12 @@ func setup(content: ContentDB, app_state: AppState, guide_service: GuideService,
 	service = guide_service
 	panel = guide_panel
 	tour = tour_runner
+	speech.name = "SpeechService"
+	if speech.get_parent() == null:
+		add_child(speech)
+	retriever.build(db)
+	speech.state_changed.connect(func(text: String) -> void: panel.set_status(text))
+	speech.failed.connect(func(message: String) -> void: panel.set_status(message, true))
 	for provider_id in GuideProviders.ids():
 		panel.add_provider(str(provider_id), str(GuideProviders.describe(str(provider_id)).get("name", provider_id)))
 	_wire()
@@ -44,6 +57,8 @@ func _wire() -> void:
 	panel.test_requested.connect(test_connection)
 	panel.tour_action.connect(tour_action)
 	panel.speak_toggled.connect(set_speech_enabled)
+	panel.voice_changed.connect(apply_voice)
+	panel.resume_requested.connect(resume_after_question)
 	panel.close_requested.connect(func() -> void: set_visible(false))
 
 	service.models_ready.connect(_on_models_ready)
@@ -73,6 +88,9 @@ func apply_settings(stored: Dictionary) -> void:
 		panel.set_status(provider_status_text())
 	if settings.has("speak_captions"):
 		panel.set_speak_enabled(bool(settings["speak_captions"]))
+	var voice: Dictionary = settings.get("speech", {})
+	apply_voice(str(voice.get("mode", "auto")), str(voice.get("url", "")),
+		str(voice.get("piper_binary", "")), str(voice.get("piper_model", "")))
 	# A stored key is never loaded: the field is dropped when settings are
 	# written, so an old file cannot put a key in memory either.
 
@@ -81,6 +99,24 @@ func provider_status_text() -> String:
 	var described := service.describe()
 	var key_state := "ready" if service.has_key() else "needs a key"
 	return "%s · %s · %s" % [str(described.get("name", "")), str(described.get("base_url", "")), key_state]
+
+
+## Rebuilds the offline index after packs change. Cheap: a few dozen records.
+func refresh_index() -> void:
+	retriever.build(db)
+	if panel != null:
+		panel.set_status("Offline index: %d records from the active packs." % retriever.size())
+
+
+func apply_voice(mode_id: String, url: String, piper_binary: String, piper_model: String) -> void:
+	speech.set_mode_id(mode_id)
+	speech.http_url = url.strip_edges()
+	speech.piper_binary = piper_binary.strip_edges()
+	speech.piper_model = piper_model.strip_edges()
+	settings["speech"] = {"mode": speech.mode_id(), "url": speech.http_url,
+		"piper_binary": speech.piper_binary, "piper_model": speech.piper_model}
+	panel.set_voice_state(speech.mode_id(), speech.http_url, speech.piper_binary, speech.piper_model, speech.describe())
+	state.set_guide({"speech_mode": speech.mode_id()})
 
 
 func set_visible(visible: bool) -> void:
@@ -137,21 +173,60 @@ func ask(question: String) -> void:
 	else:
 		for claim in db.claims_for_exhibit(exhibit_id):
 			claim_ids.append(str(claim.get("id", "")))
+	# Asking a question mid-tour pauses the expedition, so the answer is heard
+	# at the stop it is about. Resume is one button away.
+	if tour.playing:
+		tour.toggle_play()
+		_paused_tour_for_question = true
 	var built := PromptBuilder.build(db, exhibit_id, claim_ids, panel.level(), question)
 	if (built.get("messages", []) as Array).is_empty():
 		panel.show_error("the exhibit has no content to ground an answer")
 		return
 	_allowed_sources = built.get("allowed_source_ids", [])
+	_asked_question = question
+	_retrieved = retriever.search(question, 4)
+	var messages: Array = built.get("messages", [])
+	if not _retrieved.is_empty():
+		messages.insert(messages.size() - 1, {"role": "user", "content": _retrieval_context()})
 	panel.begin_answer(question)
 	panel.set_streaming(true)
-	Speech.stop(Speech.UTTERANCE_GUIDE)
-	service.start_with(built.get("messages", []), _allowed_sources)
+	speech.stop()
+	_speech_buffer = ""
+	service.start_with(messages, _allowed_sources)
+
+
+## Grounding snippets from the local index, with their record ids, so the model
+## can point at a real record even when the answer goes beyond this exhibit.
+func _retrieval_context() -> String:
+	var lines := PackedStringArray()
+	lines.append("Records from the loaded packs that match the question (local keyword index, not a summary):")
+	for result in _retrieved:
+		lines.append("- (%s:%s) %s" % [str(result.get("kind", "")), str(result.get("id", "")), str(result.get("snippet", ""))])
+	return "\n".join(lines)
+
+
+func _speak_answer(text: String) -> void:
+	if not panel.speak_enabled() or text.strip_edges().is_empty():
+		return
+	if not speech.available():
+		panel.set_status("No voice available. The answer is captioned in the panel.")
+		return
+	speech.speak(text)
 
 
 func _on_token(text: String) -> void:
 	if _testing_connection:
 		return
 	panel.append_token(text)
+	if not panel.speak_enabled():
+		return
+	# Sentence-level streaming: speak as soon as a sentence is complete.
+	_speech_buffer += text
+	var step := SentenceChunker.split(_speech_buffer)
+	_speech_buffer = str(step.get("rest", ""))
+	var sentences: Array = step.get("sentences", [])
+	if not sentences.is_empty():
+		speech.queue_sentences(sentences)
 
 
 func _on_stream_finished(result: Dictionary) -> void:
@@ -159,7 +234,8 @@ func _on_stream_finished(result: Dictionary) -> void:
 		_testing_connection = false
 		panel.set_status("Connection test: the model answered. %d characters received." % str(result.get("text", "")).length())
 		return
-	var validated := CitationGuard.validate(str(result.get("text", "")), _allowed_sources)
+	var parsed := ToolProtocol.parse(str(result.get("text", "")))
+	var validated := CitationGuard.validate(str(parsed.get("text", "")), _allowed_sources)
 	var sources: Array = []
 	for source_id in validated.get("used", []):
 		var source := db.get_source(str(source_id))
@@ -167,7 +243,33 @@ func _on_stream_finished(result: Dictionary) -> void:
 			sources.append(source)
 	panel.set_streaming(false)
 	panel.show_answer(validated, sources, CitationGuard.is_grounded(validated))
+	var pills := _run_tools(parsed)
+	panel.show_actions(pills)
+	# The last sentence may have no full stop yet; speak it now the stream ended.
+	var tail := _speech_buffer.strip_edges()
+	_speech_buffer = ""
+	if panel.speak_enabled() and not tail.is_empty():
+		speech.queue_sentences(SentenceChunker.split_all(tail))
+	if _paused_tour_for_question:
+		panel.set_paused(true)
+		_paused_tour_for_question = false
 	panel.set_status("Answered by %s (%s)." % [str(result.get("model", "")), str(result.get("provider", ""))])
+
+
+## Validates and runs the tool calls a model asked for. Every call is checked
+## against the loaded packs; a refused call is shown, never hidden.
+func _run_tools(parsed: Dictionary) -> Array:
+	var pills: Array = []
+	for message in parsed.get("errors", []):
+		pills.append("Refused: %s" % str(message))
+	for call in parsed.get("calls", []):
+		var checked := ToolProtocol.validate(call, db)
+		if not bool(checked.get("ok", false)):
+			pills.append("Refused: %s" % str(checked.get("reason", "invalid action")))
+			continue
+		pills.append(str(checked.get("label", "Acted")))
+		action_requested.emit(checked.get("action", {}))
+	return pills
 
 
 func _on_stream_failed(message: String) -> void:
@@ -175,8 +277,15 @@ func _on_stream_failed(message: String) -> void:
 		_testing_connection = false
 		panel.set_status("Connection test failed: %s" % message, true)
 		return
-	panel.show_error(message)
-	panel.set_status("Offline. The exhibit and the scripted tour still work.", true)
+	if _retrieved.is_empty():
+		panel.show_error(message)
+	else:
+		# Offline is a supported state: show the records the local index found.
+		panel.show_offline_results(_asked_question, _retrieved)
+	panel.set_status("Offline. Showing local index results; the exhibit and the tour still work.", true)
+	if _paused_tour_for_question:
+		panel.set_paused(true)
+		_paused_tour_for_question = false
 
 
 func _on_stream_cancelled() -> void:
@@ -279,6 +388,7 @@ func _on_tour_step(index: int, step: Dictionary) -> void:
 		state.select_artifact(state.exhibit_id, str(step.get("media_id", state.media_id)), str(step.get("hotspot_id", "")))
 	panel.show_tour_step(index, step, tour.step_count())
 	panel.set_play_state(tour.playing)
+	panel.show_choices(step.get("choices", []))
 	_speak_step(step)
 	route_requested.emit(route_id, patch)
 
@@ -287,18 +397,28 @@ func _speak_step(step: Dictionary) -> void:
 	if not panel.speak_enabled():
 		return
 	var caption := str(step.get("caption", ""))
-	if Speech.available():
-		Speech.stop(Speech.UTTERANCE_TOUR)
-		Speech.speak(caption, Speech.UTTERANCE_TOUR, 1.0)
+	if speech.available():
+		speech.speak(caption)
 	else:
-		panel.set_status("No system voice found. Captions are shown instead.")
+		panel.set_status("No voice found. Captions are shown instead.")
+
+
+## Resumes the tour that a question paused. Nothing plays until the learner asks.
+func resume_after_question() -> void:
+	panel.set_paused(false)
+	if tour.step_count() == 0 or not _paused_tour_for_question and not panel.visible:
+		return
+	_paused_tour_for_question = false
+	if not tour.playing and not _reduced_motion:
+		tour.toggle_play()
+	panel.set_status("Tour resumed.")
 
 
 func set_speech_enabled(enabled: bool) -> void:
 	settings["speak_captions"] = enabled
 	state.set_guide({"speak_captions": enabled})
 	if not enabled:
-		Speech.stop(Speech.UTTERANCE_TOUR)
+		speech.stop()
 	else:
 		_speak_step(tour.current())
 	status_changed.emit("speech %s" % ("on" if enabled else "off"))

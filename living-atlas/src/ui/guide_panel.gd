@@ -13,6 +13,8 @@ signal refresh_models_requested()
 signal test_requested()
 signal tour_action(action: String)
 signal speak_toggled(enabled: bool)
+signal voice_changed(mode_id: String, url: String, piper_binary: String, piper_model: String)
+signal resume_requested()
 signal open_source(source_id: String)
 signal close_requested()
 
@@ -34,6 +36,13 @@ var _tour_caption: RichTextLabel
 var _tour_play: Button
 var _tour_progress: Label
 var _speak: CheckButton
+var _voice_status: Label
+var _voice_mode: OptionButton
+var _voice_url: LineEdit
+var _piper_binary: LineEdit
+var _piper_model: LineEdit
+var _resume: Button
+var _choices: HBoxContainer
 var _offline_note: Label
 var _answer := ""
 var _last_question := ""
@@ -227,14 +236,54 @@ func _build() -> void:
 	tour_column.add_child(speed_row)
 	_tour_progress = AppTheme.caption("")
 	tour_column.add_child(_tour_progress)
+	_choices = HBoxContainer.new()
+	_choices.add_theme_constant_override("separation", 6)
+	tour_column.add_child(_choices)
+	_resume = Button.new()
+	_resume.text = "Resume tour"
+	_resume.visible = false
+	_resume.pressed.connect(func() -> void: resume_requested.emit())
+	tour_column.add_child(_resume)
 
 	_speak = CheckButton.new()
 	_speak.text = "Speak captions with the system voice"
 	_speak.toggled.connect(func(on: bool) -> void: speak_toggled.emit(on))
 	column.add_child(_speak)
 
-	var voice_note := AppTheme.caption("Speech uses the operating system's own voice. Captions stay on screen, so the tour works with the sound off.")
-	column.add_child(voice_note)
+	var voice_row := HBoxContainer.new()
+	voice_row.add_theme_constant_override("separation", 6)
+	var voice_label := Label.new()
+	voice_label.text = "Voice"
+	voice_row.add_child(voice_label)
+	_voice_mode = OptionButton.new()
+	for entry in [["auto", "Auto"], ["http", "HTTP server"], ["piper", "Piper"], ["os", "System"], ["off", "Off"]]:
+		_voice_mode.add_item(str(entry[1]))
+		_voice_mode.set_item_metadata(_voice_mode.item_count - 1, str(entry[0]))
+	_voice_mode.item_selected.connect(func(_i: int) -> void: _emit_voice())
+	voice_row.add_child(_voice_mode)
+	column.add_child(voice_row)
+
+	_voice_url = LineEdit.new()
+	_voice_url.placeholder_text = "http://127.0.0.1:8880/v1/audio/speech (leave empty to use the system voice)"
+	_voice_url.text_submitted.connect(func(_t: String) -> void: _emit_voice())
+	column.add_child(_voice_url)
+
+	var piper_row := HBoxContainer.new()
+	piper_row.add_theme_constant_override("separation", 6)
+	_piper_binary = LineEdit.new()
+	_piper_binary.placeholder_text = "piper binary (optional)"
+	_piper_binary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_piper_binary.text_submitted.connect(func(_t: String) -> void: _emit_voice())
+	piper_row.add_child(_piper_binary)
+	_piper_model = LineEdit.new()
+	_piper_model.placeholder_text = ".onnx voice model"
+	_piper_model.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_piper_model.text_submitted.connect(func(_t: String) -> void: _emit_voice())
+	piper_row.add_child(_piper_model)
+	column.add_child(piper_row)
+
+	_voice_status = AppTheme.caption("Voice: system voice if one is installed. Captions always stay on screen.")
+	column.add_child(_voice_status)
 
 
 func _emit_provider() -> void:
@@ -356,6 +405,72 @@ func show_tour_step(index: int, step: Dictionary, total: int) -> void:
 func set_play_state(playing: bool) -> void:
 	if _tour_play != null:
 		_tour_play.text = "Pause" if playing else "Play"
+
+
+## Branch buttons for a tour stop that offers a choice. Each one jumps to the
+## named step through the same tour_action path as Next and Back.
+func show_choices(choices: Array) -> void:
+	for child in _choices.get_children():
+		child.queue_free()
+	for choice in choices:
+		var button := Button.new()
+		button.text = str((choice as Dictionary).get("label", "Go"))
+		var target := str((choice as Dictionary).get("goto", ""))
+		if target.is_empty():
+			button.disabled = true
+		else:
+			button.pressed.connect(func() -> void: tour_action.emit("goto:" + target))
+		_choices.add_child(button)
+
+
+func set_paused(paused: bool) -> void:
+	_resume.visible = paused
+	if paused:
+		_tour_progress.text = _tour_progress.text.split(" Ask")[0] + " Ask finished. Resume when you are ready."
+
+
+## Compact pills for actions the guide took, so the learner can see what moved
+## and why the screen changed.
+func show_actions(pills: Array) -> void:
+	if pills.is_empty():
+		return
+	var lines := PackedStringArray()
+	for pill in pills:
+		lines.append("[color=#78d9a6]▸ %s[/color]" % _escape(str(pill)))
+	_transcript.text = _transcript.text + "\n\n" + "\n".join(lines)
+
+
+## Shows what the local index found when no model is connected. Each row is a
+## clickable chip that opens the record it came from.
+func show_offline_results(question: String, results: Array) -> void:
+	_streaming = false
+	var lines := PackedStringArray()
+	lines.append("[b]You:[/b] " + _escape(question))
+	lines.append("")
+	lines.append("[color=#9cb0c6]No model is connected, so this is a search of the loaded packs, not an answer.[/color]")
+	if results.is_empty():
+		lines.append("No record in the loaded packs mentions those words.")
+	else:
+		for result in results:
+			var link := "retriever:%s:%s" % [str(result.get("kind", "")), str(result.get("id", ""))]
+			lines.append("[url=%s]%s[/url] · %s" % [link, str(result.get("kind", "")), _escape(str(result.get("snippet", "")))])
+	_transcript.text = "\n".join(lines)
+
+
+func set_voice_state(mode_id: String, url: String, piper_binary: String, piper_model: String, description: String) -> void:
+	for index in _voice_mode.item_count:
+		if str(_voice_mode.get_item_metadata(index)) == mode_id:
+			_voice_mode.select(index)
+			break
+	_voice_url.text = url
+	_piper_binary.text = piper_binary
+	_piper_model.text = piper_model
+	_voice_status.text = description
+
+
+func _emit_voice() -> void:
+	voice_changed.emit(str(_voice_mode.get_item_metadata(_voice_mode.selected)), _voice_url.text,
+		_piper_binary.text, _piper_model.text)
 
 
 func set_speak_enabled(enabled: bool) -> void:
