@@ -34,6 +34,14 @@ static func default_params() -> Dictionary:
 	return params
 
 
+static func metric_definitions() -> Dictionary:
+	return {
+		"expressivity": "share of the 12 meanings with a distinct signal",
+		"transmission_accuracy": "share of meanings copied unchanged from the previous generation",
+		"structural_regularity": "how consistently one shape shares a syllable and one motion shares a syllable",
+	}
+
+
 static func meanings() -> Array:
 	var list: Array = []
 	for shape in SHAPES.size():

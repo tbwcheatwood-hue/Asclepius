@@ -671,8 +671,8 @@ func _apply_guide_action(action: Dictionary) -> void:
 			_timeline.set_year(state.year, true)
 			_go_route(ROUTE_GLOBE)
 		"window":
-			state.set_window(int(action.get("start", state.start_year)), int(action.get("end", state.end_year)))
-			_timeline.set_window(state.start_year, state.end_year)
+			state.set_window(int(action.get("start", state.window_start)), int(action.get("end", state.window_end)))
+			_timeline.set_window(state.window_start, state.window_end)
 			globe.refresh()
 		"lab_preset":
 			_go_route(ROUTE_LAB)
@@ -806,11 +806,11 @@ func _save_settings() -> void:
 	Persistence.save_settings(settings)
 
 
-func save_now() -> void:
+func save_now(force := false) -> void:
 	if not is_inside_tree():
 		return
 	var now := Time.get_ticks_msec()
-	if _last_save_ms > 0 and now - _last_save_ms < 800:
+	if not force and _last_save_ms > 0 and now - _last_save_ms < 800:
 		return
 	_last_save_ms = now
 	settings["quality"] = QualityProfile.id_of(quality_preset)
@@ -827,7 +827,9 @@ func save_now() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
-		save_now()
+		# The last change must reach the disk even when it came inside the
+		# throttle window.
+		save_now(true)
 
 
 # --- input -------------------------------------------------------------------

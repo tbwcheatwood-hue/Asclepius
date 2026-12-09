@@ -144,13 +144,29 @@ func set_reduced_motion(enabled: bool) -> void:
 
 
 func apply_provider(provider_id: String, base_url: String, model: String, key: String) -> void:
+	if service.is_streaming():
+		panel.set_status("Finish or cancel the answer before changing the provider.", true)
+		return
+	var problem := GuideProviders.endpoint_error(provider_id, base_url)
+	if not problem.is_empty():
+		panel.set_status(problem, true)
+		return
 	service.provider_id = provider_id
-	service.base_url = base_url
+	service.base_url = GuideProviders.normalize_base(base_url)
 	service.model = model
 	service.set_api_key(key)
 	panel.set_status(provider_status_text())
-	state.set_guide({"provider_id": provider_id, "base_url": base_url, "model": model})
+	state.set_guide({"provider_id": provider_id, "base_url": service.base_url, "model": model})
 	service.list_models()
+
+
+## The connection test only passes on a non-empty answer. Model discovery on
+## its own is not proof that the model can generate text.
+static func connection_test_message(result: Dictionary) -> Dictionary:
+	var text := str(result.get("text", "")).strip_edges()
+	if text.is_empty():
+		return {"ok": false, "message": "Connection test failed: the model answered with no text."}
+	return {"ok": true, "message": "Connection test: the model answered with %d characters." % text.length()}
 
 
 func test_connection() -> void:
@@ -165,7 +181,9 @@ func ask(question: String) -> void:
 		return
 	var exhibit_id := state.exhibit_id
 	if exhibit_id.is_empty() or db.get_exhibit(exhibit_id).is_empty():
-		exhibit_id = db.exhibit_ids()[0] if not db.exhibit_ids().is_empty() else ""
+		exhibit_id = str(db.exhibit_ids()[0]) if not db.exhibit_ids().is_empty() else ""
+	if exhibit_id.is_empty():
+		panel.set_status("Open an exhibit first: the guide answers from the selected exhibit.", true)
 		return
 	var claim_ids: Array = []
 	if not state.claim_id.is_empty():
@@ -232,7 +250,9 @@ func _on_token(text: String) -> void:
 func _on_stream_finished(result: Dictionary) -> void:
 	if _testing_connection:
 		_testing_connection = false
-		panel.set_status("Connection test: the model answered. %d characters received." % str(result.get("text", "")).length())
+		panel.set_streaming(false)
+		var verdict := connection_test_message(result)
+		panel.set_status(str(verdict.get("message", "")), not bool(verdict.get("ok", false)))
 		return
 	var parsed := ToolProtocol.parse(str(result.get("text", "")))
 	var validated := CitationGuard.validate(str(parsed.get("text", "")), _allowed_sources)
@@ -273,6 +293,7 @@ func _run_tools(parsed: Dictionary) -> Array:
 
 
 func _on_stream_failed(message: String) -> void:
+	panel.set_streaming(false)
 	if _testing_connection:
 		_testing_connection = false
 		panel.set_status("Connection test failed: %s" % message, true)
@@ -289,21 +310,28 @@ func _on_stream_failed(message: String) -> void:
 
 
 func _on_stream_cancelled() -> void:
+	panel.set_streaming(false)
 	if _testing_connection:
 		_testing_connection = false
 		panel.set_status("Connection test cancelled.")
 		return
-	panel.set_streaming(false)
 	panel.set_status("Cancelled. No text was saved.")
 
 
 func _on_models_ready(models: Array) -> void:
 	panel.set_models(models, service.model)
-	if service.model.is_empty() and not models.is_empty():
-		service.model = str(models[0])
+	if models.is_empty():
+		return
+	# The panel may pick the first row when the old model is gone. Follow the
+	# panel, so the model shown and the model asked are the same one.
+	var chosen := panel.current_model()
+	if chosen.is_empty():
+		chosen = str(models[0])
+	if chosen != service.model:
+		service.model = chosen
 		state.set_guide({"provider_id": service.provider_id, "base_url": service.base_url, "model": service.model})
 		status_changed.emit("model selected")
-	panel.set_status("Found %d model(s). Test the connection, then ask a question." % models.size())
+	panel.set_status("Found %d model(s). Model: %s. Test the connection, then ask a question." % [models.size(), chosen])
 
 
 func _on_models_failed(message: String) -> void:

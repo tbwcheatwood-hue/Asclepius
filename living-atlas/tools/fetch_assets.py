@@ -38,6 +38,10 @@ SHIPPED: dict[str, str] = {
     "stick_chart_1884.jpg": "object_stick_chart.jpg",
 }
 
+# The Commons record dates the photograph, not the object. The stick chart was
+# collected in 1884; the photograph was taken in 2014.
+OBJECT_DATES: dict[str, str] = {"stick_chart_1884.jpg": "1884"}
+
 # title -> (local name, thumbnail width, role)
 TARGETS: dict[str, tuple[str, int, str]] = {
     # NASA Blue Marble (public domain) equirectangular land + shallow water.
@@ -107,17 +111,20 @@ def describe(title: str, page: dict, local: str, role: str, sha: str) -> dict:
         "commons_title": page.get("title", title),
         "institution": text_of(meta, "Credit") or text_of(meta, "Artist"),
         "artist": text_of(meta, "Artist"),
-        "date_of_object": text_of(meta, "DateTimeOriginal"),
+        "date_of_object": OBJECT_DATES.get(local, text_of(meta, "DateTimeOriginal")),
+        "date_of_photograph": text_of(meta, "DateTimeOriginal") if local in OBJECT_DATES else "",
         "catalog_note": text_of(meta, "ObjectName"),
         "description": text_of(meta, "ImageDescription"),
         "license": license_name,
         "license_url": license_url,
         "reuse": "Reuse permitted by licence; credit line shown with the object.",
         "retrieved": date.today().isoformat(),
-        "sha256": sha,
+        # The download is not the shipped file. tools/prep_assets.py records the
+        # hash and size of the prepared copy under sha256/width/height.
+        "raw_sha256": sha,
         "commons_sha1": info.get("sha1", ""),
-        "width": info.get("thumbwidth") or info.get("width"),
-        "height": info.get("thumbheight") or info.get("height"),
+        "raw_width": info.get("thumbwidth") or info.get("width"),
+        "raw_height": info.get("thumbheight") or info.get("height"),
     }
 
 
@@ -144,6 +151,10 @@ def main() -> int:
             page = resolve(title, width)
             sha = download(page["imageinfo"][0].get("thumburl") or page["imageinfo"][0]["url"], dest)
             entry = describe(title, page, local, role, sha)
+            # Keep the shipped-file fields that prep_assets.py recorded.
+            for key in ("sha256", "width", "height", "shipped_file"):
+                if rel in existing and key in existing[rel]:
+                    entry[key] = existing[rel][key]
             items.append(entry)
             print(f"fetch  {rel}  {entry['width']}x{entry['height']}  {entry['license']}")
         except Exception as exc:  # noqa: BLE001 - report and continue

@@ -11,7 +11,7 @@ signal filter_changed(region: String, topic: String)
 signal play_state_changed(playing: bool)
 
 const START_YEAR := -6000
-const END_YEAR := 1900
+const END_YEAR := 2026
 const TRACK_HEIGHT := 34.0
 
 var year := 1200
@@ -22,7 +22,10 @@ var topics: Array = []
 var filter_region := "all"
 var filter_topic := "all"
 var bands: Array = []
+var window_start := START_YEAR
+var window_end := END_YEAR
 var _dragging := false
+var _accumulator := 0.0
 var _font: Font
 
 var _play_button: Button
@@ -116,10 +119,19 @@ func set_bands(new_bands: Array) -> void:
 	queue_redraw()
 
 
+## The era window the guide or a claim asked for. It shades the track; it does
+## not move the year handle by itself.
+func set_window(start_year: int, end_year: int) -> void:
+	window_start = clampi(mini(start_year, end_year), START_YEAR, END_YEAR)
+	window_end = clampi(maxi(start_year, end_year), START_YEAR, END_YEAR)
+	queue_redraw()
+
+
 func set_year(new_year: int, silent := false) -> void:
 	year = clampi(new_year, START_YEAR, END_YEAR)
 	if year == 0:
 		year = 1
+	_accumulator = 0.0
 	queue_redraw()
 	if not silent:
 		year_changed.emit(year)
@@ -127,21 +139,34 @@ func set_year(new_year: int, silent := false) -> void:
 
 func toggle_play() -> void:
 	playing = not playing
+	_accumulator = 0.0
 	if _play_button != null:
 		_play_button.text = "Pause" if playing else "Play"
 	play_state_changed.emit(playing)
 
 
 func _process(delta: float) -> void:
-	if playing:
-		var next := year + int(round(speed * delta))
-		if next >= END_YEAR:
-			next = END_YEAR
-			playing = false
-			if _play_button != null:
-				_play_button.text = "Play"
-			play_state_changed.emit(false)
-		set_year(next)
+	if not playing:
+		return
+	# A fractional accumulator keeps the speed in years per second at any frame
+	# rate. Rounding each frame would give zero at 60 fps for 25 years/s.
+	_accumulator += speed * delta
+	var step := int(floor(_accumulator))
+	if step <= 0:
+		return
+	_accumulator -= float(step)
+	var next := year + step
+	if next >= END_YEAR:
+		next = END_YEAR
+		playing = false
+		if _play_button != null:
+			_play_button.text = "Play"
+		play_state_changed.emit(false)
+	year = clampi(next, START_YEAR, END_YEAR)
+	if year == 0:
+		year = 1
+	queue_redraw()
+	year_changed.emit(year)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -185,6 +210,16 @@ func _draw() -> void:
 			var label := AtlasMath.format_year(y) if y != 0 else "1 CE"
 			draw_string(ThemeDB.fallback_font, Vector2(x + 3.0, rect.end.y + 14.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.62, 0.7, 0.82))
 		y += tick
+
+	if window_start > START_YEAR or window_end < END_YEAR:
+		var w_start := AtlasMath.year_to_fraction(window_start, START_YEAR, END_YEAR)
+		var w_end := AtlasMath.year_to_fraction(window_end, START_YEAR, END_YEAR)
+		var window_rect := Rect2(
+			Vector2(rect.position.x + w_start * rect.size.x, rect.position.y),
+			Vector2(maxf(2.0, (w_end - w_start) * rect.size.x), rect.size.y)
+		)
+		draw_rect(window_rect, Color(0.55, 0.78, 1.0, 0.12), true)
+		draw_rect(window_rect, Color(0.55, 0.78, 1.0, 0.55), false, 1.0)
 
 	for band in bands:
 		var start := int(band.get("start", 0))

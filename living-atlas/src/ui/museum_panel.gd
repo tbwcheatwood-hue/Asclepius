@@ -334,16 +334,36 @@ func show_provenance(entry: Dictionary) -> void:
 		return
 	var lines := PackedStringArray()
 	lines.append("[b]%s[/b]" % str(entry.get("catalog_note", entry.get("id", ""))))
-	for key in ["artist", "date_of_object", "institution", "license", "license_url", "reuse", "retrieved"]:
+	# The date of the object and the date of the photograph are different facts.
+	# The row names which one it shows instead of printing a bare date.
+	var labels := {
+		"artist": "Artist",
+		"date_of_object": "Object date",
+		"date_of_photograph": "Photograph date",
+		"institution": "Institution",
+		"license": "Licence",
+		"license_url": "Licence URL",
+		"reuse": "Reuse",
+		"retrieved": "Retrieved",
+	}
+	for key in labels.keys():
 		var value := str(entry.get(key, ""))
 		if value.is_empty():
 			continue
-		lines.append("[color=#9cb0c6]%s:[/color] %s" % [key.replace("_", " ").capitalize(), value])
+		lines.append("[color=#9cb0c6]%s:[/color] %s" % [str(labels[key]), value])
 	if entry.has("page_url"):
 		lines.append("[color=#9cb0c6]Record:[/color] [url=%s]%s[/url]" % [str(entry["page_url"]), str(entry["page_url"])])
+	var shipped := str(entry.get("shipped_file", ""))
+	if not shipped.is_empty():
+		lines.append("[color=#9cb0c6]Shipped file:[/color] %s" % shipped)
 	if entry.has("sha256"):
 		var digest := str(entry["sha256"])
-		lines.append("[color=#9cb0c6]SHA256:[/color] %s…" % digest.substr(0, 16))
+		var size_text := ""
+		if entry.has("width") and entry.has("height"):
+			size_text = " (%d × %d px)" % [int(entry["width"]), int(entry["height"])]
+		lines.append("[color=#9cb0c6]SHA256 of the shipped file:[/color] %s%s" % [digest, size_text])
+	if entry.has("raw_sha256"):
+		lines.append("[color=#9cb0c6]SHA256 of the source download:[/color] %s" % str(entry["raw_sha256"]))
 	_provenance.text = "\n".join(lines)
 
 

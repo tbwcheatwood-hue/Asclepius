@@ -36,7 +36,10 @@ var _player: AudioStreamPlayer
 var _request: HTTPRequest
 var _speaking := false
 var _busy_http := false
+var _current_file := ""
+var _piper_thread: Thread
 const TEMP_DIR := "user://tts"
+const TEMP_MAX_AGE_SECONDS := 86400
 
 
 func _ready() -> void:
@@ -45,6 +48,21 @@ func _ready() -> void:
 	_player.finished.connect(_on_player_finished)
 	add_child(_player)
 	DirAccess.make_dir_recursive_absolute(TEMP_DIR)
+	_prune_temp_files()
+
+
+## Synthesized audio is temporary. Delete files left by an earlier session so
+## the data directory cannot grow without bound.
+func _prune_temp_files() -> void:
+	var dir := DirAccess.open(TEMP_DIR)
+	if dir == null:
+		return
+	var now := Time.get_unix_time_from_system()
+	for name in dir.get_files():
+		var path := TEMP_DIR.path_join(name)
+		var modified := FileAccess.get_modified_time(path)
+		if modified > 0 and now - float(modified) > float(TEMP_MAX_AGE_SECONDS):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 ## Which back end will actually speak right now. Stated in the panel, so the
@@ -118,6 +136,9 @@ func stop() -> void:
 	_index = 0
 	_speaking = false
 	_busy_http = false
+	if _piper_thread != null and _piper_thread.is_started():
+		_piper_thread.wait_to_finish()
+	_piper_thread = null
 	if _player != null:
 		_player.stop()
 	if _request != null and is_instance_valid(_request):
@@ -225,12 +246,15 @@ func _play_file(path: String) -> bool:
 	var stream := AudioStreamWAV.load_from_file(path, {})
 	if stream == null:
 		return false
+	_current_file = path
 	_player.stream = stream
 	_player.play()
 	_speaking = true
 	return true
 
 
+## Piper is a separate process and can take seconds, so it runs on a thread.
+## The window keeps drawing while it synthesizes.
 func _speak_piper(text: String) -> bool:
 	if not _piper_ready():
 		return false
@@ -247,15 +271,39 @@ func _speak_piper(text: String) -> bool:
 		_shell_quote(piper_model),
 		_shell_quote(ProjectSettings.globalize_path(out_path)),
 	]
-	var output: Array = []
-	var code := OS.execute("/bin/sh", ["-c", command], output, true)
-	if code != 0:
-		failed.emit("piper exited with code %d; using the system voice" % code)
-		return false
-	if not _play_file(out_path):
+	_piper_thread = Thread.new()
+	var started := _piper_thread.start(_run_piper.bind(command, out_path, text_path))
+	if started != OK:
+		_piper_thread = null
 		return false
 	_speaking = true
 	return true
+
+
+func _run_piper(command: String, out_path: String, text_path: String) -> void:
+	var output: Array = []
+	var code := OS.execute("/bin/sh", ["-c", command], output, true)
+	_on_piper_done.call_deferred(code, out_path, text_path)
+
+
+func _on_piper_done(code: int, out_path: String, text_path: String) -> void:
+	if _piper_thread != null and _piper_thread.is_started():
+		_piper_thread.wait_to_finish()
+	_piper_thread = null
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(text_path))
+	if not _speaking:
+		# Stopped while piper was running: drop the audio.
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(out_path))
+		return
+	if code != 0:
+		failed.emit("piper exited with code %d; using the system voice" % code)
+		_speaking = false
+		_speak_next()
+		return
+	if not _play_file(out_path):
+		failed.emit("the piper audio could not be decoded")
+		_speaking = false
+		_speak_next()
 
 
 func _piper_ready() -> bool:
@@ -269,6 +317,9 @@ func _shell_quote(value: String) -> String:
 
 func _on_player_finished() -> void:
 	_speaking = false
+	if not _current_file.is_empty():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_current_file))
+		_current_file = ""
 	if _queue.is_empty():
 		return
 	_speak_next()

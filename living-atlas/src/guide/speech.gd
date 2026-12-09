@@ -20,11 +20,21 @@ static func voice_names() -> Array:
 	return names
 
 
+## The argument order is (text, voice, volume, pitch, rate, utterance, interrupt).
+## Rate is the speed; pitch stays at 1.0.
 static func speak(text: String, utterance := UTTERANCE_TOUR, rate := 1.0) -> bool:
 	if text.strip_edges().is_empty() or not available():
 		return false
-	DisplayServer.tts_speak(text, "", 60, rate, 1.0, utterance, false)
+	DisplayServer.tts_speak(text, default_voice(), 60, 1.0, clampf(rate, 0.1, 3.0), utterance, false)
 	return true
+
+
+## The first installed voice, because an empty id is not valid on every engine.
+static func default_voice() -> String:
+	var voices := DisplayServer.tts_get_voices()
+	if voices.is_empty():
+		return ""
+	return str((voices[0] as Dictionary).get("id", ""))
 
 
 static func stop(utterance := UTTERANCE_TOUR) -> void:

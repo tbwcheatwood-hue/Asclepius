@@ -25,6 +25,14 @@ static func default_params() -> Dictionary:
 	return params
 
 
+static func metric_definitions() -> Dictionary:
+	return {
+		"expressivity": "mean toolkit size divided by 40 elements",
+		"transmission_accuracy": "mean toolkit size divided by the largest toolkit",
+		"structural_regularity": "distinct elements in the population divided by 60",
+	}
+
+
 static func run(params: Dictionary, seed_value: int, steps: int, progress: Callable = Callable(), cancelled: Callable = Callable()) -> Dictionary:
 	var population := clampi(int(params.get("population", 40)), 2, 400)
 	var fidelity := clampf(float(params.get("fidelity", 0.85)), 0.0, 1.0)

@@ -8,6 +8,9 @@
 #   tools/launch.sh                 normal start
 #   tools/launch.sh --compatibility start straight in Compatibility
 #   tools/launch.sh -- --shot=/tmp/a.png --shot-view=globe   pass args to the app
+#
+# A checkout with no .godot cache is imported first: without the cache the
+# global class names are undeclared and the app cannot start.
 set -u
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-.tools/Godot_v4.7.2-stable_linux.x86_64}"
@@ -18,6 +21,15 @@ LOG="$LOG_DIR/launch.log"
 if [ ! -x "$GODOT" ]; then
   echo "No Godot binary at $GODOT. Run tools/fetch_engine.sh first, or set GODOT." >&2
   exit 2
+fi
+
+if [ ! -d .godot ]; then
+  echo "no import cache; building it once (about 10 seconds)"
+  if ! "$GODOT" --headless --path . --import >> "$LOG" 2>&1; then
+    echo "import failed; last lines of $LOG:" >&2
+    tail -n 20 "$LOG" >&2
+    exit 1
+  fi
 fi
 
 if [ "${1:-}" = "--compatibility" ]; then

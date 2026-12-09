@@ -65,3 +65,33 @@ func run(t: AtlasTestContext) -> void:
 	for cluster in hidden:
 		behind += int(cluster.get("count", 0))
 	t.check(behind <= 2, "points on the far side are not clustered for the camera")
+
+	# Playback keeps its speed at any frame rate.
+	var bar := TimelineBar.new()
+	bar.speed = 25.0
+	bar.year = 1000
+	bar.playing = true
+	for i in 60:
+		bar._process(1.0 / 60.0)
+	t.equal(bar.year, 1025, "25 years per second advances 25 years in 60 frames")
+	bar.year = 1000
+	bar.speed = 10.0
+	for i in 30:
+		bar._process(1.0 / 30.0)
+	t.equal(bar.year, 1010, "10 years per second advances 10 years in 30 frames")
+	bar.year = TimelineBar.END_YEAR - 1
+	bar.speed = 100.0
+	bar.playing = true
+	bar._process(1.0)
+	t.equal(bar.year, TimelineBar.END_YEAR, "playback stops at the end of the range")
+	t.falsy(bar.playing, "playback stops at the end of the range")
+	bar.set_window(-500, 500)
+	t.equal(bar.window_start, -500, "the era window is stored for the track")
+	bar.free()
+
+	# Region and topic filters reach the markers, not only the status line.
+	t.truthy(GlobeController.matches_filter({"category": "exhibit", "region": "pacific", "theme": "language"}, "pacific", "language"), "a matching exhibit passes the filter")
+	t.falsy(GlobeController.matches_filter({"category": "exhibit", "region": "pacific", "theme": "language"}, "silk_road", "all"), "a region filter hides another region")
+	t.falsy(GlobeController.matches_filter({"category": "exhibit", "region": "pacific", "theme": "language"}, "all", "exchange"), "a topic filter hides another topic")
+	t.truthy(GlobeController.matches_filter({"category": "place", "region": "pacific"}, "pacific", "exchange"), "a place has no topic, so a topic filter keeps it")
+	t.equal(GlobeController.escape_bbcode("[url=x]a[/url]"), "[lb]url=x]a[lb]/url]", "pack text cannot inject BBCode")

@@ -74,7 +74,9 @@ func _on_finished(result: Dictionary) -> void:
 		status_changed.emit("Run cancelled at generation %d." % int(((result.get("series", []) as Array).size())))
 		return
 	panel.show_result(result)
-	_last_baseline = _baseline_for(result)
+	# The worker computed the comparison run with the result, so nothing heavy
+	# runs on this thread.
+	_last_baseline = result.get("baseline", {})
 	if not _last_baseline.is_empty() and panel.compare_enabled():
 		panel.show_baseline(_last_baseline)
 	state.set_lab({"model_id": str(result.get("model_id", "")), "params": result.get("params", {}),
@@ -88,23 +90,6 @@ func _on_finished(result: Dictionary) -> void:
 func _final_generation(result: Dictionary) -> Dictionary:
 	var series: Array = result.get("series", [])
 	return series[series.size() - 1] if not series.is_empty() else {}
-
-
-## A fixed-parameter comparison run for the same seed, so the learner can see
-## what the parameters did.
-func _baseline_for(result: Dictionary) -> Dictionary:
-	var seed_value := int(result.get("seed", 1))
-	var generations := int(result.get("generations", 40))
-	match str(result.get("model_id", "")):
-		IteratedLearning.MODEL_ID:
-			return IteratedLearning.baseline(seed_value, generations)
-		DiffusionModel.MODEL_ID:
-			return DiffusionModel.run({"nodes": 60, "neighbours": 4, "copy_rate": 1.0, "innovation": 0.0},
-				seed_value, generations)
-		InnovationModel.MODEL_ID:
-			return InnovationModel.run({"population": 200, "fidelity": 1.0, "innovation_rate": 0.02},
-				seed_value, generations)
-	return {}
 
 
 func preset_ids() -> Array:

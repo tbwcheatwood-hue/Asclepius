@@ -283,6 +283,12 @@ func _apply_model(index: int) -> void:
 			note = "Each generation copies a toolkit and may add one element."
 			_generations.max_value = 2000
 			_generations.value = 120
+	var definitions := _definitions_for(model_id)
+	if not definitions.is_empty():
+		var lines := PackedStringArray()
+		for key in definitions.keys():
+			lines.append("%s: %s" % [str(key).replace("_", " "), str(definitions[key])])
+		note += "\nMetrics — " + "; ".join(lines) + "."
 	_model_note.text = note
 	_status.text = "Ready. Model version %s." % _version_for(model_id)
 	_version_label.text = "Model id: %s  ·  version %s" % [model_id, _version_for(model_id)]
@@ -296,6 +302,19 @@ func _spec_for(model_id: String) -> Dictionary:
 			return DiffusionModel.PARAM_SPEC
 		"cumulative_innovation":
 			return InnovationModel.PARAM_SPEC
+	return {}
+
+
+## The chart names are shared between models, so the panel says what each one
+## measures for the model that is selected.
+func _definitions_for(model_id: String) -> Dictionary:
+	match model_id:
+		"iterated_learning":
+			return IteratedLearning.metric_definitions()
+		"contact_diffusion":
+			return DiffusionModel.metric_definitions()
+		"cumulative_innovation":
+			return InnovationModel.metric_definitions()
 	return {}
 
 

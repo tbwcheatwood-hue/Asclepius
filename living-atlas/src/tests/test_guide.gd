@@ -74,6 +74,36 @@ func run(t: AtlasTestContext) -> void:
 	var test_prompt := JSON.stringify(PromptBuilder.connection_test())
 	t.lacks(test_prompt, "Austronesian", "the connection test sends no exhibit content")
 
+	# --- endpoint policy and the connection test verdict ------------------
+	t.equal(GuideProviders.endpoint_error("openai", ""), "", "the official OpenAI endpoint is accepted")
+	t.contains(GuideProviders.endpoint_error("openai", "http://api.openai.com"), "https", "an OpenAI key needs https")
+	t.contains(GuideProviders.endpoint_error("openai", "https://example.test"), "api.openai.com", "an OpenAI key stays on its origin")
+	t.equal(GuideProviders.endpoint_error("lm_studio", "http://127.0.0.1:1234"), "", "a local endpoint is accepted")
+	t.equal(GuideProviders.normalize_base("http://127.0.0.1:1234/v1"), "http://127.0.0.1:1234", "a pasted /v1 base is normalised")
+	t.equal(GuideProviders.chat_url("lm_studio", "http://127.0.0.1:1234/v1"), "http://127.0.0.1:1234/v1/chat/completions", "a /v1 base does not double the chat path")
+	t.equal(GuideProviders.models_url("lm_studio", "http://127.0.0.1:1234/v1/"), "http://127.0.0.1:1234/v1/models", "a /v1 base does not double the model path")
+
+	var answered := GuideController.connection_test_message({"text": "ready"})
+	t.truthy(bool(answered.get("ok", false)), "a non-empty answer passes the connection test")
+	var silent := GuideController.connection_test_message({"text": "   "})
+	t.falsy(bool(silent.get("ok", true)), "an empty answer fails the connection test")
+	t.contains(str(silent.get("message", "")), "no text", "the failed test says what was wrong")
+
+	var escape_panel := GuidePanel.new()
+	escape_panel._build()
+	t.equal(escape_panel._escape("[b]x[/b]"), "[lb]b]x[lb]/b]", "brackets are escaped before BBCode")
+	escape_panel.set_streaming(true)
+	escape_panel.show_error("connection refused")
+	t.falsy(escape_panel._ask_button.disabled, "a failed answer re-enables Ask")
+	escape_panel.set_streaming(true)
+	escape_panel.show_offline_results("a question", [])
+	t.falsy(escape_panel._ask_button.disabled, "offline results re-enable Ask")
+	escape_panel.show_answer({"text": "A claim [source:pacific_languages].", "clean": true, "used": ["pacific_languages"]},
+		[{"id": "pacific_languages", "title": "Gray et al. 2009"}], true)
+	t.contains(escape_panel._transcript.text, "does not prove the claim", "a cited answer says a citation is not proof")
+	t.contains(escape_panel._transcript.text, "[lb]source:pacific_languages]", "answer text is escaped")
+	escape_panel.free()
+
 	# --- offline retriever ---------------------------------------------------
 	var retriever_db := ContentDB.new()
 	var retriever_report := retriever_db.load_all()

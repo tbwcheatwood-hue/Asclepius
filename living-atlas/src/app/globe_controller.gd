@@ -224,6 +224,7 @@ func refresh() -> void:
 			"precision_km": float(location.get("precision_km", 0.0)),
 			"category": "exhibit",
 			"theme": str(exhibit.get("theme", "documented_object")),
+			"region": str(exhibit.get("region", "")),
 			"pack_id": str(exhibit.get("pack_id", "")),
 			"date_range": exhibit.get("date_range", {}),
 		})
@@ -426,6 +427,12 @@ func show_route(route_id: String) -> void:
 	_set_status("Route: %s. A stated link between places, not a dated voyage." % str(route.get("label", "")))
 
 
+## Pack text is user-supplied after an import, so a bracket must never become
+## markup in the claim card.
+static func escape_bbcode(text: String) -> String:
+	return text.replace("[", "[lb]")
+
+
 func _latlon(lat: float, lon: float) -> String:
 	return "%.1f%s %.1f%s" % [absf(lat), "N" if lat >= 0.0 else "S", absf(lon), "E" if lon >= 0.0 else "W"]
 
@@ -450,18 +457,18 @@ func _select_claim(claim_id: String, silent := false) -> void:
 	var detail := PackedStringArray()
 	detail.append("[b]%s[/b] (%s, confidence %s)" % [
 		AppTheme.type_label(str(claim.get("claim_type", ""))), str(claim.get("id", "")), str(claim.get("confidence", ""))])
-	detail.append(str(claim.get("text", "")))
-	detail.append("[color=#9cb0c6]Locator: %s[/color]" % str(claim.get("locator", "none")))
+	detail.append(escape_bbcode(str(claim.get("text", ""))))
+	detail.append("[color=#9cb0c6]Locator: %s[/color]" % escape_bbcode(str(claim.get("locator", "none"))))
 	for source in db.sources_for_claim(claim):
 		detail.append("[color=#73b8fa]Source:[/color] %s (%s) — %s" % [
-			str(source.get("title", "")), str(source.get("year", "")), str(source.get("url", ""))])
+			escape_bbcode(str(source.get("title", ""))), str(source.get("year", "")), escape_bbcode(str(source.get("url", "")))])
 	for other in claim.get("competing", []):
-		detail.append("[color=#f9c759]Competing view:[/color] " + str(other))
+		detail.append("[color=#f9c759]Competing view:[/color] " + escape_bbcode(str(other)))
 	var range_data: Dictionary = claim.get("date_range", {})
 	if range_data.has("start"):
 		detail.append("[color=#9cb0c6]Date window: %s (%s)[/color]" % [
 			AtlasMath.format_range(int(range_data.get("start", 0)), int(range_data.get("end", 0))),
-			str(range_data.get("basis", ""))])
+			escape_bbcode(str(range_data.get("basis", "")))])
 	_claim_detail.text = "\n".join(detail)
 	if not silent:
 		for index in _claim_list.item_count:
@@ -491,6 +498,8 @@ func _on_marker_activated(point_id: String) -> void:
 func _points_for_year() -> Array:
 	var result: Array = []
 	for point in _points:
+		if not matches_filter(point, state.filter_region, state.filter_topic):
+			continue
 		if str(point.get("category", "place")) != "exhibit":
 			result.append(point)
 			continue
@@ -535,9 +544,42 @@ func _on_year_changed(year: int) -> void:
 
 
 func _on_filter_changed(region: String, topic: String) -> void:
+	state.set_filters(region, topic)
 	state.set_layout({"filter_region": region, "filter_topic": topic})
+	var points := _points_for_year()
+	view.set_exhibits(points)
+	_flat_map.set_data(points, _routes)
 	_filter_search(_search.text)
-	_set_status("Filter: %s / %s" % [region, topic])
+	if not state.exhibit_id.is_empty():
+		_fill_claim_list(state.exhibit_id)
+	_set_status("Filter: %s / %s · %d marker(s)" % [region, topic, points.size()])
+
+
+## A point passes when it is in the chosen region and, for an exhibit, in the
+## chosen topic. Places have no topic, so a topic filter keeps them.
+static func matches_filter(point: Dictionary, region: String, topic: String) -> bool:
+	if region != "all" and str(point.get("region", "")) != region:
+		return false
+	if topic != "all" and str(point.get("category", "")) == "exhibit" and str(point.get("theme", "")) != topic:
+		return false
+	return true
+
+
+func _entry_matches(entry: Dictionary) -> bool:
+	if state.filter_region == "all" and state.filter_topic == "all":
+		return true
+	var kind := str(entry.get("kind", ""))
+	var id := str(entry.get("id", ""))
+	if kind == "exhibit":
+		var exhibit := db.get_exhibit(id)
+		return matches_filter({"category": "exhibit", "region": str(exhibit.get("region", "")),
+			"theme": str(exhibit.get("theme", ""))}, state.filter_region, state.filter_topic)
+	if kind == "place":
+		var place := db.get_place(id)
+		return matches_filter({"category": "place", "region": str(place.get("region", ""))},
+			state.filter_region, state.filter_topic)
+	# Routes and presets carry no region or topic, so a filter leaves them.
+	return true
 
 
 func _filter_search(text: String) -> void:
@@ -550,6 +592,8 @@ func _filter_search(text: String) -> void:
 		if not (needle.is_empty() or str(entry.get("label", "")).to_lower().contains(needle)):
 			continue
 		if str(entry.get("kind", "")) == "tour":
+			continue
+		if not _entry_matches(entry):
 			continue
 		var line := "%s · %s" % [str(entry.get("kind", "")).capitalize(), str(entry.get("label", ""))]
 		var index := _result_list.add_item(line)

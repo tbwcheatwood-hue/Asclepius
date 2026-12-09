@@ -60,18 +60,45 @@ static func base_url(provider_id: String) -> String:
 	return str(describe(provider_id).get("base", ""))
 
 
+## A pasted base that already ends in /v1 must not get a second /v1 from the
+## path. Endpoints such as Ollama keep their own suffix and are left alone.
+static func normalize_base(url: String) -> String:
+	var base := url.strip_edges().rstrip("/")
+	if base.ends_with("/v1"):
+		base = base.substr(0, base.length() - 3)
+	return base
+
+
+## Empty when the provider may be used, otherwise a readable reason. The cloud
+## key is only ever sent to the official OpenAI origin over https.
+static func endpoint_error(provider_id: String, override_base := "") -> String:
+	var base := override_base.strip_edges()
+	if base.is_empty():
+		base = base_url(provider_id)
+	if provider_id != OPENAI:
+		return ""
+	if not base.begins_with("https://"):
+		return "The OpenAI API needs an https endpoint. Use LM Studio or Ollama for a local server."
+	var host := base.trim_prefix("https://").get_slice("/", 0)
+	if host.contains(":"):
+		host = host.get_slice(":", 0)
+	if host != "api.openai.com":
+		return "The OpenAI API key can only go to api.openai.com. Use LM Studio or Ollama for a local server."
+	return ""
+
+
 static func chat_url(provider_id: String, override_base := "") -> String:
 	var base := override_base.strip_edges()
 	if base.is_empty():
 		base = base_url(provider_id)
-	return base.rstrip("/") + str(describe(provider_id).get("chat_path", "/v1/chat/completions"))
+	return normalize_base(base) + str(describe(provider_id).get("chat_path", "/v1/chat/completions"))
 
 
 static func models_url(provider_id: String, override_base := "") -> String:
 	var base := override_base.strip_edges()
 	if base.is_empty():
 		base = base_url(provider_id)
-	return base.rstrip("/") + str(describe(provider_id).get("models_path", "/v1/models"))
+	return normalize_base(base) + str(describe(provider_id).get("models_path", "/v1/models"))
 
 
 static func stream_format(provider_id: String) -> String:

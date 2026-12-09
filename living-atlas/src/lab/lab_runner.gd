@@ -56,7 +56,23 @@ func _run_model() -> void:
 			result = InnovationModel.run(params, seed_value, generations, _report_progress, _is_cancelled)
 		_:
 			result = {"error": "unknown model id: %s" % model_id, "model_id": model_id}
+	if not result.has("error") and not bool(result.get("cancelled", false)):
+		# The comparison run and the metric definitions travel with the result,
+		# so the main thread only draws them.
+		result["baseline"] = LabBaseline.for_result(result)
+		result["metric_definitions"] = _metric_definitions(model_id)
 	_finish.call_deferred(result)
+
+
+static func _metric_definitions(model_id: String) -> Dictionary:
+	match model_id:
+		IteratedLearning.MODEL_ID:
+			return IteratedLearning.metric_definitions()
+		DiffusionModel.MODEL_ID:
+			return DiffusionModel.metric_definitions()
+		InnovationModel.MODEL_ID:
+			return InnovationModel.metric_definitions()
+	return {}
 
 
 func _report_progress(fraction: float) -> void:

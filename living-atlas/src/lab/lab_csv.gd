@@ -49,6 +49,7 @@ static func snapshot(result: Dictionary) -> Dictionary:
 			"structural_regularity": float(last.get("structural_regularity", 0.0)),
 		},
 		"cancelled": bool(result.get("cancelled", false)),
+		"metric_definitions": result.get("metric_definitions", {}),
 		"series": series,
 		"exported_utc": Time.get_datetime_string_from_system(true),
 	}

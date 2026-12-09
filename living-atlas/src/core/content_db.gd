@@ -177,10 +177,17 @@ func _build_pack_index() -> Dictionary:
 
 func _exhibit_ids_in(pack: Dictionary) -> Array:
 	var ids: Array = []
-	for exhibit in pack.get("exhibits", []):
-		ids.append(str(exhibit.get("id", "")))
+	for exhibit in _as_list(pack.get("exhibits", [])):
+		if exhibit is Dictionary:
+			ids.append(str((exhibit as Dictionary).get("id", "")))
 	ids.sort()
 	return ids
+
+
+## A pack is validated before it is indexed, but the indexer must still cope
+## with a wrong container type instead of calling Dictionary methods on it.
+static func _as_list(value: Variant) -> Array:
+	return value if value is Array else []
 
 
 ## Rebuild every index from the active set. Cheap enough to run on a toggle.
@@ -221,34 +228,47 @@ func _build_indices() -> void:
 
 func _index_pack(pack: Dictionary) -> void:
 	var pack_id := str(pack.get("pack_id", ""))
-	for source in pack.get("sources", []):
-		sources[str(source.get("id", ""))] = source
-	for study in pack.get("studies", []):
-		studies[str(study.get("id", ""))] = study
-	for place in pack.get("places", []):
+	for source in _as_list(pack.get("sources", [])):
+		if source is Dictionary:
+			sources[str((source as Dictionary).get("id", ""))] = source
+	for study in _as_list(pack.get("studies", [])):
+		if study is Dictionary:
+			studies[str((study as Dictionary).get("id", ""))] = study
+	for place in _as_list(pack.get("places", [])):
+		if not (place is Dictionary):
+			continue
 		var place_data: Dictionary = (place as Dictionary).duplicate(true)
 		place_data["pack_id"] = pack_id
 		places[str(place.get("id", ""))] = place_data
-	for exhibit in pack.get("exhibits", []):
+	for exhibit in _as_list(pack.get("exhibits", [])):
+		if not (exhibit is Dictionary):
+			continue
 		var exhibit_data: Dictionary = (exhibit as Dictionary).duplicate(true)
 		exhibit_data["pack_id"] = pack_id
 		exhibits[str(exhibit.get("id", ""))] = exhibit_data
-		for passage in exhibit.get("passages", []):
+		for passage in _as_list(exhibit.get("passages", [])):
+			if not (passage is Dictionary):
+				continue
 			var passage_data: Dictionary = (passage as Dictionary).duplicate(true)
 			passage_data["exhibit_id"] = str(exhibit.get("id", ""))
 			passages[str(passage.get("id", ""))] = passage_data
-		for route in exhibit.get("routes", []):
+		for route in _as_list(exhibit.get("routes", [])):
+			if not (route is Dictionary):
+				continue
 			var route_data: Dictionary = (route as Dictionary).duplicate(true)
 			route_data["pack_id"] = pack_id
 			route_data["exhibit_id"] = str(exhibit.get("id", ""))
 			routes[str(route.get("id", ""))] = route_data
-		for preset in exhibit.get("lab_presets", []):
+		for preset in _as_list(exhibit.get("lab_presets", [])):
+			if not (preset is Dictionary):
+				continue
 			var preset_data: Dictionary = (preset as Dictionary).duplicate(true)
 			preset_data["pack_id"] = pack_id
 			preset_data["exhibit_id"] = str(exhibit.get("id", ""))
 			lab_presets[str(preset.get("id", ""))] = preset_data
-	for activity in pack.get("lab_activities", []):
-		lab_activities[str(activity.get("id", ""))] = activity
+	for activity in _as_list(pack.get("lab_activities", [])):
+		if activity is Dictionary:
+			lab_activities[str((activity as Dictionary).get("id", ""))] = activity
 
 
 # --- lookups ----------------------------------------------------------------

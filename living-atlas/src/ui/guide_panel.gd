@@ -362,18 +362,18 @@ func set_streaming(streaming: bool) -> void:
 func begin_answer(question: String) -> void:
 	_answer = ""
 	_last_question = question
-	_transcript.text = "[b]You:[/b] " + question + "\n\n[b]Guide:[/b] "
+	_transcript.text = "[b]You:[/b] " + _escape(question) + "\n\n[b]Guide:[/b] "
 	_sources.text = ""
 
 
 func append_token(text: String) -> void:
 	_answer += text
 	if _streaming:
-		_transcript.text = "[b]You:[/b] " + _last_question + "\n\n[b]Guide:[/b] " + _escape(_answer)
+		_transcript.text = "[b]You:[/b] " + _escape(_last_question) + "\n\n[b]Guide:[/b] " + _escape(_answer)
 
 
 func show_answer(validated: Dictionary, sources: Array, grounded: bool) -> void:
-	_streaming = false
+	set_streaming(false)
 	var body := _escape(str(validated.get("text", "")))
 	var note := ""
 	if not validated.get("clean", true):
@@ -381,10 +381,13 @@ func show_answer(validated: Dictionary, sources: Array, grounded: bool) -> void:
 			validated.get("dropped", []).size(), ", ".join(validated.get("dropped", []))]
 	if not grounded:
 		note += "\n\n[color=#f9c759]This answer cites no source from the exhibit. Treat it as unsourced.[/color]"
-	_transcript.text = "[b]You:[/b] " + _last_question + "\n\n[b]Guide:[/b] " + body + note
+	elif not sources.is_empty():
+		# A tag is a place to check, not proof. Say so next to the answer.
+		note += "\n\n[color=#9cb0c6]Cites %d source(s). A citation shows where to check; it does not prove the claim.[/color]" % sources.size()
+	_transcript.text = "[b]You:[/b] " + _escape(_last_question) + "\n\n[b]Guide:[/b] " + body + note
 	var links := PackedStringArray()
 	for source in sources:
-		links.append("[url=%s]%s[/url]" % [str(source.get("id", "")), str(source.get("title", ""))])
+		links.append("[url=%s]%s[/url]" % [str(source.get("id", "")), _escape(str(source.get("title", "")))])
 	if links.is_empty():
 		_sources.text = "[color=#9cb0c6]No linked source in this answer.[/color]"
 	else:
@@ -392,13 +395,15 @@ func show_answer(validated: Dictionary, sources: Array, grounded: bool) -> void:
 
 
 func show_error(message: String) -> void:
-	_streaming = false
-	_transcript.text = "[b]You:[/b] " + _last_question + "\n\n[color=#f0786b]Guide unavailable: %s[/color]\n\n[color=#9cb0c6]The exhibit, the object and the lab still work. The scripted tour needs no model.[/color]" % _escape(message)
+	set_streaming(false)
+	_transcript.text = "[b]You:[/b] " + _escape(_last_question) + "\n\n[color=#f0786b]Guide unavailable: %s[/color]\n\n[color=#9cb0c6]The exhibit, the object and the lab still work. The scripted tour needs no model.[/color]" % _escape(message)
 
 
 func show_tour_step(index: int, step: Dictionary, total: int) -> void:
+	# The title is a plain Label and the caption is rich text; only the caption
+	# needs escaping, or bracketed words would show as [lb].
 	_tour_title.text = str(step.get("title", "Tour step"))
-	_tour_caption.text = str(step.get("caption", ""))
+	_tour_caption.text = _escape(str(step.get("caption", "")))
 	_tour_progress.text = "Step %d of %d. Captions are always shown." % [index + 1, total]
 
 
@@ -443,7 +448,7 @@ func show_actions(pills: Array) -> void:
 ## Shows what the local index found when no model is connected. Each row is a
 ## clickable chip that opens the record it came from.
 func show_offline_results(question: String, results: Array) -> void:
-	_streaming = false
+	set_streaming(false)
 	var lines := PackedStringArray()
 	lines.append("[b]You:[/b] " + _escape(question))
 	lines.append("")

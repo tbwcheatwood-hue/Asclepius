@@ -12,6 +12,8 @@ committed; the raw downloads in assets/raw/ are not required at run time.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 from PIL import Image, ImageFilter
@@ -19,6 +21,29 @@ from PIL import Image, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "assets" / "raw"
 ASSETS = ROOT / "assets"
+PROVENANCE = ASSETS / "provenance.json"
+
+
+def record_shipped(shipped_name: str) -> None:
+    """Write the hash and size of the prepared file into provenance.json.
+
+    The manifest must describe the file the app shows, not the download it came
+    from. The raw hash stays in raw_sha256.
+    """
+    path = ASSETS / shipped_name
+    if not PROVENANCE.exists() or not path.exists():
+        return
+    data = json.loads(PROVENANCE.read_text())
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    with Image.open(path) as image:
+        width, height = image.size
+    for item in data.get("items", []):
+        if item.get("shipped_file") == f"assets/{shipped_name}":
+            item["sha256"] = digest
+            item["width"] = width
+            item["height"] = height
+    PROVENANCE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    print(f"provenance: {shipped_name} {digest[:12]} {width}x{height}")
 
 
 def resample(src: Path, dest: Path, size: tuple[int, int], quality: int = 88) -> None:
@@ -54,6 +79,7 @@ def main() -> None:
     if basemap.exists():
         resample(basemap, ASSETS / "earth_albedo.jpg", (4096, 2048), 86)
         ocean_mask(basemap, ASSETS / "earth_ocean_mask.png", (1024, 512))
+        record_shipped("earth_albedo.jpg")
     else:
         print("missing assets/raw/earth_equirect.jpg - run tools/fetch_assets.py")
 
@@ -64,6 +90,7 @@ def main() -> None:
         size = (int(image.width * scale), int(image.height * scale))
         image.resize(size, Image.LANCZOS).save(ASSETS / "object_stick_chart.jpg", quality=86, optimize=True, progressive=True)
         print(f"assets/object_stick_chart.jpg  {size[0]}x{size[1]}")
+        record_shipped("object_stick_chart.jpg")
     else:
         print("missing assets/raw/stick_chart_1884.jpg - run tools/fetch_assets.py")
 

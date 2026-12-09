@@ -43,9 +43,22 @@ func validate_packs(packs: Array) -> Dictionary:
 	var media_ids := {}
 	var claim_ids := {}
 	var evidence_ids := {}
+	var hotspot_ids := {}
+	var route_ids := {}
+	var passage_ids := {}
+	var preset_ids := {}
+	var theme_ids := {}
+	var region_ids := {}
+	var theme_owner := {}
+	var region_owner := {}
+	var theme_labels := {}
+	var region_labels := {}
+	var all_place_ids := _collect_ids(packs, "places")
 	var lab_activity_ids := _collect_lab_activity_ids(packs)
 	var pack_ids := _collect_pack_ids(packs)
 
+	# First pass: metadata, list shapes and the taxonomy. Every later reference
+	# check reads a complete set, so pack order cannot change the result.
 	for pack in packs:
 		if not (pack is Dictionary):
 			errors.append("pack is not a JSON object")
@@ -55,20 +68,98 @@ func validate_packs(packs: Array) -> Dictionary:
 			if not pack.has(key):
 				errors.append("%s: missing key '%s'" % [pack_name, key])
 		_validate_pack_meta(pack_name, pack, pack_ids)
-		if not (pack.get("sources") is Array):
+		for key in ["sources", "studies", "places", "exhibits", "lab_activities"]:
+			_validate_list(pack_name, pack, key)
+		_validate_taxonomy(pack_name, pack, "themes", "theme", theme_ids, theme_owner, theme_labels)
+		_validate_taxonomy(pack_name, pack, "regions", "region", region_ids, region_owner, region_labels)
+
+	# Second pass: the objects themselves.
+	for pack in packs:
+		if not (pack is Dictionary):
 			continue
-		for source in pack.get("sources", []):
+		var pack_name := str(pack.get("pack_id", "<unnamed pack>"))
+		for source in _list(pack, "sources"):
 			_validate_source(pack_name, source, source_ids)
-		for study in pack.get("studies", []):
+		for study in _list(pack, "studies"):
 			_validate_study(pack_name, study, study_ids)
-		for place in pack.get("places", []):
-			_validate_place(pack_name, place, place_ids)
-		for exhibit in pack.get("exhibits", []):
+		var declares_themes: bool = pack.has("themes") and pack["themes"] is Array and not (pack["themes"] as Array).is_empty()
+		var declares_regions: bool = pack.has("regions") and pack["regions"] is Array and not (pack["regions"] as Array).is_empty()
+		for place in _list(pack, "places"):
+			_validate_place(pack_name, place, place_ids, region_ids, declares_regions)
+		for exhibit in _list(pack, "exhibits"):
 			_validate_exhibit(
 				pack_name, exhibit, exhibit_ids, media_ids, claim_ids, evidence_ids,
-				source_ids, study_ids, place_ids, lab_activity_ids, pack_ids
+				hotspot_ids, route_ids, passage_ids, preset_ids, source_ids, study_ids,
+				all_place_ids, theme_ids, region_ids, declares_themes, declares_regions,
+				lab_activity_ids, pack_ids
 			)
+
+	# Third pass: every study points at a source that exists in a loaded pack.
+	for pack in packs:
+		if not (pack is Dictionary):
+			continue
+		var pack_name := str(pack.get("pack_id", "<unnamed pack>"))
+		for study in _list(pack, "studies"):
+			if not (study is Dictionary):
+				continue
+			var study_dict: Dictionary = study
+			var source_id := str(study_dict.get("source_id", ""))
+			if not source_id.is_empty() and not source_ids.has(source_id):
+				errors.append("%s: study '%s' cites unknown source '%s'" % [
+					pack_name, str(study_dict.get("id", "?")), source_id])
 	return report()
+
+
+## A missing key is reported by the PACK_KEYS check; a key with the wrong type
+## is reported here, and the loop that reads it sees an empty list.
+func _validate_list(pack_name: String, pack: Dictionary, key: String) -> void:
+	if not pack.has(key):
+		return
+	if not (pack[key] is Array):
+		errors.append("%s: '%s' must be a list" % [pack_name, key])
+
+
+func _list(pack: Dictionary, key: String) -> Array:
+	var value: Variant = pack.get(key, [])
+	return value if value is Array else []
+
+
+func _collect_ids(packs: Array, key: String) -> Dictionary:
+	var ids := {}
+	for pack in packs:
+		if not (pack is Dictionary):
+			continue
+		for item in _list(pack, key):
+			if item is Dictionary and (item as Dictionary).has("id"):
+				ids[str((item as Dictionary)["id"])] = true
+	return ids
+
+
+## Themes and regions are declared by packs and shared across them. A duplicate
+## id with the same label is the same topic; a different label is ambiguous and
+## warns, because the app keeps the first label it meets.
+func _validate_taxonomy(pack_name: String, pack: Dictionary, key: String, kind: String, ids: Dictionary, owner: Dictionary, labels: Dictionary) -> void:
+	if not pack.has(key):
+		return
+	if not (pack[key] is Array):
+		errors.append("%s: '%s' must be a list" % [pack_name, key])
+		return
+	var local := {}
+	for entry in pack[key]:
+		if not (entry is Dictionary):
+			errors.append("%s: %s entry is not an object" % [pack_name, kind])
+			continue
+		var entry_dict: Dictionary = entry
+		var id := _check_id(kind, entry_dict, local, pack_name)
+		var label := str(entry_dict.get("label", id))
+		if ids.has(id):
+			if str(labels.get(id, "")) != label:
+				warnings.append("%s: %s id '%s' has label '%s' but %s declared it as '%s'" % [
+					pack_name, kind, id, label, str(owner.get(id, "another pack")), str(labels.get(id, ""))])
+		else:
+			ids[id] = true
+			owner[id] = pack_name
+			labels[id] = label
 
 
 func report() -> Dictionary:
@@ -86,7 +177,7 @@ func _collect_lab_activity_ids(packs: Array) -> Dictionary:
 	for pack in packs:
 		if not (pack is Dictionary):
 			continue
-		for activity in pack.get("lab_activities", []):
+		for activity in _list(pack, "lab_activities"):
 			if activity is Dictionary and activity.has("id"):
 				ids[str(activity["id"])] = true
 	return ids
@@ -138,11 +229,21 @@ func _validate_study(pack_name: String, study: Variant, seen: Dictionary) -> voi
 		warnings.append("%s: study '%s' needs a fuller statement of what it does not establish" % [pack_name, id])
 
 
-func _validate_place(pack_name: String, place: Variant, seen: Dictionary) -> void:
+func _validate_place(pack_name: String, place: Variant, seen: Dictionary, region_ids: Dictionary, declares_regions := false) -> void:
 	if not (place is Dictionary):
 		errors.append("%s: place entry is not an object" % pack_name)
 		return
 	var id := _check_id("place", place, seen, pack_name)
+	var region := str((place as Dictionary).get("region", ""))
+	if region.is_empty():
+		warnings.append("%s: place '%s' has no region" % [pack_name, id])
+	elif not region_ids.has(region):
+		# A pack that declares a region list must use it. A minimal pack without
+		# one is not held to a taxonomy it never declared.
+		if declares_regions:
+			errors.append("%s: place '%s' names unknown region '%s'" % [pack_name, id, region])
+		else:
+			warnings.append("%s: place '%s' names region '%s', which no pack declares" % [pack_name, id, region])
 	if not place.has("lat") or not place.has("lon"):
 		errors.append("%s: place '%s' needs lat and lon" % [pack_name, id])
 		return
@@ -192,9 +293,17 @@ func _validate_exhibit(
 	media_ids: Dictionary,
 	claim_ids: Dictionary,
 	evidence_ids: Dictionary,
+	hotspot_ids: Dictionary,
+	route_ids: Dictionary,
+	passage_ids: Dictionary,
+	preset_ids: Dictionary,
 	source_ids: Dictionary,
 	study_ids: Dictionary,
-	place_ids: Dictionary,
+	all_place_ids: Dictionary,
+	theme_ids: Dictionary,
+	region_ids: Dictionary,
+	declares_themes: bool,
+	declares_regions: bool,
 	lab_activity_ids: Dictionary,
 	pack_ids: Dictionary
 ) -> void:
@@ -205,6 +314,18 @@ func _validate_exhibit(
 	for key in ["title", "theme", "region", "summary"]:
 		if str(exhibit.get(key, "")).strip_edges().is_empty():
 			errors.append("%s: exhibit '%s' has no '%s'" % [pack_name, id, key])
+	var theme := str((exhibit as Dictionary).get("theme", ""))
+	if not theme.is_empty() and not theme_ids.has(theme):
+		if declares_themes:
+			errors.append("%s: exhibit '%s' names unknown theme '%s'" % [pack_name, id, theme])
+		else:
+			warnings.append("%s: exhibit '%s' names theme '%s', which no pack declares" % [pack_name, id, theme])
+	var region := str((exhibit as Dictionary).get("region", ""))
+	if not region.is_empty() and not region_ids.has(region):
+		if declares_regions:
+			errors.append("%s: exhibit '%s' names unknown region '%s'" % [pack_name, id, region])
+		else:
+			warnings.append("%s: exhibit '%s' names region '%s', which no pack declares" % [pack_name, id, region])
 	_validate_date_range(pack_name, "exhibit '%s'" % id, exhibit.get("date_range"))
 	_validate_location(pack_name, "exhibit '%s'" % id, exhibit.get("location"))
 	if not exhibit.has("claims") or not (exhibit.get("claims") is Array) or exhibit.get("claims", []).is_empty():
@@ -278,7 +399,7 @@ func _validate_exhibit(
 			if not (hotspot is Dictionary):
 				errors.append("%s: %s has a hotspot that is not an object" % [pack_name, owner])
 				continue
-			_check_id("hotspot", hotspot, {}, pack_name)
+			_check_id("hotspot", hotspot, hotspot_ids, pack_name)
 			var pos: Variant = hotspot.get("pos", [])
 			if not (pos is Array) or pos.size() != 2:
 				errors.append("%s: hotspot '%s' needs pos [x, y] in 0..1" % [pack_name, hotspot.get("id", "?")])
@@ -296,7 +417,8 @@ func _validate_exhibit(
 		if not (passage is Dictionary):
 			errors.append("%s: exhibit '%s' has a passage that is not an object" % [pack_name, id])
 			continue
-		var passage_id := "passage '%s'" % str(passage.get("id", "?"))
+		var passage_key := _check_id("passage", passage, passage_ids, pack_name)
+		var passage_id := "passage '%s'" % (passage_key if not passage_key.is_empty() else "?")
 		if not source_ids.has(str(passage.get("source_id", ""))):
 			errors.append("%s: %s cites unknown source '%s'" % [pack_name, passage_id, passage.get("source_id", "")])
 		if str(passage.get("text", "")).strip_edges().is_empty():
@@ -332,15 +454,15 @@ func _validate_exhibit(
 				step_ids[step_id] = true
 			_validate_tour_choices(pack_name, id, steps, step_ids)
 
-	_validate_routes(pack_name, id, exhibit.get("routes", []))
-	_validate_related_sites(pack_name, id, exhibit.get("related_sites", []), place_ids, pack_ids)
-	_validate_lab_presets(pack_name, id, exhibit.get("lab_presets", []))
+	_validate_routes(pack_name, id, exhibit.get("routes", []), route_ids)
+	_validate_related_sites(pack_name, id, exhibit.get("related_sites", []), all_place_ids, pack_ids)
+	_validate_lab_presets(pack_name, id, exhibit.get("lab_presets", []), preset_ids)
 
 	for study_id in exhibit.get("study_ids", []):
 		if not study_ids.has(str(study_id)):
 			errors.append("%s: exhibit '%s' references unknown study '%s'" % [pack_name, id, study_id])
 	for place_id in exhibit.get("place_ids", []):
-		if not place_ids.has(str(place_id)):
+		if not all_place_ids.has(str(place_id)):
 			warnings.append("%s: exhibit '%s' references unknown place '%s'" % [pack_name, id, place_id])
 	if not lab_activity_ids.is_empty() and not str(exhibit.get("lab_activity", "")).is_empty():
 		if not lab_activity_ids.has(str(exhibit["lab_activity"])):
@@ -407,7 +529,7 @@ func _validate_tour_choices(pack_name: String, exhibit_id: String, steps: Array,
 				errors.append("%s: tour step '%s' branches to unknown step '%s'" % [pack_name, step_dict.get("id", "?"), target])
 
 
-func _validate_routes(pack_name: String, exhibit_id: String, routes: Variant) -> void:
+func _validate_routes(pack_name: String, exhibit_id: String, routes: Variant, route_ids: Dictionary) -> void:
 	if not (routes is Array):
 		errors.append("%s: exhibit '%s' routes must be a list" % [pack_name, exhibit_id])
 		return
@@ -416,7 +538,7 @@ func _validate_routes(pack_name: String, exhibit_id: String, routes: Variant) ->
 			errors.append("%s: exhibit '%s' has a route that is not an object" % [pack_name, exhibit_id])
 			continue
 		var route_dict: Dictionary = route
-		var route_id := _check_id("route", route_dict, {}, pack_name)
+		var route_id := _check_id("route", route_dict, route_ids, pack_name)
 		var owner := "route '%s'" % route_id
 		if str(route_dict.get("label", "")).strip_edges().is_empty():
 			errors.append("%s: %s has no label" % [pack_name, owner])
@@ -438,7 +560,7 @@ func _validate_routes(pack_name: String, exhibit_id: String, routes: Variant) ->
 		_validate_date_range(pack_name, owner, route_dict.get("date_range"), false)
 
 
-func _validate_related_sites(pack_name: String, exhibit_id: String, refs: Variant, place_ids: Dictionary, pack_ids: Dictionary) -> void:
+func _validate_related_sites(pack_name: String, exhibit_id: String, refs: Variant, all_place_ids: Dictionary, pack_ids: Dictionary) -> void:
 	if not (refs is Array):
 		errors.append("%s: exhibit '%s' related_sites must be a list" % [pack_name, exhibit_id])
 		return
@@ -454,11 +576,11 @@ func _validate_related_sites(pack_name: String, exhibit_id: String, refs: Varian
 				warnings.append("%s: related site '%s' names a pack that is not loaded" % [pack_name, text])
 				continue
 			text = text.substr(colon + 1)
-		if not place_ids.has(text):
-			warnings.append("%s: related site '%s' does not resolve to a place in any loaded pack" % [pack_name, reference])
+		if not all_place_ids.has(text):
+			errors.append("%s: related site '%s' does not resolve to a place in any loaded pack" % [pack_name, reference])
 
 
-func _validate_lab_presets(pack_name: String, exhibit_id: String, presets: Variant) -> void:
+func _validate_lab_presets(pack_name: String, exhibit_id: String, presets: Variant, preset_ids: Dictionary) -> void:
 	if not (presets is Array):
 		errors.append("%s: exhibit '%s' lab_presets must be a list" % [pack_name, exhibit_id])
 		return
@@ -467,7 +589,7 @@ func _validate_lab_presets(pack_name: String, exhibit_id: String, presets: Varia
 			errors.append("%s: exhibit '%s' has a lab preset that is not an object" % [pack_name, exhibit_id])
 			continue
 		var preset_dict: Dictionary = preset
-		var preset_id := _check_id("lab preset", preset_dict, {}, pack_name)
+		var preset_id := _check_id("lab preset", preset_dict, preset_ids, pack_name)
 		var owner := "lab preset '%s'" % preset_id
 		if str(preset_dict.get("label", "")).strip_edges().is_empty():
 			errors.append("%s: %s has no label" % [pack_name, owner])

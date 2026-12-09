@@ -67,6 +67,8 @@ $excluded = @('.tools', '.godot', 'build', '.git', 'dist')
 
 Write-Host "installing to $Prefix"
 New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
+# The marker lets uninstall-windows.ps1 tell its own install from any folder.
+Set-Content -LiteralPath (Join-Path $Prefix '.living-atlas-install') -Value 'living-atlas' -Encoding ASCII
 
 if (Get-Command robocopy.exe -ErrorAction SilentlyContinue) {
     & robocopy $root $appDir /E /NFL /NDL /NJH /NJS /XD $excluded | Out-Null

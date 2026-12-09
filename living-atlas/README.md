@@ -8,7 +8,7 @@ works with the internet and every model server off.
 - Engine: **Godot 4.7.2-stable**, typed GDScript, Forward+ renderer.
 - Platform verified here: **Linux** (X11/Wayland), NVIDIA RTX 3050 and an AMD
   Radeon integrated GPU.
-- Tests: **401 checks, 0 failures** (`docs/test-results.txt`).
+- Tests: **465 checks, 0 failures** (`docs/test-results.txt`).
 - No web view, no browser, no network call at start.
 
 ![The globe](docs/shots/globe.png)
@@ -94,11 +94,16 @@ cd living-atlas
 Install for the current user (no sudo, no system packages):
 
 ```bash
-./tools/install-linux.sh                 # ~/.local/share/living-atlas + menu entry + desktop shortcut
+./tools/install-linux.sh                 # ~/.local/share/living-atlas-app + menu entry + desktop shortcut
 ./tools/install-linux.sh --no-shortcut   # skip the desktop shortcut
 ./tools/install-linux.sh --prefix /opt/living-atlas
-./tools/uninstall-linux.sh               # remove it again
+./tools/uninstall-linux.sh               # remove the app; keep settings and exports
+./tools/uninstall-linux.sh --purge       # remove the app and the learner data
 ```
+
+The install lives in `living-atlas-app`. Settings, saved state and exports live
+in `living-atlas`, so an uninstall keeps them. Uninstall refuses a directory
+that has no install marker unless you pass `--force`.
 
 ### Desktop launcher
 
@@ -120,14 +125,15 @@ It writes three files and nothing else:
 | `~/Desktop/living-atlas.desktop` | desktop icon, marked trusted for GNOME |
 | `~/.local/share/icons/hicolor/scalable/apps/living-atlas.svg` | the icon |
 
-The launcher runs `~/.local/share/living-atlas/living-atlas`, which starts
+The launcher runs `~/.local/share/living-atlas-app/living-atlas`, which starts
 Forward+ and falls back to Compatibility if the first start fails. If your
 desktop asks whether to trust the file, choose **Allow launching** once.
 
 The installer copies the project, copies the engine as `godot-bin`, builds the
 import cache once (this is required: a copy without `.godot/` cannot resolve
 `class_name` globals), writes a launcher, and writes
-`~/.local/share/applications/living-atlas.desktop`.
+`~/.local/share/applications/living-atlas.desktop`. It also writes a marker
+file, so uninstall can tell its own install from an unrelated directory.
 
 ### Windows 11
 
@@ -135,10 +141,15 @@ The app uses no platform-specific code. The PowerShell scripts mirror the Linux
 ones and look for the engine in `.tools` or on `PATH`:
 
 ```powershell
-tools\install-windows.ps1   # copy to %LOCALAPPDATA%\LivingAtlas, Desktop and Start Menu shortcut
-tools\launch-windows.ps1    # start the app, Forward+ then Compatibility
-tools\run-tests.ps1         # headless suite, same runner as Linux
+tools\install-windows.ps1     # copy to %LOCALAPPDATA%\living-atlas, Desktop and Start Menu shortcut
+tools\launch-windows.ps1      # start the app, Forward+ then Compatibility
+tools\run-tests.ps1           # headless suite, same runner as Linux
+tools\uninstall-windows.ps1   # remove the app; keep learner data
 ```
+
+The Windows uninstaller keeps `%APPDATA%\Godot\app_userdata\Living Atlas`
+unless you pass `-Purge`, and refuses a folder without the install marker
+unless you pass `-Force`.
 
 These scripts were not run here: this machine has no PowerShell. Treat them as
 untested on Windows until `tools\run-tests.ps1` passes there.
@@ -184,6 +195,9 @@ settings. `tools/launch.sh` and the installed launcher do the relaunch for you.
 | Anywhere | `F3` | performance HUD: frame time, draw calls, VRAM, shader tier, packs |
 | Anywhere | `Esc` | close the palette, the guide, or a panel |
 
+Region and Topic filter the markers, the search list and the claim list. They do
+not change the basemap.
+
 ## 5. Evidence rules
 
 Every claim carries a type, a confidence, a date window with its basis, a source
@@ -207,7 +221,7 @@ of how the object was used, no recorded voyage.
 
 | Source | Used for | What it does not establish |
 | --- | --- | --- |
-| Gray, Drummond & Greenhill (2009), *Science* 323(5913):479–483, doi:10.1126/science.1168953 | The language tree, the Taiwan origin estimate (~5,200 BP), pulses and pauses | Not a route, not a landing date, not a substitute for archaeology or community history |
+| Gray, Drummond & Greenhill (2009), *Science* 323(5913):479–483, doi:10.1126/science.1166858 | The language tree, the Taiwan origin estimate (~5,200 BP), pulses and pauses | Not a route, not a landing date, not a substitute for archaeology or community history |
 | Greenhill, Drummond & Gray (2010), *PLOS ONE* 5(3):e9573, doi:10.1371/journal.pone.0009573 | Robustness of the tree and the date estimates | Compares trees to linguistic classifications, not to archaeological or genetic data |
 | Kirby et al. (2016), *PLOS ONE* 11(7):e0158391, doi:10.1371/journal.pone.0158391 | D-PLACE: 1,400+ societies, dated and sourced descriptions | Not a census; most descriptions are pre-1950 ethnography; absence is not evidence of absence |
 | Kirby, Cornish & Smith (2008), *PNAS* 105(31):10681–10686, doi:10.1073/pnas.0707835105 | The iterated-learning mechanism behind the lab | A laboratory task with an invented vocabulary, not the history of any language |
@@ -231,6 +245,10 @@ history* on the panel:
    positions, and a contact over open water is damped by `ocean_barrier`.
 3. **Cumulative innovation**. A toolkit is copied with imperfect fidelity and
    may gain one new element per generation.
+
+Each model states what its three chart lines measure, because the names are
+shared but the measures are not. The comparison run is computed on the same
+worker thread as the run, so the window stays responsive.
 
 **Sweep seeds** runs the same model once per seed (2 to 100 seeds) on
 `WorkerThreadPool`; the chart then draws the mean with faint min and max lines.
@@ -374,7 +392,7 @@ To add an exhibit:
 ./.tools/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://src/tests/test_runner.gd
 ```
 
-Result on this machine: **401 checks, 0 failures**
+Result on this machine: **465 checks, 0 failures**
 ([`docs/test-results.txt`](docs/test-results.txt)).
 The suite covers dates without a year zero, the antimeridian, the poles,
 timeline mapping, the content validator (one broken pack per rule), routing and
@@ -385,8 +403,19 @@ provider formats, prompt scoping, the tour, marker clustering, multi-pack
 discovery and cross-pack links, great-circle arcs and projection, the worker
 pool sweep summary, the BM25 retriever, the tool protocol and its refusals, the
 sentence chunker, branch targets, the command palette match, the ocean cost
-grid and its overlay, and the diffusion model's water barrier. The last run is
-in `docs/test-results.txt`.
+grid and its overlay, the diffusion model's water barrier, timeline playback at
+several frame rates, the region and topic filters, and the lab baseline run.
+The last run is in `docs/test-results.txt`.
+
+The guide's HTTP path has its own loopback check, because a unit test cannot
+prove that a request leaves the app:
+
+```bash
+./tools/run_guide_loopback.sh
+```
+
+It starts a local fixture, sends a real streamed request through `GuideService`,
+and fails unless the fixture logs the POST and the app receives the text.
 
 Screenshots and frame timing come from the same path:
 
@@ -420,9 +449,8 @@ general.
   made. The project is plain Godot 4.7 with no platform-specific code, but that
   is an expectation, not a result. Do not treat this build as tested there.
 - **Live model providers**: no LM Studio, Ollama or OpenAI endpoint was
-  available here. Provider behaviour is covered by fixtures (stream parsing,
-  model-list parsing, headers, citation guard) and the offline path was
-  exercised; a real streamed answer was not.
+  available here. The request path is covered by a loopback fixture
+  (`tools/run_guide_loopback.sh`); a real provider was not run.
 - **System speech**: `Speech.available()` returns false on this machine (no
   speech-dispatcher voice is installed), so narration falls back to captions.
   The speech path itself was therefore not exercised.
@@ -446,7 +474,8 @@ general.
 - Neural speech and model tool calling were tested with fixtures only: no local
   TTS server, no `piper` binary and no model server were available here.
 - The timeline shows claim windows, not a continuous record; it is a filter, not
-  a chronology of events.
+  a chronology of events. Region and Topic filter the markers, the search list
+  and the claim list; they do not change the basemap.
 - The guide's citation guard removes invented ids but cannot check that a
   sentence is a fair reading of a source. Read the linked source.
 - `settings.json` and `state.json` are plain JSON in the user data directory;
@@ -484,7 +513,7 @@ Engine details: `docs/ENGINE_VERSION.md`.
 | Guide says "No model server" | no provider is running | start LM Studio or `ollama serve`, then **Find models**; the tour works without a model |
 | Guide answers are marked "unsourced" | the model cited no valid source id | ask again, or read the linked source; the guard removes invented ids on purpose |
 | No narration | no system voice installed | captions are always on; install `speech-dispatcher` with a voice for audio |
-| Desktop icon does nothing | the desktop file is not trusted | right-click, **Allow launching**; or run `~/.local/share/living-atlas/living-atlas` |
+| Desktop icon does nothing | the desktop file is not trusted | right-click, **Allow launching**; or run `~/.local/share/living-atlas-app/living-atlas` |
 | Frame time is high | integrated GPU or a large window | pick **Performance** in the top bar, or start with `--compatibility` |
 
 Logs and state live in `~/.local/state/living-atlas/` (launch log) and

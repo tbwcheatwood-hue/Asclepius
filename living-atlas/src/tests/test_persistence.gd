@@ -2,17 +2,21 @@ class_name TestPersistence
 extends RefCounted
 
 ## Saved state is local, versioned, atomic enough for this app, and holds no key.
+## The test writes under the system temp directory, never the user data directory.
 
 
 func run(t: AtlasTestContext) -> void:
 	t.begin("persistence")
 
-	var directory := OS.get_user_data_dir().path_join("test_runs")
+	var directory := OS.get_temp_dir().path_join("living-atlas-test-%d" % Time.get_ticks_usec())
 	DirAccess.make_dir_recursive_absolute(directory)
 	Persistence.directory_override = directory
+	t.truthy(directory.begins_with(OS.get_temp_dir()), "the test directory is under the system temp directory")
+	t.falsy(directory.begins_with(OS.get_user_data_dir()), "the test directory is not the user data directory")
 
 	var state := {"context": {"exhibit_id": "ex_pacific_pulse", "timeline_year": 1884}, "route": "museum"}
 	t.equal(Persistence.save_state(state), OK, "state writes")
+	t.truthy(FileAccess.file_exists(directory.path_join("state.json")), "the state file is written under the temp directory")
 	var restored := Persistence.load_state()
 	t.equal(restored.get("route", ""), "museum", "the route is restored")
 	t.equal(restored.get("context", {}).get("timeline_year", 0), 1884, "the year is restored")

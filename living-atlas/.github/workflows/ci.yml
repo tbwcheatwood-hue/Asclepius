@@ -12,6 +12,7 @@ jobs:
     env:
       GODOT_VERSION: 4.7.2-stable
       GODOT_NAME: Godot_v4.7.2-stable_linux.x86_64
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -21,28 +22,32 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .tools
-          key: ${{ runner.os }}-godot-${{ env.GODOT_VERSION }}
+          key: ${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA256 }}
 
-      - name: Download Godot ${{ env.GODOT_VERSION }}
+      - name: Download and verify Godot ${{ env.GODOT_VERSION }}
         if: steps.engine-cache.outputs.cache-hit != 'true'
-        run: |
+        run: |-
           set -euo pipefail
           mkdir -p .tools
           curl -fL --retry 3 \
             -o /tmp/godot.zip \
             "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_NAME}.zip"
+          actual="$(sha256sum /tmp/godot.zip | awk '{print $1}')"
+          if [ "$actual" != "$GODOT_SHA256" ]; then
+            echo "engine checksum mismatch: expected $GODOT_SHA256, got $actual" >&2
+            exit 1
+          fi
           unzip -q -o /tmp/godot.zip -d .tools
           chmod +x ".tools/${GODOT_NAME}"
-          ".tools/${GODOT_NAME}" --version
 
       - name: Check the engine is usable
-        run: |
+        run: |-
           set -euo pipefail
           chmod +x ".tools/${GODOT_NAME}"
-          ".tools/${GODOT_NAME}" --version
+          "./.tools/${GODOT_NAME}" --version
 
       - name: Validate every content pack parses
-        run: |
+        run: |-
           set -euo pipefail
           python3 - <<'PY'
           import glob, json, sys
@@ -60,10 +65,57 @@ jobs:
               print(f"{path}: {len(data['exhibits'])} exhibit(s), ok")
           PY
 
-      - name: Build the import cache
-        run: |
-          set -euo pipefail
-          "./.tools/${GODOT_NAME}" --headless --path . --import
-
       - name: Run the test suite
         run: ./tools/run_tests.sh
+
+      # A unit test cannot prove that a request leaves the app. This starts a
+      # loopback fixture and drives the real GuideService stream.
+      - name: Check the guide request path (loopback)
+        run: ./tools/run_guide_loopback.sh
+
+  cold-start:
+    name: Cold start (no import cache)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: 4.7.2-stable
+      GODOT_NAME: Godot_v4.7.2-stable_linux.x86_64
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Cache the engine
+        id: engine-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: ${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA256 }}
+
+      - name: Download and verify Godot ${{ env.GODOT_VERSION }}
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: |-
+          set -euo pipefail
+          mkdir -p .tools
+          curl -fL --retry 3 \
+            -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_NAME}.zip"
+          actual="$(sha256sum /tmp/godot.zip | awk '{print $1}')"
+          if [ "$actual" != "$GODOT_SHA256" ]; then
+            echo "engine checksum mismatch: expected $GODOT_SHA256, got $actual" >&2
+            exit 1
+          fi
+          unzip -q -o /tmp/godot.zip -d .tools
+          chmod +x ".tools/${GODOT_NAME}"
+
+      # The learner path: a checkout with no .godot cache. run_tests.sh must
+      # build the cache itself, so this job fails if the cold-start step is lost.
+      - name: Remove any import cache
+        run: rm -rf .godot
+
+      - name: Run the suite without an import step
+        run: |-
+          set -euo pipefail
+          test ! -d .godot
+          ./tools/run_tests.sh
+          test -d .godot

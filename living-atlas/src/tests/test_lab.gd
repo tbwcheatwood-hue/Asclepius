@@ -83,6 +83,25 @@ func run(t: AtlasTestContext) -> void:
 	t.check(absf(float((identical[5] as Dictionary)["expressivity_min"]) - float(reference_row["expressivity"])) < 0.0001,
 		"a swept band collapses to one value when the seeds agree")
 
+	# The comparison run travels with the result, computed off the main thread.
+	var baseline := LabBaseline.for_result(first)
+	t.equal(str(baseline.get("model_id", "")), IteratedLearning.MODEL_ID, "the baseline names the same model")
+	t.equal(JSON.stringify(baseline.get("series", [])), JSON.stringify(IteratedLearning.baseline(7, 30).get("series", [])),
+		"the baseline is the fixed-parameter run")
+	var diffusion_baseline := LabBaseline.for_result(diffusion)
+	t.equal(float(diffusion_baseline.get("params", {}).get("ocean_barrier", -1.0)), 0.0, "the diffusion baseline has no water barrier")
+	t.equal(LabBaseline.for_result({"model_id": "nope"}).size(), 0, "an unknown model has no baseline")
+	t.equal(IteratedLearning.metric_definitions().size(), 3, "each model defines its three metrics")
+	t.contains(str(DiffusionModel.metric_definitions().get("expressivity", "")), "variant", "the diffusion definition names adoption")
+	t.contains(str(InnovationModel.metric_definitions().get("structural_regularity", "")), "distinct", "the innovation definition names distinct elements")
+	t.contains(LabCSV.to_json(first), "metric_definitions", "the JSON export carries the metric definitions")
+
+	var network := DiffusionModel.build_network(40, 4, 1)
+	var max_degree := 0
+	for contacts in network:
+		max_degree = maxi(max_degree, (contacts as Array).size())
+	t.check(max_degree > 4, "the network has long links beyond the ring (max degree %d)" % max_degree)
+
 	var described := MonteCarlo.describe(runs)
 	t.equal(int(described.get("seeds", 0)), 3, "the description counts the runs")
 	t.equal(str(described.get("model", "")), IteratedLearning.MODEL_ID, "the description names the model")

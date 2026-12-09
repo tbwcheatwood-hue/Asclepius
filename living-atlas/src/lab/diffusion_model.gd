@@ -25,6 +25,16 @@ static func default_params() -> Dictionary:
 	return params
 
 
+## What each chart line means in this model. The names are shared with the
+## other models, but the measures are not the same thing.
+static func metric_definitions() -> Dictionary:
+	return {
+		"expressivity": "share of people who hold any variant",
+		"transmission_accuracy": "share of people who hold the most common variant",
+		"structural_regularity": "1 minus the normalised entropy of the variant counts",
+	}
+
+
 ## People need a position for the water barrier to mean anything. The model
 ## scatters them over the whole globe with the seed. This is a working
 ## assumption of the model, not a claim about where any population lived.
@@ -71,6 +81,16 @@ static func build_network(nodes: int, neighbours: int, seed_value: int) -> Array
 			if other != i and not adjacency[i].has(other):
 				adjacency[i].append(other)
 				adjacency[other].append(i)
+	# A few long links, so the network is a ring with chords, not a plain ring.
+	# They are fixed by the node count, so the same seed gives the same graph.
+	var chords := maxi(1, nodes / 10)
+	for i in chords:
+		var a := (i * 7 + 3) % nodes
+		var b := (i * 13 + 5) % nodes
+		if a == b or adjacency[a].has(b):
+			continue
+		adjacency[a].append(b)
+		adjacency[b].append(a)
 	return adjacency
 
 
