@@ -22,5 +22,10 @@ suite; only 4.7.2 was used for the results in the README.
 
 - The GPU driver (NVIDIA proprietary on the development machine).
 - Export templates. No export template set was installed, so no `.pck` or
-  executable bundle was produced here. See "Platform status" in the README.
+  executable bundle was produced here. See "What was not verified" (section 11)
+in the README.
+- Godot 4.7.2 is **not** in this repository. `tools/fetch_engine.sh` downloads it,
+  and `.tools/` is git-ignored. Clone the repository, then run that script once.
+- The `project.godot` file **is** in the repository. A `.gitignore` rule (`*.godot`)
+  hid it for a while; the rule now has an exception for it.
 - Python (only used by `tools/*.py` for asset preparation).

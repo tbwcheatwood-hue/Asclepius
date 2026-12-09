@@ -1,6 +1,8 @@
 # Godot import cache and local editor state
 .godot/
 *.godot
+# ...but the project file is source and must be in the repository
+!project.godot
 # The portable engine used for local builds is not source
 .tools/
 # Exported builds and packages

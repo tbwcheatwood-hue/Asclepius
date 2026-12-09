@@ -80,8 +80,9 @@ All screenshots are real captures of this build, taken with
 
 ## 3. Install and run (Linux)
 
-Requirements: a Vulkan or OpenGL 4.3 capable GPU driver, `bash`, `curl`,
-`unzip`. Python 3 with Pillow is needed only to re-fetch or re-prepare media.
+Requirements: Linux with a desktop session, `bash`, `curl`, `unzip`, and a
+working GPU driver for Vulkan 1.0 (Forward+) or OpenGL 3.3 (Compatibility).
+Python 3 with Pillow is needed only to re-fetch or re-prepare media.
 
 ```bash
 cd living-atlas
@@ -316,7 +317,8 @@ To add an exhibit:
 ./.tools/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://src/tests/test_runner.gd
 ```
 
-Result on this machine: **179 checks, 0 failures** (`docs/test-results.txt`).
+Result on this machine: **179 checks, 0 failures**
+([`docs/test-results.txt`](docs/test-results.txt)).
 The suite covers dates without a year zero, the antimeridian, the poles,
 timeline mapping, the content validator (one broken pack per rule), routing and
 context round trips, state and settings persistence (including that a key is
@@ -430,5 +432,9 @@ Delete `state.json` to start from the boot screen again.
   then run `./tools/fetch_engine.sh` once.
 - Issues and pull requests are welcome. A content change needs a source with a
   locator; a code change needs `./tools/run_tests.sh` to pass.
-- Licence: the code is provided as-is for study and review. The media keep their
-  own licences (see §10) and the papers are cited, not reproduced.
+- Licence: there is no `LICENSE` file. That means the code is published for
+  reading and review only, and no permission is granted to copy, modify or
+  redistribute it. The media keep their own licences (see §10), and the papers
+  are cited, not reproduced.
+- What a clone contains: 128 files of source, content, docs and screenshots.
+  Godot itself is not included; `./tools/fetch_engine.sh` adds it.
