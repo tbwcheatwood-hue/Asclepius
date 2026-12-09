@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, unshaded;
+render_mode cull_back, unshaded;
 
 // Earth surface: equirectangular albedo, terrain relief from the basemap,
 // day/night terminator with a warm night-side glow, and a thin scattered-light
