@@ -534,7 +534,8 @@ func _apply_settings() -> void:
 	if layout is Dictionary:
 		state.set_layout(layout)
 	if globe.view != null:
-		globe.set_simulation_overlay(bool(state.layout.get("sim_overlay", false)))
+		# Restoring a saved layout is not a user action, so it says nothing.
+		globe.set_simulation_overlay(bool(state.layout.get("sim_overlay", false)), false)
 	_high_contrast = state.is_high_contrast()
 	if _high_contrast:
 		_root.theme = AppTheme.build()
@@ -898,6 +899,8 @@ func _read_shot_args() -> void:
 
 func _prepare_shot_state() -> void:
 	_go_route(ROUTE_GLOBE)
+	# A capture must not depend on the saved layout of whoever runs it.
+	globe.set_simulation_overlay(false, false)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	var exhibit_id := state.exhibit_id
 	if exhibit_id.is_empty() or (db.get_exhibit(exhibit_id).get("media", []) as Array).is_empty():
@@ -934,7 +937,7 @@ func _prepare_shot_state() -> void:
 			_palette.open()
 		"overlay":
 			globe_view.fly_to(0.0, 170.0, 30.0, 0.0)
-			globe.set_simulation_overlay(true)
+			globe.set_simulation_overlay(true, false)
 		"gallery":
 			_go_route(ROUTE_MUSEUM)
 		"map":

@@ -294,15 +294,18 @@ func map_mode() -> bool:
 
 ## Turns the water-cost overlay on the globe on or off. The overlay shows the
 ## same cached grid the diffusion model reads, so the field is not decoration.
-func set_simulation_overlay(enabled: bool) -> void:
+func set_simulation_overlay(enabled: bool, remember := true) -> void:
 	view.set_overlay_enabled(enabled)
 	if _sim_button != null:
 		_sim_button.set_pressed_no_signal(enabled)
+	if not remember:
+		return
 	state.set_layout({"sim_overlay": enabled})
 	if enabled:
 		var size := view.overlay_grid_size()
-		_set_status("Simulation overlay: open water costs %d times land in the diffusion model. The mask is sampled once into a %d by %d grid; it is a model assumption, not a measured route." % [
-			int(round(OceanCostGrid.WATER_COST)), size.x, size.y])
+		_sim_button.tooltip_text = "Water costs %d times land in the diffusion model. Grid: %d by %d cells." % [
+			int(round(OceanCostGrid.WATER_COST)), size.x, size.y]
+		_set_status("Simulation overlay: open water costs %d times land. A model field, not a route." % int(round(OceanCostGrid.WATER_COST)))
 	else:
 		_set_status("Simulation overlay off.")
 

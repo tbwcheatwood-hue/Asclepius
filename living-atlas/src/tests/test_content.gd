@@ -26,6 +26,17 @@ func run(t: AtlasTestContext) -> void:
 	t.truthy(not str(media.get("catalog_id", "")).is_empty(), "the object has a catalogue id")
 	t.equal((media.get("hotspots", []) as Array).size(), 3, "three hotspots on the object")
 
+	# Item-level provenance must point at files that actually ship.
+	var provenance := JSON.new()
+	t.equal(provenance.parse(FileAccess.get_file_as_string("res://assets/provenance.json")), OK, "provenance.json parses")
+	var items: Array = (provenance.data as Dictionary).get("items", []) if provenance.data is Dictionary else []
+	t.equal(items.size(), 2, "provenance lists the two shipped media items")
+	for item in items:
+		var shipped := str((item as Dictionary).get("file", ""))
+		t.truthy(ResourceLoader.exists(shipped), "provenance file %s exists" % shipped)
+		var shipped_file := str((item as Dictionary).get("shipped_file", ""))
+		t.truthy(FileAccess.file_exists("res://" + shipped_file), "provenance names the shipped copy %s" % shipped_file)
+
 	# A minimal valid pack, then one broken copy per rule.
 	var good := _valid_pack()
 	t.truthy(_validate([good]).get("ok", false), "the minimal pack is valid")

@@ -8,7 +8,7 @@ works with the internet and every model server off.
 - Engine: **Godot 4.7.2-stable**, typed GDScript, Forward+ renderer.
 - Platform verified here: **Linux** (X11/Wayland), NVIDIA RTX 3050 and an AMD
   Radeon integrated GPU.
-- Tests: **395 checks, 0 failures** (`docs/test-results.txt`).
+- Tests: **401 checks, 0 failures** (`docs/test-results.txt`).
 - No web view, no browser, no network call at start.
 
 ![The globe](docs/shots/globe.png)
@@ -374,7 +374,7 @@ To add an exhibit:
 ./.tools/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://src/tests/test_runner.gd
 ```
 
-Result on this machine: **395 checks, 0 failures**
+Result on this machine: **401 checks, 0 failures**
 ([`docs/test-results.txt`](docs/test-results.txt)).
 The suite covers dates without a year zero, the antimeridian, the poles,
 timeline mapping, the content validator (one broken pack per rule), routing and

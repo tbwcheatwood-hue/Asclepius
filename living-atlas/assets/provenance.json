@@ -4,8 +4,9 @@
     {
       "id": "earth_equirect",
       "role": "basemap",
-      "file": "res://assets/earth_equirect.jpg",
-      "local_file": "assets/earth_equirect.jpg",
+      "file": "res://assets/earth_albedo.jpg",
+      "local_file": "assets/raw/earth_equirect.jpg",
+      "shipped_file": "assets/earth_albedo.jpg",
       "fetch_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/Land_shallow_topo_2048.jpg/3840px-Land_shallow_topo_2048.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "page_url": "https://commons.wikimedia.org/wiki/File:Land_shallow_topo_2048.jpg",
       "commons_title": "File:Land shallow topo 2048.jpg",
@@ -26,8 +27,9 @@
     {
       "id": "stick_chart_1884",
       "role": "documented_object",
-      "file": "res://assets/stick_chart_1884.jpg",
-      "local_file": "assets/stick_chart_1884.jpg",
+      "file": "res://assets/object_stick_chart.jpg",
+      "local_file": "assets/raw/stick_chart_1884.jpg",
+      "shipped_file": "assets/object_stick_chart.jpg",
       "fetch_url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/Stick_chart%2C_Marshall_Islands%2C_collected_1884_-_Etnografiska_museet_-_Stockholm%2C_Sweden_-_DSC00854.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
       "page_url": "https://commons.wikimedia.org/wiki/File:Stick_chart,_Marshall_Islands,_collected_1884_-_Etnografiska_museet_-_Stockholm,_Sweden_-_DSC00854.JPG",
       "commons_title": "File:Stick chart, Marshall Islands, collected 1884 - Etnografiska museet - Stockholm, Sweden - DSC00854.JPG",

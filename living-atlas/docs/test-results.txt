@@ -33,7 +33,7 @@ ERROR: Parse JSON failed. Error at line 0: Expected key
 == palette
 
 ----
-checks: 395, failures: 0
+checks: 401, failures: 0
 RESULT: PASS
 WARNING: 1 RID of type "CanvasItem" was leaked.
    at: _free_rids (servers/rendering/renderer_canvas_cull.cpp:2733)
