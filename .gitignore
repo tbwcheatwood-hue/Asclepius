@@ -32,3 +32,22 @@ k80-investig-tools/vulkan_enum
 # vendor installers and apt indices
 *.run
 Packages.xz
+
+# separate repositories that live in this checkout and have their own remote
+/Autonomous/
+/Black-Arena/
+/Hue/
+/Kayock-Voice/
+/Kayocks-Local-Forge/
+/Lingua-Lab/
+/Orbitarium/
+/Samwise-Companion/
+/Saturday-Multiverse/
+/Temu_Borg/
+/agenic_orchestrator/
+/anomaly-atlas-spiral/
+/copper-launcher/
+/evolutionary-tree-spiral/
+/gemini-freebuff-studio/
+/mind_toolkit/
+/phantom-network-git/
