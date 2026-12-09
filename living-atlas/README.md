@@ -15,6 +15,37 @@ end to end. Everything works with the internet and every model server off.
 *The globe at 1600x900, Cinematic preset. The dashed line is a schematic of the
 regions named in the language study. It is not a route.*
 
+## Quick start
+
+```bash
+git clone https://github.com/tbwcheatwood-hue/living-atlas.git
+cd living-atlas
+./tools/fetch_engine.sh     # Godot 4.7.2 into .tools/ (74 MB, git-ignored)
+./tools/launch.sh           # start the app
+./tools/make-launcher.sh    # optional: desktop icon and menu entry
+```
+
+No sudo, no system packages, no account, no network call at start. The engine
+download is the only large file; the two media files are already in `assets/`.
+
+## Contents
+
+1. [What is in this build](#1-what-is-in-this-build)
+2. [Screenshots](#2-screenshots)
+3. [Install and run](#3-install-and-run-linux)
+4. [Controls](#4-controls)
+5. [Evidence rules](#5-evidence-rules)
+6. [Research anchors](#6-research-anchors)
+7. [The lab](#7-the-lab)
+8. [Guide and providers](#8-guide-and-providers)
+9. [Content pipeline and how to add an exhibit](#9-content-pipeline-and-how-to-add-an-exhibit)
+10. [Data, licences and attribution](#10-data-licences-and-attribution)
+11. [Tests and verification](#11-tests-and-verification)
+12. [Known limitations](#12-known-limitations)
+13. [Layout](#13-layout)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Repository](#15-repository)
+
 ---
 
 ## 1. What is in this build
@@ -66,6 +97,30 @@ Install for the current user (no sudo, no system packages):
 ./tools/install-linux.sh --prefix /opt/living-atlas
 ./tools/uninstall-linux.sh               # remove it again
 ```
+
+### Desktop launcher
+
+`tools/make-launcher.sh` writes a clickable icon on the desktop and an entry in
+the application menu, both with the app icon (`assets/icon.svg`). It installs
+the app first if it is not installed yet.
+
+```bash
+./tools/make-launcher.sh              # install if needed, then write the launcher
+./tools/make-launcher.sh --no-install # only rewrite the launcher files
+./tools/make-launcher.sh --remove     # remove the icon and both entries
+```
+
+It writes three files and nothing else:
+
+| File | Purpose |
+| --- | --- |
+| `~/.local/share/applications/living-atlas.desktop` | menu entry |
+| `~/Desktop/living-atlas.desktop` | desktop icon, marked trusted for GNOME |
+| `~/.local/share/icons/hicolor/scalable/apps/living-atlas.svg` | the icon |
+
+The launcher runs `~/.local/share/living-atlas/living-atlas`, which starts
+Forward+ and falls back to Compatibility if the first start fails. If your
+desktop asks whether to trust the file, choose **Allow launching** once.
 
 The installer copies the project, copies the engine as `godot-bin`, builds the
 import cache once (this is required: a copy without `.godot/` cannot resolve
@@ -342,8 +397,38 @@ living-atlas/
   src/guide/               providers, streaming, prompt builder, citation guard, speech, tour
   src/ui/                  theme, panels, timeline, graph
   src/tests/               headless suite and runner
-  tools/                   engine fetch, asset fetch/prep, launch, install, tests
+  tools/                   engine fetch, asset fetch/prep, launch, install, launcher, tests
   docs/                    engine version, test results, screenshots
 ```
 
 Engine details: `docs/ENGINE_VERSION.md`.
+
+## 14. Troubleshooting
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| `No Godot binary at .tools/...` | engine not fetched | run `./tools/fetch_engine.sh` |
+| Window opens black, then closes | no working Vulkan driver | run `./tools/launch.sh --compatibility`; the log is `~/.local/state/living-atlas/launch.log` |
+| Boot screen says "Content needs fixing" | the pack failed validation | the screen lists each error with its path; fix the pack, or restore `content/pacific.v1.json` |
+| `class_name` errors after a manual copy | the copy has no import cache | run `godot-bin --headless --path <copy>/app --import` once |
+| Guide says "No model server" | no provider is running | start LM Studio or `ollama serve`, then **Find models**; the tour works without a model |
+| Guide answers are marked "unsourced" | the model cited no valid source id | ask again, or read the linked source; the guard removes invented ids on purpose |
+| No narration | no system voice installed | captions are always on; install `speech-dispatcher` with a voice for audio |
+| Desktop icon does nothing | the desktop file is not trusted | right-click, **Allow launching**; or run `~/.local/share/living-atlas/living-atlas` |
+| Frame time is high | integrated GPU or a large window | pick **Performance** in the top bar, or start with `--compatibility` |
+
+Logs and state live in `~/.local/state/living-atlas/` (launch log) and
+`~/.local/share/living-atlas/` (`state.json`, `settings.json`, `exports/`).
+Delete `state.json` to start from the boot screen again.
+
+## 15. Repository
+
+- Source: <https://github.com/tbwcheatwood-hue/living-atlas>
+- Default branch: `main`. The project is self-contained: it does not read from
+  any other directory.
+- The engine binary, the import cache and `assets/raw/` are git-ignored. Clone,
+  then run `./tools/fetch_engine.sh` once.
+- Issues and pull requests are welcome. A content change needs a source with a
+  locator; a code change needs `./tools/run_tests.sh` to pass.
+- Licence: the code is provided as-is for study and review. The media keep their
+  own licences (see §10) and the papers are cited, not reproduced.

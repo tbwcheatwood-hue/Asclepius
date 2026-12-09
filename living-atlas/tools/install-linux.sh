@@ -79,19 +79,27 @@ chmod +x "$PREFIX/living-atlas"
 
 if [ "$MENU" -eq 1 ]; then
   MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-  mkdir -p "$MENU_DIR"
+  ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+  mkdir -p "$MENU_DIR" "$ICON_DIR"
+  cp "$PROJECT_DIR/assets/icon.svg" "$ICON_DIR/living-atlas.svg"
   cat > "$MENU_DIR/living-atlas.desktop" <<EOF
 [Desktop Entry]
 Type=Application
+Version=1.0
 Name=Living Atlas
+GenericName=World atlas
 Comment=World atlas, museum gallery and cultural-evolution lab
 Exec=$PREFIX/living-atlas
 Path=$PREFIX/app
-Icon=applications-science
+Icon=living-atlas
 Terminal=false
-Categories=Education;Science;
+StartupNotify=true
+Categories=Education;Science;Geography;
+Keywords=atlas;globe;museum;history;language;
 EOF
+  chmod +x "$MENU_DIR/living-atlas.desktop"
   echo "menu entry: $MENU_DIR/living-atlas.desktop"
+  echo "icon: $ICON_DIR/living-atlas.svg"
 fi
 
 if [ "$SHORTCUT" -eq 1 ]; then
@@ -99,6 +107,7 @@ if [ "$SHORTCUT" -eq 1 ]; then
   if [ -d "$DESKTOP_DIR" ]; then
     cp "${XDG_DATA_HOME:-$HOME/.local/share}/applications/living-atlas.desktop" "$DESKTOP_DIR/living-atlas.desktop"
     chmod +x "$DESKTOP_DIR/living-atlas.desktop" 2>/dev/null || true
+    gio set "$DESKTOP_DIR/living-atlas.desktop" metadata::trusted true 2>/dev/null || true
     echo "desktop shortcut: $DESKTOP_DIR/living-atlas.desktop"
   else
     echo "no desktop folder found; skipped the shortcut"
