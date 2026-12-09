@@ -43,8 +43,12 @@ rsync -a --delete \
       --exclude=.tools --exclude=.godot --exclude=build \
       -cf - . | tar -C "$PREFIX/app" -xf -
   }
-cp "$ENGINE" "$PREFIX/godot-bin"
-chmod +x "$PREFIX/godot-bin"
+# Copy beside the target and rename, so an install can replace the engine while
+# an older copy of the app is still running (a plain cp fails with "text file
+# busy" and leaves a half-written binary).
+cp "$ENGINE" "$PREFIX/godot-bin.new"
+chmod +x "$PREFIX/godot-bin.new"
+mv -f "$PREFIX/godot-bin.new" "$PREFIX/godot-bin"
 
 # The installed copy has no .godot cache, so build the import cache and the
 # global class list once. Without this, class_name lookups fail on first run.
