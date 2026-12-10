@@ -175,12 +175,10 @@ func _build_overlay() -> void:
 	_overlay.name = "SimulationOverlay"
 	_overlay.layers = LAYER_GLOBE
 	_overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var shell := SphereMesh.new()
-	shell.radius = GLOBE_RADIUS * OVERLAY_SCALE
-	shell.height = GLOBE_RADIUS * OVERLAY_SCALE * 2.0
-	shell.radial_segments = 128
-	shell.rings = 64
-	_overlay.mesh = shell
+	# The overlay must use the globe's own mesh, so its UV layout matches the
+	# basemap. SphereMesh has its own layout, and the field landed on the wrong
+	# side of the planet when it was used here.
+	_overlay.mesh = GlobeMesh.build(GLOBE_RADIUS * OVERLAY_SCALE, _rings, _segments)
 	var material := ShaderMaterial.new()
 	var shader := load("res://src/globe/shaders/simulation_overlay.gdshader")
 	if shader != null:

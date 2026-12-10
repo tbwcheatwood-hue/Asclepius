@@ -21,7 +21,10 @@ void vertex() {
 }
 
 void fragment() {
-	float water = clamp(texture(cost_tex, UV).r, 0.0, 1.0);
+	// Same half-turn offset as the surface shader, so the field sits on the
+	// same longitudes as the basemap it was sampled from.
+	vec2 map_uv = UV + vec2(0.5, 0.0);
+	float water = clamp(texture(cost_tex, map_uv).r, 0.0, 1.0);
 
 	vec3 land_tint = vec3(0.38, 0.56, 0.66);
 	vec3 water_tint = vec3(1.0, 0.62, 0.24);
@@ -29,7 +32,7 @@ void fragment() {
 
 	// Cell edges: a fine lattice at the true grid resolution.
 	vec2 cells = vec2(textureSize(cost_tex, 0));
-	vec2 within = fract(UV * cells);
+	vec2 within = fract(map_uv * cells);
 	float edge = 1.0 - smoothstep(0.0, 0.07, min(min(within.x, 1.0 - within.x), min(within.y, 1.0 - within.y)));
 
 	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);

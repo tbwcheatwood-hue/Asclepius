@@ -34,15 +34,19 @@ void vertex() {
 
 void fragment() {
 	vec2 texel = vec2(1.0 / 4096.0, 1.0 / 2048.0);
-	vec3 base = texture(albedo_tex, UV).rgb;
-	float ocean = clamp(texture(ocean_mask, UV).r, 0.0, 1.0);
+	// The mesh UV and the equirectangular map sit half a turn apart, so both
+	// maps are read half the map width along. Without this, a view of the
+	// Pacific draws the Atlantic.
+	vec2 map_uv = UV + vec2(0.5, 0.0);
+	vec3 base = texture(albedo_tex, map_uv).rgb;
+	float ocean = clamp(texture(ocean_mask, map_uv).r, 0.0, 1.0);
 
 	// Relief: the luminance gradient of the basemap is a cheap stand-in for a
 	// normal map. It only bends the light; it does not invent height.
-	float lum_l = dot(texture(albedo_tex, UV - vec2(texel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
-	float lum_r = dot(texture(albedo_tex, UV + vec2(texel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
-	float lum_d = dot(texture(albedo_tex, UV - vec2(0.0, texel.y)).rgb, vec3(0.299, 0.587, 0.114));
-	float lum_u = dot(texture(albedo_tex, UV + vec2(0.0, texel.y)).rgb, vec3(0.299, 0.587, 0.114));
+	float lum_l = dot(texture(albedo_tex, map_uv - vec2(texel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+	float lum_r = dot(texture(albedo_tex, map_uv + vec2(texel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+	float lum_d = dot(texture(albedo_tex, map_uv - vec2(0.0, texel.y)).rgb, vec3(0.299, 0.587, 0.114));
+	float lum_u = dot(texture(albedo_tex, map_uv + vec2(0.0, texel.y)).rgb, vec3(0.299, 0.587, 0.114));
 	vec3 relief = vec3((lum_l - lum_r) * 6.0, (lum_d - lum_u) * 6.0, 0.0) * relief_strength * (1.0 - ocean);
 	vec3 normal = normalize(v_world_normal + (TANGENT * relief.x) + (BINORMAL * relief.y));
 
@@ -54,9 +58,10 @@ void fragment() {
 
 	vec3 lit = tinted * mix(night_floor, day_gain, day);
 
-	// Night side: a faint warm glow on land, scaled by the sites in the window.
+	// Night side: a faint warm glow on land only, scaled by the sites in the
+	// window. Over water it read as a tan fog, so the sea keeps its colour.
 	float night = 1.0 - day;
-	lit += vec3(1.0, 0.72, 0.36) * night * night_glow * 0.55 * (1.0 - ocean * 0.75);
+	lit += vec3(1.0, 0.72, 0.36) * night * night_glow * 0.55 * (1.0 - ocean);
 
 	// A thin blue line of scattered light along the limb, brighter on the day side.
 	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);
