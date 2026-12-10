@@ -34,10 +34,8 @@ void vertex() {
 
 void fragment() {
 	vec2 texel = vec2(1.0 / 4096.0, 1.0 / 2048.0);
-	// The mesh UV and the equirectangular map sit half a turn apart, so both
-	// maps are read half the map width along. Without this, a view of the
-	// Pacific draws the Atlantic.
-	vec2 map_uv = UV + vec2(0.5, 0.0);
+	// The mesh UV is the map UV: u = (lon + 180) / 360, v = (90 - lat) / 180.
+	vec2 map_uv = UV;
 	vec3 base = texture(albedo_tex, map_uv).rgb;
 	float ocean = clamp(texture(ocean_mask, map_uv).r, 0.0, 1.0);
 

@@ -21,9 +21,9 @@ void vertex() {
 }
 
 void fragment() {
-	// Same half-turn offset as the surface shader, so the field sits on the
-	// same longitudes as the basemap it was sampled from.
-	vec2 map_uv = UV + vec2(0.5, 0.0);
+	// The same UV convention as the surface, so the field sits on the same
+	// longitudes as the basemap it was sampled from.
+	vec2 map_uv = UV;
 	float water = clamp(texture(cost_tex, map_uv).r, 0.0, 1.0);
 
 	vec3 land_tint = vec3(0.38, 0.56, 0.66);
@@ -39,7 +39,8 @@ void fragment() {
 	float facing = clamp(dot(v_world_normal, view_dir), 0.0, 1.0);
 	float rim = smoothstep(0.0, 0.30, facing);
 
-	float alpha = (0.04 + water * 0.40 + edge * 0.09) * strength * rim;
+	// Kept light: a heavy wash over every ocean read as a tan fog.
+	float alpha = (0.01 + water * 0.07 + edge * 0.05) * strength * rim;
 
 	ALBEDO = colour;
 	ALPHA = clamp(alpha, 0.0, 0.85);

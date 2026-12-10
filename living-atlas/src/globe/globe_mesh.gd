@@ -35,12 +35,14 @@ static func build(radius: float, rings: int, segments: int) -> ArrayMesh:
 		for seg in seg_count:
 			var a := ring * stride + seg
 			var b := a + stride
+			# Clockwise seen from outside, which is Godot's front face, so the
+			# surface shows its near side and never its back.
 			indices.append(a)
-			indices.append(b)
-			indices.append(a + 1)
 			indices.append(a + 1)
 			indices.append(b)
+			indices.append(a + 1)
 			indices.append(b + 1)
+			indices.append(b)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
