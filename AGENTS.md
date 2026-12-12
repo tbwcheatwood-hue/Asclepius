@@ -15,6 +15,10 @@ The maintained sub-projects:
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
 | `tim-mcp-bridge/` | Local stdio MCP bridge exposing the workspace and IDE backend to Antigravity CLI, Freebuff and the retired Gemini CLI | Python 3, `mcp` SDK, pytest |
 | `living-atlas/` | Living Atlas: native desktop world atlas, museum gallery and cultural-evolution lab (one Pacific exhibit) | Godot 4.7.2, typed GDScript |
+| `afterbeat/` | AFTERBEAT Studio: native GPU lyric-video editor with real H.264/AAC export and a YouTube Watch companion | Rust 2021, egui/eframe + wgpu, FFmpeg CLI, GTK/WebKitGTK (watch player) |
+| `Home-Support-Desk/` | Home Support Desk: local-first manual and diagnostic assistant (FastAPI web app, hybrid search, local GGUF/Ollama AI); renamed copy of Kayock Support Desk | Python 3.10+, FastAPI, pytest |
+| `Home-Fleet-Monitor/` | Home Fleet Monitor: local system, GPU, AI-server and small-fleet cockpit (Flask + `home_fleet_monitor/` package, SQLite history, uPlot frontend, hub and headless `--agent` modes); renamed copy of Kayock Fleet Monitor | Python 3.10+, Flask, psutil, pytest, ruff |
+| `prism-foundry/` | PRISM FOUNDRY: native GPU motion studio with a local AI Director — "The Glass Observatory" demo, typed Patch Bay, timeline, LM Studio/Ollama Director, ComfyUI lab | Rust 2021, eframe/egui 0.31 + wgpu 24, FFmpeg CLI |
 
 Other top-level directories are further, independent experiments; do not assume
 one sub-project's conventions apply to another.
@@ -108,6 +112,99 @@ script (`src/tests/test_runner.gd`), not a plugin, so it needs no addon. Content
 packs in `content/*.json` are validated at boot; an error blocks the app and is
 reported on the boot screen. The engine version is pinned in
 `living-atlas/docs/ENGINE_VERSION.md`.
+
+### `afterbeat/`
+
+```bash
+cd afterbeat
+cargo build                                  # debug binary in target/debug
+cargo test                                   # model, DSP, lyrics, export, AI suites
+./target/debug/afterbeat --selftest          # analysis + frame-digest determinism
+./target/debug/afterbeat --export out.mp4 --seconds 12   # real encode, ffprobe-verified
+./target/debug/afterbeat                     # opens the editor on the bundled demo
+cd watch-player && cargo build --release     # separate crate: YouTube Watch player
+cd watch-player && cargo test                # 4 tests: id, stdin commands, page
+```
+
+`ffmpeg` and `ffprobe` must be on `PATH`. `afterbeat/` is **also its own git
+repository** (nested inside JAWBS): commit AFTERBEAT work there, and expect the
+parent repo to treat the folder as untracked. The watch player is its own workspace
+on purpose (GTK/WebKitGTK): it speaks JSON clock lines on stdout and never touches
+the project model. `--export` runs headless and prints the ffprobe facts it verified,
+so a rendering change is checked with a real encode, not a screenshot. Golden-run
+assets live in `assets/demo/` (CC0); `tools/install-linux.sh` installs the user-level
+binary, demo assets and `.desktop` entry.
+
+### `Home-Support-Desk/`
+
+```bash
+cd Home-Support-Desk
+./Start-Linux.sh                    # creates .venv, installs requirements, serves http://localhost:8765
+.venv/bin/python -m pytest -q       # offline suite (fake model servers, no real AI)
+.venv/bin/python doctor.py          # environment check; exit 0 = ready
+.venv/bin/python scripts/smoke_test.py   # end-to-end: real server + fake model server
+```
+
+Python 3.10 or newer is required. The launcher installs Python packages but
+never system packages. `llama-server`, Ollama and `tesseract-ocr` are optional:
+the app runs without them and shows an honest "AI needs attention" state. All
+user data lives under `data/` (`KAYOCK_DATA_DIR` overrides it).
+
+### `Home-Fleet-Monitor/`
+
+```bash
+cd Home-Fleet-Monitor
+./setup_linux.sh                    # local .venv with Flask + psutil
+.venv/bin/python -m pytest -q       # offline suite (no real hardware required)
+.venv/bin/python -m ruff check .    # lint gate used by CI
+./start_linux.sh                    # cockpit at http://127.0.0.1:5000
+.venv/bin/python -m home_fleet_monitor.main --agent --port 5001  # headless node
+```
+
+`home_fleet_monitor/` is the only implementation: collectors (`nvidia`, `amd`,
+`intel`, system), one fleet registry, SQLite WAL history with 10 s/60 s
+rollups, MCC VRAM-fit, diagnostics and the AI Lab registry, plus the cockpit UI
+served at `/` from `home_fleet_monitor/web/`. `--agent` runs collectors and the
+telemetry routes only (no UI, history, MCC or AI Lab) for secondary rigs.
+`run_monitor.py` is a thin compatibility shim that forwards to this package.
+
+The launcher picks the first free port from 5000. `--host 0.0.0.0` exposes it to
+the LAN. v4 settings and history live in `~/.local/share/home-fleet-monitor`
+(`HFM_DATA_DIR` overrides it); GPU and AI-server probes are optional, and every
+missing tool shows an honest `unavailable` state.
+
+### `prism-foundry/`
+
+```bash
+cd prism-foundry
+cargo build --release                        # or -p prism-app for debug
+cargo test --workspace                       # 160 tests; the GPU tests need no window
+./target/debug/prism-foundry                 # the studio window
+./target/debug/prism-foundry --selftest      # device, bake, patch, 3 frame digests
+./target/debug/prism-foundry --export out/film.mp4 [--seconds N] [--vertical|--square]
+./target/debug/prism-foundry --still out/frame.png --time 12
+./target/debug/prism-foundry --dump-params --reroute bloom
+./tests/verify_export.sh out/film.mp4        # independent ffprobe check
+./install.sh                                 # user-level binary, icon, menu entry and desktop shortcut
+```
+
+`prism-foundry/` is **its own git repository** (like `afterbeat/`): commit its
+work there, and the parent repo treats the folder as untracked. `install.sh`
+writes only for the current user: the binary and icon under `~/.local`, the app
+menu entry, and a shortcut at `~/Desktop/PRISM-FOUNDRY.desktop`. It needs no
+`sudo`; `--uninstall` removes all of it again.
+
+A Cargo workspace of eleven crates with one frozen contract crate,
+`prism-core` (`CONTRACTS.md` lists the cross-crate API). `prism-render` owns the
+`wgpu`/WGSL stage, `prism-patch` the typed Patch Bay evaluator, `prism-media`
+the supervised ffmpeg pipe and export verification, `prism-audio` the bundled
+synthesised score plus FFT/onset bake, `prism-director` the LM Studio and Ollama
+providers, `prism-comfy`/`prism-downloads` the generation and download paths,
+`prism-hw` GPU identity and VRAM, `prism-ui`/`prism-app` the window and CLI.
+`ffmpeg`/`ffprobe` must be on `PATH` for export. `STATUS.md` is the verification
+ledger: it lists what was physically tested, what only passed headless, and what
+is unverified. Keep it current, and never add a control that does nothing —
+label it unavailable instead.
 
 ### `evolutionary_tree_spiral/`
 
