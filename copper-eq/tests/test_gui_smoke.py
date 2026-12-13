@@ -73,7 +73,7 @@ def test_initial_state_is_flat(window) -> None:
     assert win.state.bands == []
     assert win.state.view is ViewMode.PARAMETRIC
     assert win.windowTitle().startswith("Copper EQ")
-    assert win._preset_combo.count() >= 1  # a Flat preset is seeded
+    assert win._preset_list.count() >= 17  # the built-in library is listed
 
 
 def test_add_band_writes_config_and_paints(window, qapp) -> None:

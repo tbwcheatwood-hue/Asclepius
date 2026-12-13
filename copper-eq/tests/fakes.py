@@ -33,6 +33,7 @@ class FakeController:
         self.volume = 100.0
         self.partial: list[list[tuple[str, str, float]]] = []
         self.moved_streams: list[tuple[str, str]] = []
+        self.moved_to: list[str] = []
         self._target = target
         self._sinks = sinks or [
             SinkInfo(
@@ -124,6 +125,7 @@ class FakeController:
         return self.current_default == filter_chain.SINK_NODE_NAME
 
     def move_streams(self, target: str) -> CommandResult:
+        self.moved_to.append(target)
         return CommandResult(True, f"moved 0 stream(s) to {target}")
 
     def resolve_target(self, preferred: str | None = None) -> str | None:

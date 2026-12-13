@@ -39,6 +39,8 @@ class Settings:
     peak_hold: bool = True
     autoeq_target: str = "Flat"
     autoeq_index_signature: str = ""
+    #: Preset names pinned to the top of the tray quick menu.
+    pinned_presets: list[str] = field(default_factory=list)
     #: application or binary name -> ``"bypass"`` or ``"flat"``
     app_routing: dict[str, str] = field(default_factory=dict)
 
@@ -67,6 +69,7 @@ class Settings:
             "peak_hold": self.peak_hold,
             "autoeq_target": self.autoeq_target,
             "autoeq_index_signature": self.autoeq_index_signature,
+            "pinned_presets": list(self.pinned_presets),
             "app_routing": dict(self.app_routing),
         }
 
@@ -137,6 +140,11 @@ class Settings:
         target = str(data.get("autoeq_target") or "Flat")
         settings.autoeq_target = target if target in ("Flat", "Harman", "Diffuse") else "Flat"
         settings.autoeq_index_signature = str(data.get("autoeq_index_signature") or "")
+        raw_pins = data.get("pinned_presets")
+        if isinstance(raw_pins, list):
+            settings.pinned_presets = [
+                str(item) for item in raw_pins if isinstance(item, str) and item
+            ][:64]
         raw_routes = data.get("app_routing")
         if isinstance(raw_routes, dict):
             settings.app_routing = {

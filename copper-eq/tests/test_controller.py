@@ -23,13 +23,15 @@ class RecordingRunner:
         *,
         dump: object | None = None,
         default_sink: str = "",
-        sink_inputs: str = "12\tsomething\n",
+        sink_inputs: str = "12\t71\t1234\tPipeWire\tfloat32le 2ch 48000Hz\n",
+        sinks: str = "",
         fail: Sequence[str] = (),
     ) -> None:
         self.calls: list[list[str]] = []
         self.dump = dump if dump is not None else json.loads(FIXTURE.read_text())
         self.default_sink = default_sink
         self.sink_inputs = sink_inputs
+        self.sinks = sinks
         self.fail = set(fail)
 
     def __call__(self, args: Sequence[str], timeout: float) -> CommandResult:
@@ -44,6 +46,8 @@ class RecordingRunner:
             return CommandResult(True, self.default_sink + ("\n" if self.default_sink else ""))
         if call[:4] == ["pactl", "list", "short", "sink-inputs"]:
             return CommandResult(True, self.sink_inputs)
+        if call[:4] == ["pactl", "list", "short", "sinks"]:
+            return CommandResult(True, self.sinks)
         if call[:2] == ["systemctl", "--user"] and call[2:3] == ["cat"]:
             return CommandResult(True, "# unit")
         if call[:2] == ["systemctl", "--user"] and call[2:3] == ["is-active"]:
@@ -196,6 +200,36 @@ def test_release_moves_streams_and_default(paths) -> None:
     joined = [" ".join(call) for call in runner.calls]
     assert any("move-sink-input 12 alsa_output.test" in call for call in joined)
     assert any("set-default-sink alsa_output.test" in call for call in joined)
+
+
+def test_move_streams_skips_chain_and_dead_streams(paths) -> None:
+    """Only app streams on another sink move; the chain's own stream stays."""
+    runner = RecordingRunner(
+        sinks="50\tcopper_eq.sink\tPipeWire\ts16le 2ch 48000Hz\tSUSPENDED\n",
+        sink_inputs=(
+            "12\t71\t1234\tPipeWire\tfloat32le 2ch 48000Hz\n"
+            "13\t50\t1235\tPipeWire\tfloat32le 2ch 48000Hz\n"
+            "14\t70\t-\tPipeWire\tfloat32le 2ch 48000Hz\n"
+            "15\t4294967295\t1236\tPipeWire\tfloat32le 2ch 48000Hz\n"
+        ),
+    )
+    controller = _controller(runner, paths)
+    result = controller.move_streams(filter_chain.SINK_NODE_NAME)
+    assert result.ok is True
+    moves = [call for call in runner.calls if call[:2] == ["pactl", "move-sink-input"]]
+    assert [call[2] for call in moves] == ["12"]
+    assert "moved 1 stream(s)" in result.output
+
+
+def test_move_streams_reports_a_stream_that_will_not_move(paths) -> None:
+    runner = RecordingRunner(
+        sink_inputs="12\t71\t1234\tPipeWire\tfloat32le 2ch 48000Hz\n",
+        fail=("pactl move-sink-input",),
+    )
+    controller = _controller(runner, paths)
+    result = controller.move_streams(filter_chain.SINK_NODE_NAME)
+    assert result.ok is False
+    assert "could not be moved" in result.error
 
 
 def test_missing_tools_are_reported(paths) -> None:

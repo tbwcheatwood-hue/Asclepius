@@ -333,7 +333,19 @@ class PipeWireController:
         return self._run(["pactl", "set-default-sink", name], COMMAND_TIMEOUT)
 
     def move_streams(self, target: str) -> CommandResult:
-        """Move every playback stream to *target* (``pactl list short sink-inputs``)."""
+        """Move every app stream to *target* (``pactl list short sink-inputs``).
+
+        The chain's own playback stream (no client) and streams without a sink
+        cannot be moved, and a stream already on *target* needs no move.
+        """
+        target_id = ""
+        sinks = self._run(["pactl", "list", "short", "sinks"], COMMAND_TIMEOUT)
+        if sinks.ok:
+            for line in sinks.output.splitlines():
+                parts = line.split()
+                if len(parts) > 1 and parts[1] == target:
+                    target_id = parts[0]
+                    break
         result = self._run(["pactl", "list", "short", "sink-inputs"], COMMAND_TIMEOUT)
         if not result.ok:
             return result
@@ -341,9 +353,13 @@ class PipeWireController:
         moved = 0
         for line in result.output.splitlines():
             parts = line.split()
-            if not parts:
+            if len(parts) < 3:
                 continue
-            stream_id = parts[0]
+            stream_id, sink_id, client = parts[0], parts[1], parts[2]
+            if client == "-" or not sink_id.isdigit() or sink_id == "4294967295":
+                continue
+            if sink_id == target_id:
+                continue
             move = self._run(["pactl", "move-sink-input", stream_id, target], COMMAND_TIMEOUT)
             if move.ok:
                 moved += 1

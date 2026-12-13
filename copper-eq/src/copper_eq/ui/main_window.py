@@ -234,6 +234,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._build_shortcuts()
         self._build_tray()
+        self._refresh_presets()
         self._command_server = self._start_command_server()
 
         self._live = _LiveSync(self.controller, self)
@@ -530,7 +531,7 @@ class MainWindow(QMainWindow):
         self._add_button = self.band_table.add_button
         self._delete_button = self.band_table.delete_button
         self._channel_control = self.band_table.channel_control
-        self._preset_combo = self.preset_drawer.combo
+        self._preset_list = self.preset_drawer.library
         self._save_button = self.preset_drawer.save_button
         self._preset_menu_button = self.preset_drawer.manage_button
         self._device_combo = self.device_bar.device_combo
@@ -561,7 +562,9 @@ class MainWindow(QMainWindow):
 
     def _wire_preset_drawer(self) -> None:
         drawer = self.preset_drawer
-        drawer.presetSelected.connect(self._load_preset_by_name)
+        drawer.librarySelected.connect(self._load_preset_by_name)
+        drawer.pinRequested.connect(self._toggle_pin)
+        drawer.resetFactoryRequested.connect(self._reset_to_factory)
         drawer.saveRequested.connect(self._save_preset_dialog)
         drawer.manageRequested.connect(self._show_preset_menu)
         drawer.searchChanged.connect(self._on_autoeq_search)
@@ -715,7 +718,6 @@ class MainWindow(QMainWindow):
     def _startup(self) -> None:
         self._seed_flat_bands()
         self._watcher.start()
-        self._refresh_presets()
         self.preset_drawer.set_target(self.settings.autoeq_target)
         self._refresh_autoeq_index()
         heal = _Task(lambda: self.controller.ensure_routing(self._target), self)
@@ -900,6 +902,9 @@ class MainWindow(QMainWindow):
                 steps.append(("apply all controls", applied.ok))
             routed = self.controller.set_default_sink(filter_chain.SINK_NODE_NAME)
             steps.append((f"route default output through {filter_chain.SINK_NODE_NAME}", routed.ok))
+            if routed.ok:
+                moved = self.controller.move_streams(filter_chain.SINK_NODE_NAME)
+                steps.append(("move playing apps into the chain", moved.ok))
         return steps
 
     def _on_chain_ready(self, result: object) -> None:
@@ -1246,7 +1251,7 @@ class MainWindow(QMainWindow):
         self._sync_switches()
         self._refresh_band_editor()
         self._refresh_readouts()
-        self._refresh_presets()
+        self._sync_preset_selection()
         self._refresh_view_controls()
         self._preamp_knob.set_value(self.state.preamp)
         blocked = self._limiter_knob.blockSignals(True)
@@ -1260,7 +1265,7 @@ class MainWindow(QMainWindow):
         self.band_table.set_channel_mode(self.state.channel_mode)
         self.band_table.set_delay_unit(self.settings.delay_unit)
         self._refresh_alignment()
-        self._refresh_presets()
+        self._sync_preset_selection()
         self._refresh_history_buttons()
 
     def _refresh_view_controls(self) -> None:
@@ -1492,11 +1497,81 @@ class MainWindow(QMainWindow):
     # presets
     # ------------------------------------------------------------------ #
     def _refresh_presets(self) -> None:
-        names = self.presets.names()
+        """Rebuild the library views; call this only when the library changed."""
+        library = self.presets.library()
+        pinned = self._pinned_names()
         current = self.settings.preset or self.state.name
-        self.preset_drawer.set_presets(names, current)
+        self.preset_drawer.set_library(
+            [
+                (info.name, info.category, info.description, info.factory, info.name in pinned)
+                for info in library
+            ]
+        )
+        self.preset_drawer.set_current(current)
         if self.tray is not None:
-            self.tray.set_presets(names, current)
+            self.tray.set_presets([info.name for info in library], current, pinned)
+
+    def _sync_preset_selection(self) -> None:
+        """Follow the active preset without rebuilding the library.
+
+        A name that is not in the view came from outside the window (a preset
+        bound to a device, a file dropped in the folder), so rebuild once.
+        """
+        current = self.settings.preset or self.state.name
+        if current and not self.preset_drawer.has_preset(current):
+            self._refresh_presets()
+            return
+        self.preset_drawer.set_current(current)
+        if self.tray is not None:
+            self.tray.set_current(current)
+
+    def _pinned_names(self) -> list[str]:
+        """Preset names pinned to the tray, in the order they were pinned."""
+        order = list(dict.fromkeys(self.settings.pinned_presets))
+        for info in self.presets.entries():
+            if info.favorite and info.name not in order:
+                order.append(info.name)
+        return [name for name in order if self.presets.exists(name)]
+
+    def _toggle_pin(self, name: str) -> None:
+        if not name:
+            return
+        if name in self._pinned_names():
+            self.settings.pinned_presets = [
+                item for item in self.settings.pinned_presets if item != name
+            ]
+            if self.presets.path_for(name).is_file():
+                self.presets.set_favorite(name, False)
+            self._refresh_presets()
+            self._save_settings()
+            self._set_status(f"Unpinned '{name}'")
+            return
+        self.settings.pinned_presets = list(
+            dict.fromkeys([*self.settings.pinned_presets, name])
+        )
+        self._refresh_presets()
+        self._save_settings()
+        self._set_status(f"Pinned '{name}' to the top of the tray menu")
+
+    def _reset_to_factory(self, name: str = "") -> None:
+        """Drop the edited copy of a built-in preset and load the preset again."""
+        target = name or self.settings.preset or self.state.name
+        base = self.presets.factory_base(target)
+        if not base:
+            self._set_status(f"'{target}' is not a built-in preset")
+            return
+        removed = self.presets.reset_factory(target)
+        self.settings.preset = base
+        if base not in self._pinned_names():
+            self.settings.pinned_presets = [
+                item for item in self.settings.pinned_presets if item != target
+            ]
+        self._load_preset(base)
+        self._set_status(
+            f"Reset '{base}' to the built-in preset"
+            if removed
+            else f"Loaded built-in preset '{base}'"
+        )
 
     def _on_preset_changed(self, name: str) -> None:
         if name and name != self.state.name:
@@ -1529,14 +1604,18 @@ class MainWindow(QMainWindow):
         if not accepted or not name:
             return
         try:
-            self.presets.save_state(name, self.state, device=self._target or "")
-        except OSError as exc:
+            path = self.presets.save_state(name, self.state, device=self._target or "")
+        except (OSError, ValueError) as exc:
             self._set_status(f"Cannot save preset: {exc}")
             return
-        self.state.name = name
-        self.settings.preset = name
+        saved = path.stem
+        self.state.name = saved
+        self.settings.preset = saved
         self._refresh_presets()
-        self._set_status(f"Saved preset '{name}'")
+        if saved != name:
+            self._set_status(f"'{name}' is built in; saved your copy as '{saved}'")
+            return
+        self._set_status(f"Saved preset '{saved}'")
 
     def _show_preset_menu(self) -> None:
         menu = QMenu(self)
@@ -1555,6 +1634,11 @@ class MainWindow(QMainWindow):
         rename.triggered.connect(self._rename_preset)
         duplicate = menu.addAction("Duplicate preset...")
         duplicate.triggered.connect(self._duplicate_preset)
+        reset = menu.addAction("Reset to factory")
+        reset.setEnabled(
+            bool(self.presets.factory_base(self.settings.preset or self.state.name))
+        )
+        reset.triggered.connect(lambda: self._reset_to_factory())
         favorite = menu.addAction("Toggle favorite")
         favorite.triggered.connect(self._toggle_favorite_preset)
         category = menu.addAction("Set category...")
@@ -1662,10 +1746,7 @@ class MainWindow(QMainWindow):
         name = self.settings.preset or self.state.name
         if not name or not self.presets.exists(name):
             return
-        entry = next((item for item in self.presets.entries() if item.name == name), None)
-        favorite = not bool(entry and entry.favorite)
-        if self.presets.set_favorite(name, favorite):
-            self._set_status(f"{'Favorited' if favorite else 'Unfavorited'} '{name}'")
+        self._toggle_pin(name)
 
     def _set_preset_category(self) -> None:
         name = self.settings.preset or self.state.name
@@ -1684,6 +1765,9 @@ class MainWindow(QMainWindow):
     def _delete_preset(self) -> None:
         name = self.settings.preset or self.state.name
         if not name:
+            return
+        if self.presets.is_factory(name) and not self.presets.path_for(name).is_file():
+            self._set_status(f"'{name}' is built in and cannot be deleted; use Reset to factory")
             return
         if self.presets.delete(name):
             self._set_status(f"Deleted preset '{name}'")
@@ -1751,8 +1835,16 @@ class MainWindow(QMainWindow):
         self._enable_system("device")
 
     def _on_output_changed(self, key: str) -> None:
-        """PipeWire reported a new default sink or a different active port."""
+        """PipeWire reported a new active hardware output.
+
+        While the chain is the default sink, "active hardware output" is only a
+        guess: the chain's own playback keeps that device busy.  The saved
+        target is the user's real choice there, so it wins.
+        """
         if not key or key == self._target or key in (filter_chain.SINK_NODE_NAME,):
+            return
+        chain_default = getattr(self.controller, "is_chain_default", None)
+        if callable(chain_default) and chain_default():
             return
         self._refresh_device_combo(self.controller.sinks())
         self._switch_target(key)
@@ -2177,6 +2269,9 @@ class MainWindow(QMainWindow):
         value = command.get("value")
         if name == "status":
             return {"ok": True, "detail": self._status_text(), "status": self.status_payload()}
+        if name == "show":
+            self._show_window_state()
+            return {"ok": True, "detail": "window raised"}
         if name == "bypass":
             target = resolve_toggle(value, self.state.bypass)
             if target is None:

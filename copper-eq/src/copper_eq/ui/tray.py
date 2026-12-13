@@ -116,8 +116,13 @@ class TrayIcon(QSystemTrayIcon):
         ):
             self.showRequested.emit()
 
-    def set_presets(self, names: list[str], current: str = "") -> None:
-        """Rebuild the preset submenu, checking *current*."""
+    def set_presets(
+        self,
+        names: list[str],
+        current: str = "",
+        pinned: list[str] | tuple[str, ...] = (),
+    ) -> None:
+        """Rebuild the preset submenu; pinned presets come first."""
         self._preset_menu.clear()
         for action in list(self._preset_group.actions()):
             self._preset_group.removeAction(action)
@@ -126,7 +131,11 @@ class TrayIcon(QSystemTrayIcon):
             empty.setEnabled(False)
             self._preset_menu.addAction(empty)
             return
-        for name in names:
+        head = [name for name in dict.fromkeys(pinned or ()) if name in names]
+        ordered = head + [name for name in names if name not in head]
+        for index, name in enumerate(ordered):
+            if head and index == len(head):
+                self._preset_menu.addSeparator()
             action = QAction(name, self)
             action.setCheckable(True)
             action.setChecked(name == current)
@@ -134,6 +143,13 @@ class TrayIcon(QSystemTrayIcon):
             action.triggered.connect(lambda _checked=False, value=name: self.presetSelected.emit(value))
             self._preset_group.addAction(action)
             self._preset_menu.addAction(action)
+
+    def set_current(self, name: str) -> None:
+        """Check the preset action for *name* without rebuilding the menu."""
+        for action in self._preset_group.actions():
+            blocked = action.blockSignals(True)
+            action.setChecked(action.data() == name)
+            action.blockSignals(blocked)
 
     def set_bypass(self, checked: bool) -> None:
         blocked = self._bypass_action.blockSignals(True)

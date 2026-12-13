@@ -231,7 +231,7 @@ def test_handle_command_preset_loads_and_rejects(window) -> None:
     assert reply["ok"] is True
     assert win.state.name == "Work"
     assert win.state.bands[0].gain == pytest.approx(4.0)
-    assert win._preset_combo.currentText() == "Work"
+    assert win.preset_drawer.selected_preset() == "Work"
     assert win.handle_command({"command": "preset", "value": "Missing"})["ok"] is False
     assert win.handle_command({"command": "preset", "value": ""})["ok"] is False
 
@@ -498,3 +498,54 @@ def test_tray_setters_and_signals(qapp) -> None:
 
 def test_tray_is_optional(qapp) -> None:
     assert isinstance(TrayIcon.available(), bool)
+
+
+def test_second_launch_hands_off_to_the_running_window(paths, capsys) -> None:
+    """A second start must not open a second engine next to the first."""
+    seen: list[dict] = []
+
+    def handler(command: dict) -> dict:
+        seen.append(command)
+        return {"ok": True, "detail": "window raised"}
+
+    server = CommandServer(handler, socket_path=default_socket_path(paths))
+    assert server.start() is True
+    try:
+        assert app_module.run(argv=["copper-eq"]) == 0
+    finally:
+        server.stop()
+
+    assert seen == [{"command": "show"}]
+    assert "already running" in capsys.readouterr().out
+
+
+def test_command_channel_can_raise_the_window(window) -> None:
+    win, _controller = window
+    reply = win.handle_command({"command": "show"})
+    assert reply["ok"] is True
+
+
+def test_chain_reload_moves_playing_apps_into_the_chain(window) -> None:
+    """An app left on another output must still get equalised."""
+    from copper_eq.dsp import filter_chain
+
+    win, controller = window
+    steps = win._chain_work()
+    assert (f"route default output through {filter_chain.SINK_NODE_NAME}", True) in steps
+    assert ("move playing apps into the chain", True) in steps
+    assert controller.moved_to == [filter_chain.SINK_NODE_NAME]
+
+
+def test_chain_default_keeps_the_saved_output(window) -> None:
+    """A busy device guess must not steal the output the user chose."""
+    from copper_eq.dsp import filter_chain
+
+    win, controller = window
+    controller.current_default = filter_chain.SINK_NODE_NAME
+    before = win._target
+    win._on_output_changed("alsa_output.pci-0000_00_1f.3.analog-stereo")
+    assert win._target == before
+
+    controller.set_default_sink("alsa_output.test")
+    win._on_output_changed("alsa_output.pci-0000_00_1f.3.analog-stereo")
+    assert win._target == "alsa_output.pci-0000_00_1f.3.analog-stereo"

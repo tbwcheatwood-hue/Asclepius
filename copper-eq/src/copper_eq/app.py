@@ -19,7 +19,13 @@ from PySide6.QtWidgets import QApplication
 
 from . import APP_DESCRIPTION, APP_ID, APP_NAME, __version__
 from .dsp.controller import PipeWireController, format_steps
-from .ipc import default_socket_path, parse_cli_action, resolve_toggle, send_command
+from .ipc import (
+    default_socket_path,
+    is_listening,
+    parse_cli_action,
+    resolve_toggle,
+    send_command,
+)
 from .model import EQState
 from .paths import AppPaths
 from .presets import PresetManager
@@ -209,6 +215,15 @@ def run(
             return run_headless_action(paths, action)
         # A preset alone keeps the old behaviour: open the GUI on that preset.
         preset = str(action.get("value") or preset or "")
+
+    # One engine only: a second window would fight the first over the chain,
+    # rewriting the config and restarting the service until both stall.
+    socket_path = default_socket_path(paths)
+    if is_listening(socket_path):
+        reply = send_command({"command": "show"}, socket_path=socket_path)
+        if reply is not None and reply.get("ok"):
+            print(f"{APP_NAME} is already running")
+            return 0
 
     app = create_application(argv)
     from .ui.main_window import MainWindow
