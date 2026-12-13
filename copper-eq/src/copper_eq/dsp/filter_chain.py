@@ -4,11 +4,18 @@ Graph layout (per channel role)
 -------------------------------
 ::
 
-    stream in -> copy -+- pre (preamp) -> band 1 -> ... -> band N -> limiter -+-> out (wet/dry) -> stream out
+    stream in -> copy -+- pre (preamp) -> band 1 ... band N
+                       |     -> [loudness low/high shelves]
+                       |     -> limiter
+                       |     -> [convolver | dry] -> convolver mixer (wet/dry)
+                       |     -> delay -> polarity -> out (wet/dry) -> stream out
                        `-----------------------------------------------------+
 
 ``copy`` lets the dry signal reach the output mixer so *Bypass* and the
 A/B switch are a single control-port write instead of a chain restart.
+Every stage after the preamp is always present except the loudness shelves and
+the convolver, which are only generated when those optional stages are enabled
+(so enabling them is a topology change, while their gains stay live).
 The limiter is a ``clamp`` node that is always present; it is opened up to
 ±4.0 (effectively transparent) when the limiter is off.
 
@@ -26,7 +33,10 @@ Every control port is addressable as ``<node>:<control>`` in the node's
     pw-cli s <sink-node-id> Props '{ params = [ "b1a2b3c4:Freq" 250.0 ] }'
 
 :func:`live_parameters` produces exactly that list, which is how slider drags
-are applied without ever restarting the chain.
+are applied without ever restarting the chain.  Frequency, gain, Q, preamp,
+bypass, delay, polarity, loudness gains, convolver wet/dry/gain and the limiter
+ceiling all travel that way; only a topology change (:func:`needs_reload`)
+rewrites the configuration and restarts ``copper-eq-chain.service``.
 """
 
 from __future__ import annotations
@@ -34,6 +44,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ..model import (
@@ -51,16 +62,22 @@ from ..model import (
 
 __all__ = [
     "CONF_HEADER",
+    "DEFAULT_CEILING_DB",
+    "LIMITER_CLOSED",
+    "LIMITER_OPEN",
     "PLAYBACK_NODE_NAME",
     "SINK_DESCRIPTION",
     "SINK_NODE_NAME",
     "GraphSpec",
     "NodeSpec",
     "build_graph",
+    "convolver_mix",
+    "limiter_ceiling",
     "live_parameters",
     "needs_reload",
     "render_conf",
     "structural_signature",
+    "topology_signature",
 ]
 
 SINK_NODE_NAME = "copper_eq.sink"
@@ -74,6 +91,19 @@ RAW_RATES: tuple[int, ...] = (44_100, 48_000, 88_200, 96_000, 192_000)
 #: Limiter clamp values: ±1.0 is 0 dBFS, the "off" value is ~12 dB of headroom.
 LIMITER_CLOSED = 1.0
 LIMITER_OPEN = 4.0
+#: Default limiter ceiling in dBFS: 0.3 dB of headroom leaves room for
+#: inter-sample (true) peaks that a sample-peak clamp cannot see.
+DEFAULT_CEILING_DB = -0.3
+#: Convolver partition size.  256 samples keeps the added latency (~5 ms at
+#: 48 kHz) below the level where it is audible as a delay on speech.
+CONVOLVER_BLOCKSIZE = 256
+#: Control name of the builtin ``delay`` node.  PipeWire names the port
+#: ``Delay (s)`` and takes seconds, not samples (checked against 1.6).
+DELAY_CONTROL = "Delay (s)"
+#: Largest delay the node can hold, in seconds.  The builtin ``delay`` filter
+#: refuses to load without a ``config`` section, and that failure takes the
+#: whole graph down (silence, all controls at 0), so this is not optional.
+DELAY_MAX_SECONDS = 0.2
 
 CONF_HEADER = (
     "# Copper EQ - generated filter-chain configuration.\n"
@@ -157,6 +187,38 @@ def limiter_ceiling(state: EQState) -> float:
     return db_to_linear(state.limiter_threshold)
 
 
+def convolver_active(state: EQState) -> bool:
+    """True when the convolver stage really runs (enabled with a usable file)."""
+    convolver = state.convolver
+    if not convolver.enabled:
+        return False
+    return not convolver.validate()
+
+
+def convolver_mix(state: EQState) -> tuple[float, float]:
+    """``(wet, dry)`` gains of the convolver mixer.
+
+    When the stage is off the mixer is a straight wire, so its controls can be
+    updated live without ever re-rendering the graph.
+    """
+    convolver = state.convolver
+    if not convolver_active(state):
+        return 1.0, 0.0
+    wet = convolver.wet * db_to_linear(convolver.gain_db)
+    return wet, 1.0 - convolver.wet
+
+
+def _convolver_config(state: EQState) -> dict[str, Any]:
+    """``filter.graph`` config for the builtin convolver node."""
+    return {
+        "blocksize": CONVOLVER_BLOCKSIZE,
+        # the trim lives in the mixer so it stays a live control
+        "gain": 1.0,
+        "filename": state.convolver.ir_path,
+        "channel": 0,
+    }
+
+
 def _control_for(band: Band, role: str, rate: int) -> dict[str, float]:
     """Initial control values for a ``bq_*`` node."""
     control: dict[str, float] = {"Freq": float(band.freq), "Q": float(band.q)}
@@ -193,7 +255,14 @@ def _add_chain(
     suffix = _suffix(role)
     copy = f"c{suffix}"
     pre = f"pre{suffix}"
+    loud_low = f"lc_ls{suffix}"
+    loud_high = f"lc_hs{suffix}"
     limiter = f"lim{suffix}"
+    conv_node = f"cvn{suffix}"
+    conv_mix = f"cv{suffix}"
+    delay = f"dly{suffix}"
+    invert = f"inv{suffix}"
+    polarity = f"pol{suffix}"
     out = f"out{suffix}"
 
     nodes.append(NodeSpec(copy, "copy", {}))
@@ -221,20 +290,90 @@ def _add_chain(
         if stages:
             graph.band_nodes[(band.id, role)] = stages
 
+    # -- optional ISO 226 equal-loudness shelves ------------------------ #
+    loudness = state.loudness
+    if loudness.enabled:
+        low_gain, high_gain = state.loudness_gains()
+        nodes.append(
+            NodeSpec(
+                loud_low,
+                "bq_lowshelf",
+                {"Freq": float(loudness.low_shelf_hz), "Q": 0.707, "Gain": low_gain},
+            )
+        )
+        links.append((previous, f"{loud_low}:In"))
+        nodes.append(
+            NodeSpec(
+                loud_high,
+                "bq_highshelf",
+                {"Freq": float(loudness.high_shelf_hz), "Q": 0.707, "Gain": high_gain},
+            )
+        )
+        links.append((f"{loud_low}:Out", f"{loud_high}:In"))
+        previous = f"{loud_high}:Out"
+
     ceiling = limiter_ceiling(state)
     nodes.append(NodeSpec(limiter, "clamp", {"Min": -ceiling, "Max": ceiling}))
     links.append((previous, f"{limiter}:In"))
+    previous = f"{limiter}:Out"
 
-    wet = 0.0 if state.bypass else 1.0
-    dry = 1.0 - wet
-    nodes.append(NodeSpec(out, "mixer", {"Gain 1": wet, "Gain 2": dry}))
-    links.append((f"{limiter}:Out", f"{out}:In 1"))
+    # -- convolver: node plus wet/dry mixer ----------------------------- #
+    wet, dry = convolver_mix(state)
+    if convolver_active(state):
+        nodes.append(
+            NodeSpec(conv_node, "convolver", {}, _convolver_config(state))
+        )
+        links.append((previous, f"{conv_node}:In"))
+        nodes.append(NodeSpec(conv_mix, "mixer", {"Gain 1": wet, "Gain 2": dry}))
+        links.append((f"{conv_node}:Out", f"{conv_mix}:In 1"))
+        links.append((previous, f"{conv_mix}:In 2"))
+    else:
+        nodes.append(NodeSpec(conv_mix, "mixer", {"Gain 1": 1.0, "Gain 2": 0.0}))
+        links.append((previous, f"{conv_mix}:In 1"))
+    previous = f"{conv_mix}:Out"
+
+    # -- per-channel delay and polarity --------------------------------- #
+    nodes.append(
+        NodeSpec(
+            delay,
+            "delay",
+            {DELAY_CONTROL: state.delay_seconds_for(role)},
+            {"max-delay": DELAY_MAX_SECONDS},
+        )
+    )
+    links.append((previous, f"{delay}:In"))
+    # A mixer gain cannot be negative: PipeWire clamps "Gain n" to [0, 1], so a
+    # -1.0 gain mutes the path instead of inverting it.  The builtin ``invert``
+    # stage is the fixed -1, and the mixer picks the plain or the inverted copy,
+    # which keeps polarity a live control-port write.
+    nodes.append(NodeSpec(invert, "invert", {}))
+    links.append((f"{delay}:Out", f"{invert}:In"))
+    nodes.append(NodeSpec(polarity, "mixer", polarity_mix(state.polarity_for(role))))
+    links.append((f"{delay}:Out", f"{polarity}:In 1"))
+    links.append((f"{invert}:Out", f"{polarity}:In 2"))
+
+    # -- wet/dry + loudness-matched bypass ------------------------------ #
+    wet_out = 0.0 if state.bypass else 1.0
+    dry_out = (1.0 - wet_out) * db_to_linear(state.bypass_match_db)
+    nodes.append(NodeSpec(out, "mixer", {"Gain 1": wet_out, "Gain 2": dry_out}))
+    links.append((f"{polarity}:Out", f"{out}:In 1"))
     links.append((f"{copy}:Out", f"{out}:In 2"))  # fan-out: dry path
 
     if source is not None:
         links.append((source, f"{copy}:In"))
 
-    graph.chain_nodes[role] = {"copy": copy, "pre": pre, "limiter": limiter, "out": out}
+    graph.chain_nodes[role] = {
+        "copy": copy,
+        "pre": pre,
+        "loudness_low": loud_low if loudness.enabled else "",
+        "loudness_high": loud_high if loudness.enabled else "",
+        "limiter": limiter,
+        "convolver": conv_node if convolver_active(state) else "",
+        "convolver_mix": conv_mix,
+        "delay": delay,
+        "polarity": polarity,
+        "out": out,
+    }
     return out
 
 
@@ -313,26 +452,40 @@ def live_parameters(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> list[tup
     """``(node, control, value)`` triples for a zero-glitch ``Props`` update."""
     params: list[tuple[str, str, float]] = []
     preamp = db_to_linear(state.effective_preamp())
-    wet = 0.0 if state.bypass else 1.0
+    wet_out = 0.0 if state.bypass else 1.0
+    dry_out = (1.0 - wet_out) * db_to_linear(state.bypass_match_db)
     ceiling = limiter_ceiling(state)
+    conv_wet, conv_dry = convolver_mix(state)
+    loudness = state.loudness
 
     for role in state.roles:
         suffix = _suffix(role)
         params.append((f"pre{suffix}", "Gain 1", preamp))
         params.append((f"lim{suffix}", "Min", -ceiling))
         params.append((f"lim{suffix}", "Max", ceiling))
-        params.append((f"out{suffix}", "Gain 1", wet))
-        params.append((f"out{suffix}", "Gain 2", 1.0 - wet))
+        if loudness.enabled:
+            low_gain, high_gain = state.loudness_gains()
+            params.append((f"lc_ls{suffix}", "Freq", float(loudness.low_shelf_hz)))
+            params.append((f"lc_ls{suffix}", "Gain", low_gain))
+            params.append((f"lc_hs{suffix}", "Freq", float(loudness.high_shelf_hz)))
+            params.append((f"lc_hs{suffix}", "Gain", high_gain))
+        params.append((f"cv{suffix}", "Gain 1", conv_wet))
+        params.append((f"cv{suffix}", "Gain 2", conv_dry))
+        params.append((f"dly{suffix}", DELAY_CONTROL, state.delay_seconds_for(role)))
+        for control, gain in polarity_mix(state.polarity_for(role)).items():
+            params.append((f"pol{suffix}", control, gain))
+        params.append((f"out{suffix}", "Gain 1", wet_out))
+        params.append((f"out{suffix}", "Gain 2", dry_out))
 
         from .biquad import band_sections
 
         for band in state.sorted_bands():
             if not band.enabled:
                 continue
-            stages = len(_stage_labels(band))
-            for index in range(stages):
+            labels = _stage_labels(band)
+            for index, label in enumerate(labels):
                 name = _stage_name(band, role, index)
-                if _stage_labels(band)[index] == "bq_raw":
+                if label == "bq_raw":
                     section = band_sections(band, rate=rate)[index]
                     for key, value in zip(
                         ("b0", "b1", "b2", "a0", "a1", "a2"),
@@ -370,6 +523,21 @@ def validate_conf_text(text: str) -> list[str]:
         if required not in text:
             problems.append(f"missing {required}")
     names = set(re.findall(r"name = ([A-Za-z0-9_.-]+) label = ", text))
+    for name, label, body in re.findall(
+        r"\{ type = builtin name = ([A-Za-z0-9_.-]+) label = ([a-z_0-9]+)\n(.*?)^\s*\}",
+        text,
+        re.S | re.M,
+    ):
+        if label == "delay" and "config =" not in body:
+            # the builtin delay filter fails to instantiate without it, which
+            # takes down the whole graph (silence) instead of just the stage
+            problems.append(f"delay node '{name}' has no config section")
+        if label == "mixer":
+            for amount in re.findall(r'"Gain \d+" = (-?[0-9.eE+-]+)', body):
+                if float(amount) < 0.0:
+                    # PipeWire clamps a mixer gain to [0, 1]: a negative gain
+                    # mutes the path instead of inverting it
+                    problems.append(f"mixer node '{name}' has a negative gain ({amount})")
     for output, sink in re.findall(r'\{ output = "([^"]+)" input = "([^"]+)" \}', text):
         for port in (output, sink):
             node = port.split(":", 1)[0]
@@ -379,22 +547,50 @@ def validate_conf_text(text: str) -> list[str]:
         if token in ("nan", "inf", "-inf", "infinity", "-infinity"):
             problems.append("non-finite value in configuration")
             break
+    for filename in re.findall(r'filename = "([^"]+)"', text):
+        if not Path(filename).is_file():
+            problems.append(f"impulse response not found: {filename}")
     return problems
 
 
-def structural_signature(state: EQState) -> tuple[Any, ...]:
-    """Everything that can only change by regenerating the graph."""
+def polarity_mix(inverted: bool) -> dict[str, float]:
+    """Mixer gains that select the plain or the inverted tap.
+
+    Both values stay inside the [0, 1] range the mixer accepts, so the write is
+    never clamped and the audio never drops out while polarity is toggled.
+    """
+    return {"Gain 1": 0.0 if inverted else 1.0, "Gain 2": 1.0 if inverted else 0.0}
+
+
+def topology_signature(state: EQState) -> tuple[Any, ...]:
+    """Everything that can only change by regenerating the graph.
+
+    Values deliberately excluded: band gain/frequency/Q/enabled-flag position,
+    preamp, bypass, limiter state and ceiling, delay, polarity, loudness level
+    and amounts, convolver wet and trim.  All of those are control ports, so the
+    audio never glitches while they are dragged.
+    """
     bands = tuple(
         (band.id, band.type.value, band.slope)
         for band in state.sorted_bands()
         if band.enabled
     )
-    return (state.channel_mode.value, bands)
+    convolver = (bool(state.convolver.enabled), str(state.convolver.ir_path))
+    loudness = (
+        bool(state.loudness.enabled),
+        round(float(state.loudness.low_shelf_hz), 3),
+        round(float(state.loudness.high_shelf_hz), 3),
+    )
+    return (state.channel_mode.value, bands, convolver, loudness)
+
+
+#: Backwards-compatible name used by older callers and tests.
+structural_signature = topology_signature
 
 
 def needs_reload(previous: EQState, current: EQState) -> bool:
     """True when *current* cannot be reached with control-port writes alone."""
-    return structural_signature(previous) != structural_signature(current)
+    return topology_signature(previous) != topology_signature(current)
 
 
 # --------------------------------------------------------------------------- #
@@ -417,6 +613,18 @@ def _render_control(control: dict[str, float]) -> str:
     return f" control = {{ {items} }}"
 
 
+def _render_scalar(value: Any) -> str:
+    """One spa-json config value: strings quoted, integers bare, floats via _fmt."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    if isinstance(value, int):
+        return str(value)
+    return _fmt(float(value))
+
+
 def _render_node(node: NodeSpec) -> str:
     lines = [f"                {{ type = builtin name = {node.name} label = {node.label}"]
     if node.config:
@@ -427,8 +635,11 @@ def _render_node(node: NodeSpec) -> str:
                 entries.append("{ " + fields + " }")
             joined = "\n                        ".join(entries)
             lines.append(f"                    config = {{ coefficients = [\n                        {joined}\n                    ] }}")
-        else:  # pragma: no cover - future config types
-            lines.append(f"                    config = {{ {node.config} }}")
+        else:
+            fields = " ".join(
+                f"{key} = {_render_scalar(value)}" for key, value in node.config.items()
+            )
+            lines.append(f"                    config = {{ {fields} }}")
     rendered_control = _render_control(node.control)
     if rendered_control:
         lines.append(f"                    {rendered_control.strip()}")

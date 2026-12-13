@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import math
 import uuid
-from collections.abc import Iterable
+import wave
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 # --------------------------------------------------------------------------- #
@@ -36,6 +38,20 @@ PREAMP_MAX = 12.0
 #: Limiter ceiling in dBFS (0.0 = brickwall at full scale).
 LIMITER_DB_MIN = -24.0
 LIMITER_DB_MAX = 0.0
+#: Default true-peak style ceiling: a little headroom below full scale.
+DEFAULT_LIMITER_CEILING = -0.3
+#: Per-channel delay range in milliseconds.
+DELAY_MS_MIN = 0.0
+DELAY_MS_MAX = 100.0
+#: Speed of sound used to convert milliseconds of delay to a distance in mm.
+SPEED_OF_SOUND_M_PER_S = 343.0
+#: Listening-level range (dB SPL) for the ISO 226 loudness stage.
+LOUDNESS_REFERENCE_MIN = 60.0
+LOUDNESS_REFERENCE_MAX = 100.0
+LOUDNESS_REFERENCE_DEFAULT = 80.0
+#: Sink volume range the loudness stage reacts to (percent of nominal).
+VOLUME_PERCENT_MIN = 0.0
+VOLUME_PERCENT_MAX = 150.0
 #: Frequency snap resolution (divisions per octave, anchored at 1 kHz).
 SNAP_DIVISIONS = 24
 MAX_BANDS = 32
@@ -64,9 +80,14 @@ def db_to_linear(db: float) -> float:
     return float(10.0 ** (db / 20.0))
 
 
-def linear_to_db(linear: float) -> float:
-    """Convert a linear gain factor to decibels (``-inf`` becomes a floor)."""
-    return float(20.0 * math.log10(max(linear, 1e-12)))
+def ms_to_mm(milliseconds: float) -> float:
+    """Distance a sound wave travels in *milliseconds* (at room temperature)."""
+    return float(max(0.0, milliseconds)) * SPEED_OF_SOUND_M_PER_S
+
+
+def mm_to_ms(millimetres: float) -> float:
+    """Delay in milliseconds that matches a path length of *millimetres*."""
+    return float(max(0.0, millimetres)) / SPEED_OF_SOUND_M_PER_S
 
 
 def snap_frequency(freq: float, divisions: int = SNAP_DIVISIONS) -> float:
@@ -112,12 +133,6 @@ class FilterType(StrEnum):
     def pw_label(self) -> str:
         """The ``filter.graph`` node label used for this type."""
         return _PW_LABELS[self]
-
-    @classmethod
-    def from_short(cls, short: str) -> FilterType:
-        """Parse an AutoEQ / EqualizerAPO filter keyword (``PK``, ``LSC``...)."""
-        return _SHORT_TYPES[short.strip().upper()]
-
 
 _FILTER_LABELS = {
     FilterType.PEAKING: "Peaking",
@@ -237,6 +252,212 @@ def graphic_q(size: int) -> float:
     bands_per_octave = {10: 1.0, 15: 1.5, 31: 3.0}[size]
     bw = 2.0 ** (1.0 / bands_per_octave)
     return math.sqrt(bw) / (bw - 1.0)
+
+
+# --------------------------------------------------------------------------- #
+# Convolver slot
+# --------------------------------------------------------------------------- #
+
+#: Impulse responses are plain RIFF/WAVE files; anything else is rejected.
+IR_SUFFIXES: tuple[str, ...] = (".wav", ".wave")
+
+
+@dataclass(frozen=True)
+class IrInfo:
+    """What a loaded impulse-response file turned out to be."""
+
+    path: str
+    rate: int
+    channels: int
+    frames: int
+
+    @property
+    def duration(self) -> float:
+        return self.frames / float(self.rate) if self.rate else 0.0
+
+    @property
+    def display(self) -> str:
+        return f"{Path(self.path).name} - {self.rate} Hz, {self.channels} ch, {self.duration:.2f} s"
+
+
+def inspect_ir_file(path: str | Path) -> IrInfo:
+    """Read the header of an impulse response; raise ``ValueError`` when unusable."""
+    candidate = Path(path)
+    if candidate.suffix.lower() not in IR_SUFFIXES:
+        raise ValueError(f"not a .wav impulse response: {candidate.name}")
+    if not candidate.is_file():
+        raise ValueError(f"file not found: {candidate}")
+    try:
+        with wave.open(str(candidate), "rb") as handle:
+            rate = int(handle.getframerate())
+            channels = int(handle.getnchannels())
+            frames = int(handle.getnframes())
+            width = int(handle.getsampwidth())
+    except (wave.Error, OSError, EOFError) as exc:
+        raise ValueError(f"cannot read {candidate.name}: {exc}") from None
+    if rate <= 0 or frames <= 0 or channels <= 0 or width <= 0:
+        raise ValueError(f"{candidate.name} has no audio samples")
+    return IrInfo(path=str(candidate), rate=rate, channels=channels, frames=frames)
+
+
+@dataclass
+class ConvolverSettings:
+    """The optional impulse-response (convolver) slot after the EQ bands."""
+
+    enabled: bool = False
+    ir_path: str = ""
+    gain_db: float = 0.0
+    wet: float = 1.0
+
+    def __post_init__(self) -> None:
+        self.ir_path = str(self.ir_path or "")
+        self.gain_db = clamp(float(self.gain_db), GAIN_MIN, GAIN_MAX)
+        self.wet = clamp(float(self.wet), 0.0, 1.0)
+
+    @property
+    def name(self) -> str:
+        return Path(self.ir_path).name if self.ir_path else ""
+
+    def validate(self) -> list[str]:
+        """Problems that stop the convolver from running (empty list is good)."""
+        if not self.enabled:
+            return []
+        if not self.ir_path:
+            return ["no impulse response selected"]
+        try:
+            inspect_ir_file(self.ir_path)
+        except ValueError as exc:
+            return [str(exc)]
+        return []
+
+    def usable(self) -> bool:
+        return not self.validate()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": bool(self.enabled),
+            "ir_path": self.ir_path,
+            "gain_db": round(float(self.gain_db), 3),
+            "wet": round(float(self.wet), 3),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> ConvolverSettings:
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            enabled=bool(data.get("enabled", False)),
+            ir_path=str(data.get("ir_path") or ""),
+            gain_db=float(data.get("gain_db", 0.0) or 0.0),
+            wet=float(data.get("wet", 1.0) if data.get("wet") is not None else 1.0),
+        )
+
+
+# --------------------------------------------------------------------------- #
+# ISO 226 loudness compensation
+# --------------------------------------------------------------------------- #
+
+#: ISO 226 equal-loudness contours, level in dB above the 1 kHz level for each
+#: phon step: ``(phon, 63 Hz, 125 Hz, 250 Hz, 8 kHz)``.  The contours flatten
+#: as the level rises, so the difference between a reference contour and the
+#: current one is exactly the bass/treble lift a loudness control applies.
+ISO226_CONTOURS: tuple[tuple[float, float, float, float, float], ...] = (
+    (20.0, 34.0, 20.0, 9.0, 8.0),
+    (40.0, 20.0, 12.0, 5.0, 4.0),
+    (60.0, 11.0, 7.0, 3.0, 2.0),
+    (80.0, 4.0, 2.5, 1.0, 0.5),
+    (100.0, 0.0, 0.0, 0.0, 0.0),
+)
+
+
+def iso226_contour(phon: float, index: int) -> float:
+    """Interpolate one column of :data:`ISO226_CONTOURS` at *phon*."""
+    points = [(row[0], row[index]) for row in ISO226_CONTOURS]
+    level = clamp(float(phon), points[0][0], points[-1][0])
+    for (x0, y0), (x1, y1) in pairwise(points):
+        if x0 <= level <= x1:
+            span = x1 - x0
+            weight = 0.0 if span == 0.0 else (level - x0) / span
+            return y0 + (y1 - y0) * weight
+    return points[-1][1]
+
+
+def iso226_compensation(level_db: float, reference_db: float) -> tuple[float, float]:
+    """Bass/treble lift that restores the reference balance at *level_db*.
+
+    Returns ``(low_shelf_db, high_shelf_db)``: how much the low (below 63-250 Hz)
+    and high (above 8 kHz) ends need to rise when listening quieter than
+    *reference_db*.  Both values are <= 0 when listening louder than reference.
+    """
+    low = iso226_contour(level_db, 1) - iso226_contour(reference_db, 1)
+    high = iso226_contour(level_db, 4) - iso226_contour(reference_db, 4)
+    return low, high
+
+
+@dataclass
+class LoudnessCompensation:
+    """Volume-aware ISO 226 equal-loudness correction."""
+
+    enabled: bool = False
+    reference_spl: float = LOUDNESS_REFERENCE_DEFAULT
+    amount: float = 1.0
+    volume_percent: float = 100.0
+    low_shelf_hz: float = 105.0
+    high_shelf_hz: float = 3500.0
+    max_boost_db: float = 12.0
+
+    def __post_init__(self) -> None:
+        self.reference_spl = clamp(
+            float(self.reference_spl), LOUDNESS_REFERENCE_MIN, LOUDNESS_REFERENCE_MAX
+        )
+        self.amount = clamp(float(self.amount), 0.0, 1.0)
+        self.volume_percent = clamp(
+            float(self.volume_percent), VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX
+        )
+        self.low_shelf_hz = clamp(float(self.low_shelf_hz), FREQ_MIN, FREQ_MAX)
+        self.high_shelf_hz = clamp(float(self.high_shelf_hz), FREQ_MIN, FREQ_MAX)
+        self.max_boost_db = clamp(float(self.max_boost_db), 0.0, GAIN_MAX)
+
+    def level_for_volume(self, volume_percent: float | None = None) -> float:
+        """Listening level in dB SPL for a sink volume percentage."""
+        volume = self.volume_percent if volume_percent is None else volume_percent
+        fraction = max(0.01, clamp(float(volume), VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX) / 100.0)
+        return self.reference_spl + 20.0 * math.log10(fraction)
+
+    def gains(self, volume_percent: float | None = None) -> tuple[float, float]:
+        """``(low_shelf_db, high_shelf_db)`` for the current listening level."""
+        if not self.enabled or self.amount <= 0.0:
+            return 0.0, 0.0
+        level = self.level_for_volume(volume_percent)
+        low, high = iso226_compensation(level, self.reference_spl)
+        low = clamp(low * self.amount, -self.max_boost_db, self.max_boost_db)
+        high = clamp(high * self.amount, -self.max_boost_db, self.max_boost_db)
+        return low, high
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": bool(self.enabled),
+            "reference_spl": round(float(self.reference_spl), 2),
+            "amount": round(float(self.amount), 3),
+            "volume_percent": round(float(self.volume_percent), 1),
+            "low_shelf_hz": round(float(self.low_shelf_hz), 2),
+            "high_shelf_hz": round(float(self.high_shelf_hz), 2),
+            "max_boost_db": round(float(self.max_boost_db), 2),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> LoudnessCompensation:
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            enabled=bool(data.get("enabled", False)),
+            reference_spl=data.get("reference_spl", LOUDNESS_REFERENCE_DEFAULT),
+            amount=data.get("amount", 1.0),
+            volume_percent=data.get("volume_percent", 100.0),
+            low_shelf_hz=data.get("low_shelf_hz", 105.0),
+            high_shelf_hz=data.get("high_shelf_hz", 3500.0),
+            max_boost_db=data.get("max_boost_db", 12.0),
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -365,6 +586,18 @@ class EQState:
     channel_mode: ChannelMode = ChannelMode.STEREO
     view: ViewMode = ViewMode.PARAMETRIC
     graphic_size: int = 10
+    # -- per-channel alignment ---------------------------------------- #
+    delay_l_ms: float = 0.0
+    delay_r_ms: float = 0.0
+    polarity_l: bool = False
+    polarity_r: bool = False
+    # -- optional stages --------------------------------------------- #
+    convolver: ConvolverSettings = field(default_factory=ConvolverSettings)
+    loudness: LoudnessCompensation = field(default_factory=LoudnessCompensation)
+    auto_preamp_lock: bool = False
+    preamp_locked_at: float | None = None
+    #: Level trim applied to the bypass path (loudness-matched A/B).
+    bypass_match_db: float = 0.0
 
     def __post_init__(self) -> None:
         if isinstance(self.channel_mode, str):
@@ -383,6 +616,19 @@ class EQState:
         )
         if self.graphic_size not in GRAPHIC_SIZES:
             self.graphic_size = 10
+        self.delay_l_ms = clamp(float(self.delay_l_ms), DELAY_MS_MIN, DELAY_MS_MAX)
+        self.delay_r_ms = clamp(float(self.delay_r_ms), DELAY_MS_MIN, DELAY_MS_MAX)
+        self.polarity_l = bool(self.polarity_l)
+        self.polarity_r = bool(self.polarity_r)
+        if isinstance(self.convolver, dict):
+            self.convolver = ConvolverSettings.from_dict(self.convolver)
+        if isinstance(self.loudness, dict):
+            self.loudness = LoudnessCompensation.from_dict(self.loudness)
+        if self.preamp_locked_at is not None:
+            self.preamp_locked_at = clamp(
+                float(self.preamp_locked_at), PREAMP_MIN, PREAMP_MAX
+            )
+        self.bypass_match_db = clamp(float(self.bypass_match_db), GAIN_MIN, GAIN_MAX)
 
     # -- band management --------------------------------------------------- #
     def add_band(
@@ -435,8 +681,36 @@ class EQState:
     def roles(self) -> tuple[str, ...]:
         return self.channel_mode.roles
 
-    def bands_for(self, role: str) -> Iterable[Band]:
-        return (band for band in self.sorted_bands() if band.enabled)
+    # -- per-channel alignment -------------------------------------------- #
+    def delay_ms_for(self, role: str) -> float:
+        """Configured delay in milliseconds for *role*."""
+        if role == ROLE_RIGHT:
+            return self.delay_r_ms
+        return self.delay_l_ms
+
+    def delay_seconds_for(self, role: str) -> float:
+        """Delay in seconds (PipeWire's ``Delay (s)`` control unit)."""
+        return self.delay_ms_for(role) / 1000.0
+
+    def set_delay(self, role: str, value: float, *, unit: str = "ms") -> None:
+        millis = mm_to_ms(value) if unit == "mm" else float(value)
+        millis = clamp(millis, DELAY_MS_MIN, DELAY_MS_MAX)
+        if role == ROLE_RIGHT:
+            self.delay_r_ms = millis
+        else:
+            self.delay_l_ms = millis
+
+    def polarity_for(self, role: str) -> bool:
+        """True when *role* is inverted."""
+        if role == ROLE_RIGHT:
+            return self.polarity_r
+        return self.polarity_l
+
+    def set_polarity(self, role: str, inverted: bool) -> None:
+        if role == ROLE_RIGHT:
+            self.polarity_r = bool(inverted)
+        else:
+            self.polarity_l = bool(inverted)
 
     # -- gain staging ------------------------------------------------------ #
     def max_positive_gain(self) -> float:
@@ -449,9 +723,38 @@ class EQState:
                 peak = max(peak, band.gain_for(role))
         return max(0.0, peak)
 
-    def auto_preamp(self) -> float:
+    def max_composite_gain_db(self, rate: int = DEFAULT_SAMPLE_RATE) -> float:
+        """Exact peak of the summed biquad response over the audio band.
+
+        Overlapping boosts add up, so the true peak of the composite curve is
+        what the preamp has to compensate - not the largest single band.
+        """
+        if self.bypass:
+            return 0.0
+        from .dsp.biquad import composite_max_gain_db
+
+        return composite_max_gain_db(self, rate=rate)
+
+    def auto_preamp(self, rate: int = DEFAULT_SAMPLE_RATE) -> float:
         """Compensation that keeps the boosted curve below 0 dBFS."""
-        return clamp(-self.max_positive_gain(), PREAMP_MIN, PREAMP_MAX)
+        if self.auto_preamp_lock and self.preamp_locked_at is not None:
+            return clamp(self.preamp_locked_at, PREAMP_MIN, PREAMP_MAX)
+        peak = max(self.max_positive_gain(), self.max_composite_gain_db(rate))
+        return clamp(-peak, PREAMP_MIN, PREAMP_MAX)
+
+    def lock_auto_preamp(self) -> float:
+        """Freeze the current auto-preamp value (1-click lock)."""
+        self.preamp_locked_at = self.auto_preamp()
+        self.auto_preamp_lock = True
+        return self.preamp_locked_at
+
+    def unlock_auto_preamp(self) -> None:
+        self.auto_preamp_lock = False
+        self.preamp_locked_at = None
+
+    def loudness_gains(self) -> tuple[float, float]:
+        """``(low, high)`` shelf gains of the ISO 226 stage for this state."""
+        return self.loudness.gains()
 
     def effective_preamp(self) -> float:
         """Preamp actually applied to the chain, auto-gain included."""
@@ -497,6 +800,19 @@ class EQState:
             "channel_mode": self.channel_mode.value,
             "view": self.view.value,
             "graphic_size": int(self.graphic_size),
+            "delay_l_ms": round(float(self.delay_l_ms), 3),
+            "delay_r_ms": round(float(self.delay_r_ms), 3),
+            "polarity_l": bool(self.polarity_l),
+            "polarity_r": bool(self.polarity_r),
+            "convolver": self.convolver.to_dict(),
+            "loudness": self.loudness.to_dict(),
+            "auto_preamp_lock": bool(self.auto_preamp_lock),
+            "bypass_match_db": round(float(self.bypass_match_db), 3),
+            "preamp_locked_at": (
+                None
+                if self.preamp_locked_at is None
+                else round(float(self.preamp_locked_at), 3)
+            ),
         }
 
     @classmethod
@@ -512,6 +828,15 @@ class EQState:
             channel_mode=data.get("channel_mode", ChannelMode.STEREO.value),
             view=data.get("view", ViewMode.PARAMETRIC.value),
             graphic_size=int(data.get("graphic_size", 10) or 10),
+            delay_l_ms=data.get("delay_l_ms", 0.0) or 0.0,
+            delay_r_ms=data.get("delay_r_ms", 0.0) or 0.0,
+            polarity_l=bool(data.get("polarity_l", False)),
+            polarity_r=bool(data.get("polarity_r", False)),
+            convolver=ConvolverSettings.from_dict(data.get("convolver")),
+            loudness=LoudnessCompensation.from_dict(data.get("loudness")),
+            auto_preamp_lock=bool(data.get("auto_preamp_lock", False)),
+            preamp_locked_at=data.get("preamp_locked_at"),
+            bypass_match_db=data.get("bypass_match_db", 0.0) or 0.0,
         )
         bands: list[Band] = []
         for entry in data.get("bands") or []:

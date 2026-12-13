@@ -29,8 +29,12 @@ __all__ = [
     "band_stability",
     "bandpass",
     "combined_response_db",
+    "composite_max_gain_db",
+    "composite_response",
+    "composite_response_db",
     "first_order_highpass",
     "first_order_lowpass",
+    "group_delay_ms",
     "high_shelf",
     "highpass",
     "is_stable",
@@ -38,7 +42,9 @@ __all__ = [
     "lowpass",
     "notch",
     "peaking",
+    "phase_response_deg",
     "pole_radius",
+    "response_grid",
     "validate_section",
 ]
 
@@ -339,3 +345,107 @@ def combined_response_db(
             continue
         total = total + band_response_db(band, freqs, band.gain_for(role), rate)
     return total
+
+
+# --------------------------------------------------------------------------- #
+# Composite (whole chain) response, phase and group delay
+# --------------------------------------------------------------------------- #
+
+#: Points used when a peak or slope is searched over the whole audio band.
+GRID_POINTS = 1024
+
+
+def response_grid(rate: int = DEFAULT_SAMPLE_RATE, points: int = GRID_POINTS) -> np.ndarray:
+    """Logarithmic frequency grid from 20 Hz to just below Nyquist."""
+    top = min(20000.0, 0.49 * float(rate))
+    return np.geomspace(20.0, max(top, 21.0), max(8, int(points)))
+
+
+def composite_response(
+    state: EQState,
+    freqs: np.ndarray | float,
+    role: str = "linked",
+    rate: int = DEFAULT_SAMPLE_RATE,
+) -> np.ndarray:
+    """Complex response of preamp + every enabled band for one role."""
+    f = np.asarray(freqs, dtype=float)
+    if state.bypass:
+        return np.ones_like(f, dtype=complex)
+    response = np.full_like(f, 10.0 ** (state.effective_preamp() / 20.0), dtype=complex)
+    for band in state.sorted_bands():
+        if not band.enabled:
+            continue
+        for section in band_sections(band, band.gain_for(role), rate):
+            response = response * section.complex_response(f, rate)
+    return response
+
+
+def composite_response_db(
+    state: EQState,
+    freqs: np.ndarray | float,
+    role: str = "linked",
+    rate: int = DEFAULT_SAMPLE_RATE,
+) -> np.ndarray:
+    """Magnitude of :func:`composite_response` in dB."""
+    magnitude = np.abs(composite_response(state, freqs, role, rate))
+    return 20.0 * np.log10(np.maximum(magnitude, 1e-12))
+
+
+def composite_max_gain_db(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> float:
+    """Highest point of the summed EQ curve (preamp deliberately excluded).
+
+    Overlapping boosts add up, so this is what :meth:`EQState.auto_preamp`
+    compensates: the peak of the composite response, not the biggest single
+    band.  The result is always finite and is 0.0 for an empty or bypassed
+    state, which keeps the preamp honest for a flat curve.
+    """
+    if state.bypass:
+        return 0.0
+    freqs = response_grid(rate)
+    peak = 0.0
+    for role in state.roles:
+        response = np.ones_like(freqs, dtype=complex)
+        for band in state.sorted_bands():
+            if not band.enabled:
+                continue
+            for section in band_sections(band, band.gain_for(role), rate):
+                response = response * section.complex_response(freqs, rate)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            curve = 20.0 * np.log10(np.maximum(np.abs(response), 1e-12))
+        curve = np.nan_to_num(curve, nan=-120.0, posinf=120.0, neginf=-120.0)
+        if curve.size:
+            peak = max(peak, float(np.max(curve)))
+    return peak if math.isfinite(peak) else 0.0
+
+
+def phase_response_deg(
+    state: EQState,
+    freqs: np.ndarray | float,
+    role: str = "linked",
+    rate: int = DEFAULT_SAMPLE_RATE,
+    *,
+    unwrap: bool = True,
+) -> np.ndarray:
+    """Composite phase response in degrees (wrapped to ±180 or unwrapped)."""
+    response = composite_response(state, freqs, role, rate)
+    phase = np.angle(response, deg=True)
+    if unwrap:
+        phase = np.degrees(np.unwrap(np.radians(phase)))
+    return phase
+
+
+def group_delay_ms(
+    state: EQState,
+    freqs: np.ndarray | float,
+    role: str = "linked",
+    rate: int = DEFAULT_SAMPLE_RATE,
+) -> np.ndarray:
+    """Composite group delay in milliseconds (``-dphase/domega``)."""
+    targets = np.atleast_1d(np.asarray(freqs, dtype=float))
+    dense = response_grid(rate, points=max(GRID_POINTS, 2048))
+    phase = np.unwrap(np.angle(composite_response(state, dense, role, rate)))
+    omega = 2.0 * np.pi * dense / float(rate)
+    delay = -np.gradient(phase, omega)  # seconds
+    delay = np.nan_to_num(delay, nan=0.0, posinf=0.0, neginf=0.0)
+    samples = np.interp(targets, dense, delay, left=delay[0], right=delay[-1])
+    return samples * 1000.0

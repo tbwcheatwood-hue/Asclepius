@@ -24,6 +24,12 @@ class TrayIcon(QSystemTrayIcon):
     bypassToggled = Signal(bool)
     panicRequested = Signal()
     reloadRequested = Signal()
+    slotSelected = Signal(str)
+    matchToggled = Signal(bool)
+    autoSwitchToggled = Signal(bool)
+    preampLockToggled = Signal(bool)
+    limiterToggled = Signal(bool)
+    loudnessToggled = Signal(bool)
 
     def __init__(self, icon: QIcon, parent: QWidget | None = None) -> None:
         super().__init__(icon, parent)
@@ -37,10 +43,57 @@ class TrayIcon(QSystemTrayIcon):
         menu.addAction(self._show_action)
         menu.addSeparator()
         menu.addMenu(self._preset_menu)
+        self._device_action = QAction("Output: -", self)
+        self._device_action.setEnabled(False)
+        menu.addAction(self._device_action)
+
+        self._ab_menu = QMenu("Compare")
+        self._ab_group = QActionGroup(self)
+        self._ab_group.setExclusive(True)
+        self._ab_actions: dict[str, QAction] = {}
+        for slot in ("A", "B"):
+            action = QAction(f"Slot {slot}", self)
+            action.setCheckable(True)
+            action.setChecked(slot == "A")
+            action.setData(slot)
+            action.triggered.connect(
+                lambda _checked=False, value=slot: self.slotSelected.emit(value)
+            )
+            self._ab_group.addAction(action)
+            self._ab_menu.addAction(action)
+            self._ab_actions[slot] = action
+        menu.addMenu(self._ab_menu)
+
         self._bypass_action = QAction("Bypass", self)
         self._bypass_action.setCheckable(True)
         self._bypass_action.toggled.connect(self.bypassToggled.emit)
         menu.addAction(self._bypass_action)
+
+        self._match_action = QAction("Loudness-matched bypass", self)
+        self._match_action.setCheckable(True)
+        self._match_action.toggled.connect(self.matchToggled.emit)
+        menu.addAction(self._match_action)
+
+        self._auto_switch_action = QAction("Auto-switch preset per device", self)
+        self._auto_switch_action.setCheckable(True)
+        self._auto_switch_action.toggled.connect(self.autoSwitchToggled.emit)
+        menu.addAction(self._auto_switch_action)
+
+        self._preamp_lock_action = QAction("Lock auto-preamp", self)
+        self._preamp_lock_action.setCheckable(True)
+        self._preamp_lock_action.toggled.connect(self.preampLockToggled.emit)
+        menu.addAction(self._preamp_lock_action)
+
+        self._limiter_action = QAction("Limiter", self)
+        self._limiter_action.setCheckable(True)
+        self._limiter_action.toggled.connect(self.limiterToggled.emit)
+        menu.addAction(self._limiter_action)
+
+        self._loudness_action = QAction("Loudness compensation", self)
+        self._loudness_action.setCheckable(True)
+        self._loudness_action.toggled.connect(self.loudnessToggled.emit)
+        menu.addAction(self._loudness_action)
+
         self._reload_action = QAction("Re-apply filter chain", self)
         self._reload_action.triggered.connect(self.reloadRequested.emit)
         menu.addAction(self._reload_action)
@@ -86,6 +139,43 @@ class TrayIcon(QSystemTrayIcon):
         blocked = self._bypass_action.blockSignals(True)
         self._bypass_action.setChecked(bool(checked))
         self._bypass_action.blockSignals(blocked)
+
+    def set_slot(self, slot: str) -> None:
+        action = self._ab_actions.get(slot)
+        if action is None:
+            return
+        blocked = action.blockSignals(True)
+        action.setChecked(True)
+        action.blockSignals(blocked)
+
+    def set_match(self, checked: bool) -> None:
+        blocked = self._match_action.blockSignals(True)
+        self._match_action.setChecked(bool(checked))
+        self._match_action.blockSignals(blocked)
+
+    def set_auto_switch(self, checked: bool) -> None:
+        blocked = self._auto_switch_action.blockSignals(True)
+        self._auto_switch_action.setChecked(bool(checked))
+        self._auto_switch_action.blockSignals(blocked)
+
+    def set_device(self, name: str) -> None:
+        """Show the active output device next to the compare items."""
+        self._device_action.setText(f"Output: {name or '-'}")
+
+    def set_preamp_lock(self, checked: bool) -> None:
+        blocked = self._preamp_lock_action.blockSignals(True)
+        self._preamp_lock_action.setChecked(bool(checked))
+        self._preamp_lock_action.blockSignals(blocked)
+
+    def set_limiter(self, checked: bool) -> None:
+        blocked = self._limiter_action.blockSignals(True)
+        self._limiter_action.setChecked(bool(checked))
+        self._limiter_action.blockSignals(blocked)
+
+    def set_loudness(self, checked: bool) -> None:
+        blocked = self._loudness_action.blockSignals(True)
+        self._loudness_action.setChecked(bool(checked))
+        self._loudness_action.blockSignals(blocked)
 
     def set_status(self, text: str) -> None:
         self.setToolTip(f"Copper EQ - {text}" if text else "Copper EQ")

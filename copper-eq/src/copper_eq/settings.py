@@ -29,6 +29,18 @@ class Settings:
     meter_decay: float = 20.0
     meter_hold: float = 1.2
     spectrum_floor: float = -96.0
+    # -- device automation ------------------------------------------- #
+    auto_switch: bool = True
+    delay_unit: str = "ms"
+    # -- compare / display ------------------------------------------- #
+    loudness_match: bool = False
+    loudness_match_db: float = 0.0
+    spectrum_tilt: float = 0.0
+    peak_hold: bool = True
+    autoeq_target: str = "Flat"
+    autoeq_index_signature: str = ""
+    #: application or binary name -> ``"bypass"`` or ``"flat"``
+    app_routing: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +59,15 @@ class Settings:
             "meter_decay": self.meter_decay,
             "meter_hold": self.meter_hold,
             "spectrum_floor": self.spectrum_floor,
+            "auto_switch": self.auto_switch,
+            "delay_unit": self.delay_unit,
+            "loudness_match": self.loudness_match,
+            "loudness_match_db": self.loudness_match_db,
+            "spectrum_tilt": self.spectrum_tilt,
+            "peak_hold": self.peak_hold,
+            "autoeq_target": self.autoeq_target,
+            "autoeq_index_signature": self.autoeq_index_signature,
+            "app_routing": dict(self.app_routing),
         }
 
     @classmethod
@@ -98,6 +119,31 @@ class Settings:
         except (TypeError, ValueError):
             settings.spectrum_floor = -96.0
         settings.spectrum_floor = min(-20.0, max(-140.0, settings.spectrum_floor))
+        settings.auto_switch = bool(data.get("auto_switch", True))
+        unit = str(data.get("delay_unit") or "ms").lower()
+        settings.delay_unit = unit if unit in ("ms", "mm") else "ms"
+        settings.loudness_match = bool(data.get("loudness_match", False))
+        try:
+            settings.loudness_match_db = float(data.get("loudness_match_db", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            settings.loudness_match_db = 0.0
+        settings.loudness_match_db = min(24.0, max(-24.0, settings.loudness_match_db))
+        try:
+            tilt = float(data.get("spectrum_tilt", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            tilt = 0.0
+        settings.spectrum_tilt = tilt if tilt in (0.0, 3.0, 4.5) else 0.0
+        settings.peak_hold = bool(data.get("peak_hold", True))
+        target = str(data.get("autoeq_target") or "Flat")
+        settings.autoeq_target = target if target in ("Flat", "Harman", "Diffuse") else "Flat"
+        settings.autoeq_index_signature = str(data.get("autoeq_index_signature") or "")
+        raw_routes = data.get("app_routing")
+        if isinstance(raw_routes, dict):
+            settings.app_routing = {
+                str(key): str(value)
+                for key, value in raw_routes.items()
+                if isinstance(value, str) and value in ("bypass", "flat")
+            }
         return settings
 
 

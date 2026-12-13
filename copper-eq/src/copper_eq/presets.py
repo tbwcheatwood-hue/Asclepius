@@ -429,6 +429,47 @@ class PresetManager:
         self.save(preset)
         return True
 
+    def bound_preset(
+        self, device: str, bindings: dict[str, str] | None = None
+    ) -> Preset | None:
+        """The preset for *device*, honouring the settings-level bindings.
+
+        ``Settings.device_presets`` records ``device -> preset name`` and is the
+        fastest path; the preset file's own ``device`` field is the fallback so
+        old presets keep working.
+        """
+        if not device:
+            return None
+        name = (bindings or {}).get(device, "")
+        if name and self.exists(name):
+            try:
+                return self.load(name)
+            except (FileNotFoundError, ValueError):
+                pass
+        return self.find_by_device(device)
+
+    def sync_device_bindings(self, bindings: dict[str, str]) -> int:
+        """Persist ``device -> preset`` pairs onto presets that lack a device.
+
+        Returns how many presets were updated.  Missing presets and presets
+        already bound to another device are left alone.
+        """
+        updated = 0
+        for device, name in (bindings or {}).items():
+            if not device or not name:
+                continue
+            try:
+                preset = self.load(name)
+            except (FileNotFoundError, ValueError):
+                continue
+            if preset.device:
+                continue
+            preset.device = str(device)
+            preset.updated = time.time()
+            self.save(preset)
+            updated += 1
+        return updated
+
     # -- import / export --------------------------------------------------- #
     def import_autoeq(self, path: Path, *, name: str | None = None) -> Preset:
         text = Path(path).read_text(encoding="utf-8", errors="replace")

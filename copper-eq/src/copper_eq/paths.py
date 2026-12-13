@@ -11,10 +11,11 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["APP_DIR_NAME", "CHAIN_CONF_NAME", "AppPaths"]
+__all__ = ["APP_DIR_NAME", "CHAIN_CONF_NAME", "IPC_SOCKET_NAME", "AppPaths"]
 
 APP_DIR_NAME = "copper-eq"
 CHAIN_CONF_NAME = "eq-sink.conf"
+IPC_SOCKET_NAME = "copper-eq.sock"
 
 
 def _xdg_config_home() -> Path:
@@ -59,7 +60,34 @@ class AppPaths:
         """Create the directories the app writes into."""
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.preset_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.chain_conf.parent.mkdir(parents=True, exist_ok=True)
+
+    # -- derived locations ------------------------------------------------ #
+    @property
+    def cache_dir(self) -> Path:
+        """Downloaded / generated caches (AutoEQ index, spectra)."""
+        return self.config_dir / "cache"
+
+    @property
+    def autoeq_index_file(self) -> Path:
+        """JSON index of every known AutoEQ / Squiglink measurement."""
+        return self.cache_dir / "autoeq-index.json"
+
+    @property
+    def autoeq_cache_dir(self) -> Path:
+        """Raw AutoEQ profile text cached on disk."""
+        return self.cache_dir / "autoeq"
+
+    @property
+    def ir_dir(self) -> Path:
+        """Impulse responses (room correction, headphone convolution)."""
+        return self.config_dir / "irs"
+
+    @property
+    def ipc_socket(self) -> Path:
+        """Unix domain socket the running GUI listens on for CLI commands."""
+        return self.config_dir / IPC_SOCKET_NAME
 
     @property
     def data_dir(self) -> Path:

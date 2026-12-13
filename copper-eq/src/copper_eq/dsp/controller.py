@@ -10,15 +10,15 @@ ports with ``pw-cli`` - no daemon restart, no audible glitch.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-from ..model import EQState
+from ..model import VOLUME_PERCENT_MAX, VOLUME_PERCENT_MIN, EQState, clamp
 from ..paths import AppPaths
 from . import filter_chain
 from .devices import SinkInfo, parse_pactl_sinks, parse_pw_dump, pick_hardware_sink
@@ -162,6 +162,26 @@ class PipeWireController:
         result = self._run(["pactl", "get-default-sink"], COMMAND_TIMEOUT)
         return result.output.strip() if result.ok else ""
 
+    def sink_volume_percent(self) -> float:
+        """Current volume of the default output, in percent (100.0 if unknown).
+
+        The ISO 226 loudness stage scales its bass/treble lift with this value,
+        so it is read live and never written into the generated configuration.
+        """
+        result = self._run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], COMMAND_TIMEOUT)
+        if result.ok:
+            match = re.search(r"Volume:\s*([0-9]*\.?[0-9]+)", result.output)
+            if match:
+                return _volume_percent(float(match.group(1)) * 100.0)
+        sink = self.default_sink()
+        target = sink or "@DEFAULT_SINK@"
+        result = self._run(["pactl", "get-sink-volume", target], COMMAND_TIMEOUT)
+        if result.ok:
+            match = re.search(r"(\d+)%", result.output)
+            if match:
+                return _volume_percent(float(match.group(1)))
+        return 100.0
+
     def is_chain_default(self) -> bool:
         return self.default_sink() == filter_chain.SINK_NODE_NAME
 
@@ -278,14 +298,26 @@ class PipeWireController:
     # live tuning
     # ------------------------------------------------------------------ #
     def apply_live(self, state: EQState, rate: int = 48000) -> CommandResult:
-        """Push every control port of *state* to the running chain."""
+        """Push every control port of *state* to the running chain.
+
+        One batched ``Props`` write: no config rewrite, no service restart, so
+        dragging a slider never interrupts playback.
+        """
+        return self.apply_live_partial(filter_chain.live_parameters(state, rate=rate))
+
+    def apply_live_partial(
+        self, params: Sequence[tuple[str, str, float]]
+    ) -> CommandResult:
+        """Write an explicit ``(node, control, value)`` list to the running chain."""
+        entries = [(str(node), str(control), float(value)) for node, control, value in params]
+        if not entries:
+            return CommandResult(True, "nothing to update")
         node = self.sink_node_id(refresh=True)
         if node is None:
             return CommandResult(False, "", "filter chain is not running")
-        params = filter_chain.live_parameters(state, rate=rate)
-        if not params:
-            return CommandResult(True, "nothing to update")
-        body = " ".join(f'"{name}:{control}" {value:.9g}' for name, control, value in params)
+        body = " ".join(
+            f'"{name}:{control}" {value:.9g}' for name, control, value in entries
+        )
         result = self._run(
             ["pw-cli", "s", str(node), "Props", "{ params = [ " + body + " ] }"],
             LIVE_TIMEOUT,
@@ -407,15 +439,12 @@ class PipeWireController:
         return (result.output or result.error).strip().splitlines()[0] if result.ok else ""
 
 
+def _volume_percent(value: float) -> float:
+    return clamp(float(value), VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX)
+
+
 def format_steps(steps: Iterable[tuple[str, bool]]) -> str:
     """Render ``[("did thing", True)]`` as a short human readable log."""
     return "\n".join(f"{'ok  ' if ok else 'fail'}  {name}" for name, ok in steps)
 
 
-def conf_preview(state: EQState, target: str | None = None) -> str:  # pragma: no cover - debug
-    """Convenience for bug reports: the config that would be written."""
-    return filter_chain.render_conf(state, target_sink=target)
-
-
-def _unused(path: Path) -> None:  # pragma: no cover - keeps Path import meaningful
-    del path
