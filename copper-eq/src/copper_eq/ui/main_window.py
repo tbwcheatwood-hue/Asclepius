@@ -96,6 +96,7 @@ from .formatting import (
     q_to_knob,
 )
 from .preset_drawer import PresetDrawer
+from .settings_saver import SettingsSaver
 from .spectrum_panel import SpectrumPanel
 from .widgets import IconButton, Knob, SectionCard, SegmentedControl, ToggleSwitch, ValueDisplay
 
@@ -232,6 +233,9 @@ class MainWindow(QMainWindow):
         self._command_server: CommandServer | None = None
         self.commandPosted.connect(self._run_posted_command)
         self._build_ui()
+        # Settings reach the disk shortly after a change, so a crash or a kill
+        # keeps the preset, the output device, the pins and the per-app routes.
+        self._settings_saver = SettingsSaver(self._write_settings, parent=self)
         self._build_shortcuts()
         self._build_tray()
         self._refresh_presets()
@@ -401,6 +405,7 @@ class MainWindow(QMainWindow):
 
     def _set_minimize_to_tray(self, enabled: bool) -> None:
         self.settings.minimize_to_tray = bool(enabled)
+        self._schedule_settings_save()
         self._set_status("Minimize to tray on" if enabled else "Minimize to tray off")
 
     def _show_diagnostics(self) -> None:
@@ -761,6 +766,7 @@ class MainWindow(QMainWindow):
         self._target = self.controller.resolve_target(self._target) or self._target
         if self._target:
             self.settings.target_sink = self._target
+            self._schedule_settings_save()
         if not self._target:
             self._set_status("No hardware sink found - connect an output device")
             return
@@ -828,9 +834,19 @@ class MainWindow(QMainWindow):
         self._on_state_changed(structural=True)
 
     def _save_settings(self) -> None:
+        """Write settings now and drop a pending delayed write."""
+        self._settings_saver.cancel()
+        self._write_settings()
+
+    def _write_settings(self) -> None:
+        """Collect the values the widgets own and write settings.json."""
         self.settings.window_geometry = self.geometry_string()
         self.settings.snap_frequency = self.canvas.snap_enabled()
         save_settings(self.paths.settings_file, self.settings)
+
+    def _schedule_settings_save(self) -> None:
+        """Write settings shortly after a change, even if the app is killed."""
+        self._settings_saver.schedule()
 
     def _on_state_changed(self, *, structural: bool = False) -> None:
         effective = self._effective_state()
@@ -869,6 +885,7 @@ class MainWindow(QMainWindow):
             self._target = self.controller.resolve_target() or ""
             if self._target:
                 self.settings.target_sink = self._target
+                self._schedule_settings_save()
         if not self._target:
             self._set_status("No output device selected")
             return
@@ -1091,6 +1108,7 @@ class MainWindow(QMainWindow):
     def _set_spectrum_mode(self, label: str) -> None:
         mapping = {"Off": "off", "Pre": "pre", "Post": "post", "Both": "both"}
         self.settings.spectrum_mode = mapping.get(label, "both")
+        self._schedule_settings_save()
         self.canvas.set_spectrum_visible(self.settings.spectrum_mode != "off")
         if self.settings.spectrum_mode == "off":
             self.canvas.set_spectrum(None)
@@ -1189,6 +1207,7 @@ class MainWindow(QMainWindow):
 
     def _on_delay_unit_changed(self, unit: str) -> None:
         self.settings.delay_unit = "mm" if unit == "mm" else "ms"
+        self._schedule_settings_save()
         self._refresh_alignment()
         self._set_status(f"Delay shown in {self.settings.delay_unit}")
 
@@ -1321,6 +1340,7 @@ class MainWindow(QMainWindow):
 
     def _set_snap(self, enabled: bool) -> None:
         self.settings.snap_frequency = bool(enabled)
+        self._schedule_settings_save()
         self.canvas.set_snap(self.settings.snap_frequency)
         self._set_status("Frequency snap on" if enabled else "Frequency snap off")
 
@@ -1562,6 +1582,7 @@ class MainWindow(QMainWindow):
             return
         removed = self.presets.reset_factory(target)
         self.settings.preset = base
+        self._schedule_settings_save()
         if base not in self._pinned_names():
             self.settings.pinned_presets = [
                 item for item in self.settings.pinned_presets if item != target
@@ -1590,6 +1611,7 @@ class MainWindow(QMainWindow):
         self.state = preset.state.copy()
         self._slots[self._slot] = self.state.copy()
         self.settings.preset = name
+        self._schedule_settings_save()
         self._selected_id = self.state.bands[0].id if self.state.bands else ""
         self._solo_id = ""
         self._refresh_all()
@@ -1611,6 +1633,7 @@ class MainWindow(QMainWindow):
         saved = path.stem
         self.state.name = saved
         self.settings.preset = saved
+        self._schedule_settings_save()
         self._refresh_presets()
         if saved != name:
             self._set_status(f"'{name}' is built in; saved your copy as '{saved}'")
@@ -1707,6 +1730,7 @@ class MainWindow(QMainWindow):
             self._set_status(f"Cannot bind preset: {exc}")
             return
         self.settings.device_presets[self._target] = name
+        self._schedule_settings_save()
         self._refresh_presets()
         self._set_status(f"'{name}' will load automatically for {self._target}")
 
@@ -1723,6 +1747,7 @@ class MainWindow(QMainWindow):
             self._set_status(f"Cannot rename to '{name}'")
             return
         self.settings.preset = name
+        self._schedule_settings_save()
         self.state.name = name
         for key, value in list(self.settings.device_presets.items()):
             if value == old:
@@ -1772,6 +1797,7 @@ class MainWindow(QMainWindow):
         if self.presets.delete(name):
             self._set_status(f"Deleted preset '{name}'")
             self.settings.preset = ""
+            self._schedule_settings_save()
             self._refresh_presets()
         else:
             self._set_status(f"Preset '{name}' not found")
@@ -1823,6 +1849,7 @@ class MainWindow(QMainWindow):
         """Follow a device/port change, loading the preset bound to it."""
         self._target = key
         self.settings.target_sink = key
+        self._schedule_settings_save()
         bound = self.settings.device_presets.get(key, "")
         self.device_bar.set_binding(f"preset: {bound}" if bound else "no preset bound")
         self.device_bar.set_auto_switch(self.settings.auto_switch)
@@ -2015,6 +2042,7 @@ class MainWindow(QMainWindow):
 
     def _set_loudness_match(self, enabled: bool) -> None:
         self.settings.loudness_match = bool(enabled)
+        self._schedule_settings_save()
         self.ab_toolbar.set_match(self.settings.loudness_match)
         if self.tray is not None:
             self.tray.set_match(self.settings.loudness_match)
@@ -2060,6 +2088,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _set_auto_switch(self, enabled: bool) -> None:
         self.settings.auto_switch = bool(enabled)
+        self._schedule_settings_save()
         self.device_bar.set_auto_switch(self.settings.auto_switch)
         self._set_status(
             "Preset auto-switch on" if self.settings.auto_switch else "Preset auto-switch off"
@@ -2143,6 +2172,7 @@ class MainWindow(QMainWindow):
 
     def _on_target_changed(self, target: str) -> None:
         self.settings.autoeq_target = target
+        self._schedule_settings_save()
         self._set_status(f"AutoEQ target: {target}")
 
     def _on_autoeq_activated(self, key: str) -> None:
@@ -2168,12 +2198,14 @@ class MainWindow(QMainWindow):
 
     def _set_spectrum_tilt(self, tilt: float) -> None:
         self.settings.spectrum_tilt = float(tilt)
+        self._schedule_settings_save()
         if hasattr(self.canvas, "set_spectrum_tilt"):
             self.canvas.set_spectrum_tilt(float(tilt))
         self._set_status(f"RTA tilt {float(tilt):g} dB/oct")
 
     def _set_peak_hold(self, enabled: bool) -> None:
         self.settings.peak_hold = bool(enabled)
+        self._schedule_settings_save()
         if hasattr(self.canvas, "set_peak_hold"):
             self.canvas.set_peak_hold(bool(enabled))
 

@@ -583,3 +583,57 @@ def test_chain_default_keeps_the_saved_output(window) -> None:
     controller.set_default_sink("alsa_output.test")
     win._on_output_changed("alsa_output.pci-0000_00_1f.3.analog-stereo")
     assert win._target == "alsa_output.pci-0000_00_1f.3.analog-stereo"
+
+
+# --------------------------------------------------------------------------- #
+# Settings reach the disk without a clean exit
+# --------------------------------------------------------------------------- #
+def _wait_for(qapp, milliseconds: int) -> None:
+    """Let the event loop run so the debounce timer can fire."""
+    deadline = time.monotonic() + milliseconds / 1000.0
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.005)
+    qapp.processEvents()
+
+
+def test_settings_survive_a_kill_after_a_change(window, qapp, paths) -> None:
+    """A kill keeps the preset, output, pins and per-app routes."""
+    win, _controller = window
+    win._settings_saver.set_delay(20)
+    win._switch_target("alsa_output.hdmi")
+    win._load_preset(win.state.name, apply=False)
+    win._schedule_settings_save()
+    win.settings.app_routing["spotify"] = "bypass"
+    win._schedule_settings_save()
+    _wait_for(qapp, 200)
+
+    saved = load_settings(paths.settings_file)
+    assert saved.target_sink == "alsa_output.hdmi"
+    assert saved.preset == win.state.name
+    assert saved.app_routing == {"spotify": "bypass"}
+
+
+def test_settings_writes_are_debounced(window, qapp, paths, monkeypatch) -> None:
+    """Several changes inside one delay cost a single write."""
+    from copper_eq.ui import main_window as main_window_module
+
+    win, _controller = window
+    win._settings_saver.set_delay(20)
+    writes: list[str] = []
+    real = main_window_module.save_settings
+
+    def _count(path, settings) -> None:
+        writes.append(str(path))
+        real(path, settings)
+
+    monkeypatch.setattr(main_window_module, "save_settings", _count)
+    win._set_spectrum_mode("Pre")
+    win._set_spectrum_mode("Post")
+    win._set_auto_switch(False)
+    assert writes == []
+    _wait_for(qapp, 200)
+    assert len(writes) == 1
+    saved = load_settings(paths.settings_file)
+    assert saved.spectrum_mode == "post"
+    assert saved.auto_switch is False
