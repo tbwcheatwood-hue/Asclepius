@@ -536,6 +536,40 @@ def test_chain_reload_moves_playing_apps_into_the_chain(window) -> None:
     assert controller.moved_to == [filter_chain.SINK_NODE_NAME]
 
 
+def test_active_output_guess_cannot_move_an_enabled_chain(window) -> None:
+    """A chain restart drops the default sink; the guess must not win."""
+    win, _controller = window
+    win._enabled = True
+    win._target = "alsa_output.pci-0000_05_00.1.hdmi-stereo"
+    win._on_output_changed("alsa_output.usb-Generic_USB_Audio-00.HiFi__SPDIF__sink")
+    assert win._target == "alsa_output.pci-0000_05_00.1.hdmi-stereo"
+    assert win.settings.target_sink == "alsa_output.test"
+
+
+def test_default_sink_fallback_cannot_move_an_enabled_chain(window) -> None:
+    """A chain restart drops the default sink; the fallback must not win."""
+    from copper_eq.dsp.devices import SinkInfo
+
+    win, controller = window
+    win._target = "alsa_output.pci-0000_05_00.1.hdmi-stereo"
+    fallback = SinkInfo(
+        id=9,
+        name="alsa_output.usb-spdif",
+        description="USB S/PDIF",
+        priority=9000,
+        is_hardware=True,
+    )
+    win._enabled = True
+    win._on_default_sink_changed(fallback)
+    assert win._target == "alsa_output.pci-0000_05_00.1.hdmi-stereo"
+
+    # With the chain released, a default change is a real pick again.
+    win._enabled = False
+    controller.current_default = "alsa_output.test"
+    win._on_default_sink_changed(fallback)
+    assert win._target == "alsa_output.usb-spdif"
+
+
 def test_chain_default_keeps_the_saved_output(window) -> None:
     """A busy device guess must not steal the output the user chose."""
     from copper_eq.dsp import filter_chain

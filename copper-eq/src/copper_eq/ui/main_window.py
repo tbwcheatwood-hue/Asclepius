@@ -1837,11 +1837,17 @@ class MainWindow(QMainWindow):
     def _on_output_changed(self, key: str) -> None:
         """PipeWire reported a new active hardware output.
 
-        While the chain is the default sink, "active hardware output" is only a
-        guess: the chain's own playback keeps that device busy.  The saved
-        target is the user's real choice there, so it wins.
+        While the app runs the chain, "active hardware output" is only a guess:
+        the chain's own playback keeps that device busy, and a chain restart
+        drops the default sink for a moment, so the guess falls back to the
+        loudest hardware sink.  The saved target is the user's real choice
+        there, so it wins.
         """
         if not key or key == self._target or key in (filter_chain.SINK_NODE_NAME,):
+            return
+        if self._enabled:
+            return
+        if self._reload_task is not None and self._reload_task.isRunning():
             return
         chain_default = getattr(self.controller, "is_chain_default", None)
         if callable(chain_default) and chain_default():
@@ -1869,9 +1875,22 @@ class MainWindow(QMainWindow):
         self._inputs_label.setToolTip("\n".join(labels) or "no input devices")
 
     def _on_default_sink_changed(self, sink: object) -> None:
+        """PipeWire changed the default output.
+
+        While the app runs the chain the default belongs to the chain: a chain
+        restart drops it for a moment, and the fallback device PipeWire picks
+        is not a user choice.  Only a real pick may move the target.
+        """
         if not isinstance(sink, SinkInfo) or sink.is_copper:
             return
         if sink.key == self._target:
+            return
+        if self._enabled:
+            return
+        if self._reload_task is not None and self._reload_task.isRunning():
+            return
+        chain_default = getattr(self.controller, "is_chain_default", None)
+        if callable(chain_default) and chain_default():
             return
         self._switch_target(sink.key)
 
