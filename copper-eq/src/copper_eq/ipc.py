@@ -45,7 +45,19 @@ _FALSE = {"off", "false", "0", "no", "disable", "disabled"}
 _TOGGLE = {"toggle", "next", "flip", ""}
 
 #: CLI flags that trigger an action instead of opening the window.
-_ACTION_FLAGS = ("--preset", "--bypass", "--ab", "--device", "--status")
+_ACTION_FLAGS = (
+    "--preset",
+    "--bypass",
+    "--ab",
+    "--device",
+    "--status",
+    "--layout",
+    "--test-channel",
+)
+
+#: Channel names the test tone accepts (plus ``stop``).
+_TEST_CHANNELS = ("FL", "FR", "FC", "LFE", "RL", "RR")
+_LAYOUTS = ("2.0", "5.1", "auto")
 
 
 # --------------------------------------------------------------------------- #
@@ -159,6 +171,21 @@ def parse_cli_action(argv: list[str]) -> dict[str, Any]:
             if not name:
                 raise ValueError("--device needs a sink name or id")
             actions.append({"command": "device", "value": name})
+        elif flag == "--layout":
+            token = value.strip().lower()
+            if token not in _LAYOUTS:
+                raise ValueError(f"--layout expects 2.0, 5.1 or auto (got {token!r})")
+            actions.append({"command": "layout", "value": token})
+        elif flag == "--test-channel":
+            token = value.strip().upper()
+            if token == "STOP":
+                token = ""
+            elif token not in _TEST_CHANNELS:
+                raise ValueError(
+                    "--test-channel expects FL, FR, FC, LFE, RL, RR or stop "
+                    f"(got {value!r})"
+                )
+            actions.append({"command": "test_channel", "value": token})
 
     if len(actions) > 1:
         names = ", ".join(sorted(action["command"] for action in actions))

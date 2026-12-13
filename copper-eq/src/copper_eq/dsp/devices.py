@@ -26,6 +26,7 @@ __all__ = [
     "SinkInfo",
     "SourceInfo",
     "classify_event_line",
+    "parse_card_profiles",
     "parse_pactl_ports",
     "parse_pactl_sinks",
     "parse_pactl_sources",
@@ -34,7 +35,10 @@ __all__ = [
     "parse_pw_dump_sources",
     "parse_wpctl_status",
     "pick_hardware_sink",
+    "pick_stereo_profile",
+    "pick_surround_profile",
     "port_signature",
+    "profile_command",
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,7 +115,10 @@ class SinkInfo:
     is_copper: bool = False
     # -- added detail, all optional so old constructions keep working ------ #
     rate: int = 0
+    #: Negotiated channel count; 0 means "not reported" (treated as stereo).
     channels: int = 0
+    #: Speaker names in stream order (``("FL", "FR", "FC", "LFE", "RL", "RR")``).
+    channel_map: tuple[str, ...] = ()
     form_factor: str = ""
     bus: str = ""
     serial: str = ""
@@ -126,6 +133,16 @@ class SinkInfo:
     @property
     def display_name(self) -> str:
         return self.description or self.nick or self.name or f"sink {self.id}"
+
+    @property
+    def is_surround(self) -> bool:
+        """True when this sink carries a 5.1 (or bigger) multichannel stream."""
+        return self.channels >= 6 or "LFE" in self.channel_map
+
+    @property
+    def channel_count(self) -> int:
+        """Negotiated channel count, at least 2."""
+        return self.channels if self.channels > 0 else 2
 
     @property
     def key(self) -> str:
@@ -318,6 +335,79 @@ def _rate_and_channels(info: dict[str, object], properties: dict[str, object]) -
     return rate, channels
 
 
+#: Plain names the parsers map onto the canonical HDMI LPCM order.
+_CHANNEL_ALIASES: dict[str, str] = {
+    "FL": "FL",
+    "FRONT-LEFT": "FL",
+    "FRONT_LEFT": "FL",
+    "FR": "FR",
+    "FRONT-RIGHT": "FR",
+    "FRONT_RIGHT": "FR",
+    "FC": "FC",
+    "FRONT-CENTER": "FC",
+    "FRONT_CENTER": "FC",
+    "MONO": "FC",
+    "LFE": "LFE",
+    "LFE1": "LFE",
+    "LOW-FREQUENCY": "LFE",
+    "LOW_FREQUENCY": "LFE",
+    "RL": "RL",
+    "REAR-LEFT": "RL",
+    "REAR_LEFT": "RL",
+    "SL": "RL",
+    "SIDE-LEFT": "RL",
+    "SIDE_LEFT": "RL",
+    "RR": "RR",
+    "REAR-RIGHT": "RR",
+    "REAR_RIGHT": "RR",
+    "SR": "RR",
+    "SIDE-RIGHT": "RR",
+    "SIDE_RIGHT": "RR",
+}
+
+
+def normalize_channel_names(values: object) -> tuple[str, ...]:
+    """Canonical speaker names from a list or a bracketed spa-json string."""
+    names: list[str] = []
+    if isinstance(values, str):
+        text = values.strip().strip("[]")
+        parts = [part.strip().strip('"') for part in re.split(r"[\s,]+", text)]
+    elif isinstance(values, (list, tuple)):
+        parts = [_text(part).strip() for part in values]
+    else:
+        return ()
+    for part in parts:
+        key = part.upper().replace(" ", "")
+        canonical = _CHANNEL_ALIASES.get(key)
+        if canonical and canonical not in names:
+            names.append(canonical)
+    return tuple(names)
+
+
+def _channel_map(properties: dict[str, object], info: dict[str, object]) -> tuple[str, ...]:
+    """Speaker names from node properties or the negotiated format params."""
+    for key in ("audio.position", "audio.channelmap", "channelmap", "channel.map"):
+        found = normalize_channel_names(properties.get(key))
+        if found:
+            return found
+    params = info.get("params")
+    if isinstance(params, dict):
+        for key in ("Format", "EnumFormat"):
+            entries = params.get(key)
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                fmt = entry.get("format")
+                if not isinstance(fmt, dict):
+                    continue
+                found = normalize_channel_names(fmt.get("position") or fmt.get("channels"))
+                if found:
+                    return found
+    return ()
+
+
 def _is_monitor_node(name: str, properties: dict[str, object]) -> bool:
     return (
         name.endswith(".monitor")
@@ -364,6 +454,7 @@ def _sink_from_node(node: object) -> SinkInfo | None:
     )
     rate, channels = _rate_and_channels(info, properties)
     transport = _transport(name, description, properties)
+    channel_map = _channel_map(properties, info)
     return SinkInfo(
         id=_as_int(node.get("id"), 0),
         name=name or f"node-{_as_int(node.get('id'), 0)}",
@@ -374,7 +465,8 @@ def _sink_from_node(node: object) -> SinkInfo | None:
         is_hardware=False if is_copper else _looks_hardware(name, description, properties),
         is_copper=is_copper,
         rate=rate,
-        channels=channels,
+        channels=channels or len(channel_map),
+        channel_map=channel_map,
         form_factor=_text(transport["form_factor"]),
         bus=_text(transport["bus"]),
         serial=_text(transport["serial"]),
@@ -657,6 +749,16 @@ def _parse_pactl_objects(
             properties.get("audio.rate"), 0
         )
         channels = _as_int(properties.get("audio.channels"), 0)
+        sample = current.get("sample_specification")
+        if isinstance(sample, str):
+            match = re.search(r"(\d+)ch", sample)
+            if match:
+                channels = max(channels, _as_int(match.group(1), 0))
+            rate_match = re.search(r"(\d+)\s*Hz", sample)
+            if rate_match:
+                rate = rate or _as_int(rate_match.group(1), 0)
+        channel_map = normalize_channel_names(current.get("channel_map"))
+        channels = channels or len(channel_map)
         form_factor = _text(transport["form_factor"])
         bus = _text(transport["bus"])
         state = _text(current.get("state")).lower()
@@ -675,6 +777,7 @@ def _parse_pactl_objects(
                     is_copper=is_copper,
                     rate=rate,
                     channels=channels,
+                    channel_map=channel_map,
                     form_factor=form_factor,
                     bus=bus,
                     state=state,
@@ -737,11 +840,78 @@ def _parse_pactl_objects(
             current["flags"] = stripped.split(":", 1)[1].strip()
         elif stripped.startswith("State:"):
             current["state"] = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("Sample Specification:"):
+            current["sample_specification"] = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("Channel Map:"):
+            current["channel_map"] = stripped.split(":", 1)[1].strip()
 
     flush()
     if sink:
         return _dedupe(list(objects))
     return _dedupe_sources(list(objects))
+
+
+#: Card profile rows as ``pactl list cards`` prints them.
+_CARD_PROFILE_RE = re.compile(r"^(output:[^:\s]+):\s")
+
+
+def parse_card_profiles(text: str | None) -> list[str]:
+    """Profile names from ``pactl list cards`` (e.g. ``output:hdmi-surround``)."""
+    profiles: list[str] = []
+    for raw in (text or "").splitlines():
+        match = _CARD_PROFILE_RE.match(raw.strip())
+        if not match:
+            continue
+        name = match.group(1)
+        if name not in profiles:
+            profiles.append(name)
+    return profiles
+
+
+def _extra_index(name: str) -> int:
+    match = re.search(r"-extra(\d+)$", name)
+    return _as_int(match.group(1), 0) if match else 0
+
+
+def pick_surround_profile(profiles: list[str] | tuple[str, ...]) -> str | None:
+    """The HDMI 5.1 profile to switch to, or ``None`` when the card has none."""
+    names = [str(name) for name in (profiles or [])]
+    if "output:hdmi-surround" in names:
+        return "output:hdmi-surround"
+    extra = sorted(
+        (name for name in names if re.fullmatch(r"output:hdmi-surround-extra\d+", name)),
+        key=_extra_index,
+    )
+    if extra:
+        return extra[0]
+    for name in names:
+        if "surround" in name.lower():
+            return name
+    return None
+
+
+def pick_stereo_profile(profiles: list[str] | tuple[str, ...]) -> str | None:
+    """The stereo profile to switch back to, or ``None``."""
+    names = [str(name) for name in (profiles or [])]
+    if "output:hdmi-stereo" in names:
+        return "output:hdmi-stereo"
+    for name in names:
+        if "hdmi-stereo" in name.lower():
+            return name
+    for name in names:
+        lowered = name.lower()
+        if "stereo" in lowered and "surround" not in lowered:
+            return name
+    return None
+
+
+def profile_command(card: str, profile: str) -> list[str]:
+    """``pactl`` argv that switches *card* to *profile* (empty when invalid)."""
+    card_text = _text(card).strip()
+    profile_text = _text(profile).strip()
+    if not card_text or not profile_text:
+        return []
+    return ["pactl", "set-card-profile", card_text, profile_text]
 
 
 def parse_wpctl_status(text: str | None) -> dict[str, object]:

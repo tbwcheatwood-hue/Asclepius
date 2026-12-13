@@ -7,7 +7,10 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QWidget
 
 from .widgets import IconButton, SectionCard, ToggleSwitch, ValueDisplay
 
-__all__ = ["DeviceBar"]
+__all__ = ["LAYOUT_CYCLE", "DeviceBar"]
+
+#: Layout badge values, in click order.
+LAYOUT_CYCLE: tuple[str, ...] = ("2.0", "5.1", "Auto")
 
 
 class DeviceBar(SectionCard):
@@ -23,6 +26,10 @@ class DeviceBar(SectionCard):
     bindRequested = Signal()
     perAppRoutingRequested = Signal()
     refreshRequested = Signal()
+    #: Layout badge clicked: "2.0", "5.1" or "auto".
+    layoutChanged = Signal(str)
+    #: HDMI stereo/surround profile switch asked for by the user.
+    profileRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Output device", parent)
@@ -37,6 +44,23 @@ class DeviceBar(SectionCard):
         self.refresh_button.clicked.connect(self.refreshRequested.emit)
         row.addWidget(self.refresh_button)
         self.body_layout().addLayout(row)
+
+        layout_row = QHBoxLayout()
+        layout_row.setSpacing(6)
+        self.layout_button = QPushButton("2.0")
+        self.layout_button.setToolTip(
+            "Channel layout: click to cycle 2.0, 5.1 and Auto (follow the output device)"
+        )
+        self.layout_button.setMinimumWidth(72)
+        self.layout_button.clicked.connect(self._cycle_layout)
+        layout_row.addWidget(self.layout_button)
+        self.profile_button = QPushButton("HDMI 5.1")
+        self.profile_button.setToolTip("Switch the HDMI card between stereo and surround 5.1")
+        self.profile_button.clicked.connect(self.profileRequested.emit)
+        self.profile_button.hide()
+        layout_row.addWidget(self.profile_button)
+        layout_row.addStretch(1)
+        self.body_layout().addLayout(layout_row)
 
         self.inputs_label = ValueDisplay("inputs: -")
         self.inputs_label.setToolTip("Input devices reported by PipeWire")
@@ -96,6 +120,39 @@ class DeviceBar(SectionCard):
 
     def set_binding(self, text: str) -> None:
         self.binding_label.set_value(text)
+
+    # -- layout badge / HDMI profile ----------------------------------- #
+    def set_layout(self, label: str) -> None:
+        """Show the active layout on the badge without emitting a change."""
+        text = str(label or "2.0")
+        self.layout_button.setText(text)
+        surround = text.startswith("5.1")
+        self.layout_button.setStyleSheet(
+            "QPushButton { background-color: #3A2C1D; color: #E5A05C;"
+            " border: 1px solid #7E5228; border-radius: 4px; padding: 2px 6px; }"
+            if surround
+            else "QPushButton { background-color: #1B1F25; color: #98A0A8;"
+            " border: 1px solid #2C323A; border-radius: 4px; padding: 2px 6px; }"
+        )
+
+    def layout_label(self) -> str:
+        return self.layout_button.text()
+
+    def _cycle_layout(self) -> None:
+        current = self.layout_button.text()
+        try:
+            index = LAYOUT_CYCLE.index(current)
+        except ValueError:
+            index = 0
+        value = LAYOUT_CYCLE[(index + 1) % len(LAYOUT_CYCLE)]
+        self.set_layout(value)
+        self.layoutChanged.emit(value.lower())
+
+    def set_profile_available(self, available: bool, label: str = "") -> None:
+        """Offer the HDMI profile switch only when the card reports one."""
+        self.profile_button.setVisible(bool(available))
+        if label:
+            self.profile_button.setText(label)
 
     def _on_index(self, index: int) -> None:
         key = self.device_combo.itemData(index)

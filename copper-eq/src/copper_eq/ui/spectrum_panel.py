@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from collections.abc import Iterable, Mapping
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from ..model import (
@@ -20,12 +23,140 @@ from .widgets import (
     ValueDisplay,
 )
 
-__all__ = ["SPECTRAL_TILTS", "SPECTRUM_MODES", "SpectrumPanel"]
+__all__ = ["SPECTRAL_TILTS", "SPECTRUM_MODES", "ChannelMeterStrip", "SpectrumPanel"]
 
 #: RTA display modes, in the order the segmented control shows them.
 SPECTRUM_MODES: tuple[str, ...] = ("Off", "Pre", "Post", "Both")
 #: Spectral tilt choices in dB/octave (0 = flat display).
 SPECTRAL_TILTS: tuple[float, ...] = (0.0, 3.0, 4.5)
+
+
+class ChannelMeterStrip(QWidget):
+    """One level bar per speaker with a label and a latching clip LED.
+
+    Shown instead of the two stereo meters when the chain runs 5.1, so the
+    layout never shows six bars for a stereo stream.
+    """
+
+    MIN_DB = -60.0
+    CLIP_DB = -0.05
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._names: list[str] = []
+        self._rms: list[float] = []
+        self._peak: list[float] = []
+        self._clip: list[bool] = []
+        self.setMinimumHeight(96)
+        self.setSizePolicy(self.sizePolicy().horizontalPolicy(), self.sizePolicy().verticalPolicy())
+
+    # -- API ----------------------------------------------------------- #
+    def set_channels(self, names: Iterable[str]) -> None:
+        self._names = [str(name) for name in names]
+        self._rms = [self.MIN_DB for _ in self._names]
+        self._peak = [self.MIN_DB for _ in self._names]
+        self._clip = [False for _ in self._names]
+        self.update()
+
+    def channels(self) -> list[str]:
+        return list(self._names)
+
+    def set_levels(
+        self,
+        rms: Mapping[str, float],
+        peak: Mapping[str, float],
+        clip: Mapping[str, bool] | None = None,
+    ) -> None:
+        changed = False
+        for index, name in enumerate(self._names):
+            value = _safe_db(rms.get(name, self.MIN_DB))
+            top = _safe_db(peak.get(name, value))
+            if value != self._rms[index] or top != self._peak[index]:
+                changed = True
+            self._rms[index] = value
+            self._peak[index] = top
+            if clip is not None and clip.get(name):
+                self._clip[index] = True
+        if changed:
+            self.update()
+
+    def reset_clip(self) -> None:
+        self._clip = [False for _ in self._names]
+        self.update()
+
+    def levels(self) -> dict[str, tuple[float, float]]:
+        return {
+            name: (self._rms[index], self._peak[index])
+            for index, name in enumerate(self._names)
+        }
+
+    def clipped_channels(self) -> list[str]:
+        return [name for name, flag in zip(self._names, self._clip, strict=True) if flag]
+
+    def sizeHint(self) -> QSize:
+        return QSize(max(160, 34 * max(1, len(self._names))), 110)
+
+    # -- painting ------------------------------------------------------ #
+    def paintEvent(self, event: QPaintEvent) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.fillRect(self.rect(), QColor("#15181D"))
+        names = self._names
+        if not names:
+            painter.end()
+            return
+        width = self.width() / float(len(names))
+        label_height = 13
+        top = 8
+        bottom = self.height() - label_height - 4
+        span = max(1.0, bottom - top)
+        font = QFont(self.font())
+        font.setPointSizeF(8.0)
+        painter.setFont(font)
+        for index, name in enumerate(names):
+            x0 = width * index + 4
+            bar_width = max(4.0, width - 8)
+            painter.setPen(QPen(QColor("#2C323A"), 1))
+            painter.setBrush(QColor("#1B1F25"))
+            painter.drawRoundedRect(int(x0), top, int(bar_width), int(span), 2, 2)
+            fraction = max(0.0, min(1.0, (self._rms[index] - self.MIN_DB) / -self.MIN_DB))
+            height = span * fraction
+            if height >= 1.0:
+                colour = QColor("#5FBF8F") if fraction < 0.85 else QColor("#DDB24A")
+                painter.setBrush(colour)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawRoundedRect(
+                    int(x0), int(bottom - height), int(bar_width), int(height), 2, 2
+                )
+            peak_fraction = max(0.0, min(1.0, (self._peak[index] - self.MIN_DB) / -self.MIN_DB))
+            if peak_fraction > 0.0:
+                painter.setPen(QPen(QColor("#E5A05C"), 1))
+                y = bottom - span * peak_fraction
+                painter.drawLine(int(x0), int(y), int(x0 + bar_width), int(y))
+            painter.setPen(QColor("#DC5A4C") if self._clip[index] else QColor("#3B434E"))
+            painter.setBrush(QColor("#DC5A4C") if self._clip[index] else QColor("#22272E"))
+            painter.drawEllipse(int(x0 + bar_width / 2 - 2), 1, 4, 4)
+            painter.setPen(QColor("#98A0A8"))
+            painter.drawText(
+                int(width * index),
+                bottom + 3,
+                int(width),
+                label_height,
+                int(Qt.AlignmentFlag.AlignCenter),
+                name,
+            )
+        painter.end()
+
+
+def _safe_db(value: object) -> float:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return -100.0
+    if number != number or number < -100.0:
+        return -100.0
+    return min(0.0, number)
 
 
 class SpectrumPanel(QWidget):
@@ -54,6 +185,11 @@ class SpectrumPanel(QWidget):
     # ------------------------------------------------------------------ #
     def _build_meter_card(self) -> SectionCard:
         card = SectionCard("Levels")
+
+        self.channel_meter = ChannelMeterStrip()
+        self.channel_meter.setToolTip("Per-speaker levels: FL FR FC LFE RL RR")
+        self.channel_meter.hide()
+        card.body_layout().addWidget(self.channel_meter)
 
         self.meter_in = StereoMeter("IN  pre-EQ")
         self.meter_in.set_orientation(True)
@@ -159,6 +295,37 @@ class SpectrumPanel(QWidget):
         self.meter_in.set_levels(in_rms[0], in_rms[1], in_peak[0], in_peak[1])
         self.meter_out.set_levels(out_rms[0], out_rms[1], out_peak[0], out_peak[1])
 
+    def set_channel_mode(self, names: Iterable[str]) -> None:
+        """Show six speaker bars for 5.1, the two stereo meters otherwise."""
+        channels = [str(name) for name in names]
+        surround = len(channels) > 2
+        self.channel_meter.set_channels(channels if surround else [])
+        self.channel_meter.setVisible(surround)
+        for meter in (self.meter_in, self.meter_out):
+            meter.setVisible(not surround)
+
+    def channel_mode(self) -> list[str]:
+        return self.channel_meter.channels()
+
+    def set_channel_levels(
+        self,
+        rms: Mapping[str, float],
+        peak: Mapping[str, float],
+        clip: Mapping[str, bool] | None = None,
+    ) -> None:
+        self.channel_meter.set_levels(rms, peak, clip)
+
+    def set_lufs_multi(self, lufs: float) -> None:
+        """Show the aggregate 5.1 loudness next to the stereo readout."""
+        try:
+            value = float(lufs)
+        except (TypeError, ValueError):
+            return
+        self.lufs_label.setToolTip(
+            f"EBU R128 loudness: momentary (400 ms) and short term (3 s); "
+            f"5.1 sum {value:.1f} LUFS"
+        )
+
     def set_true_peak_clip(self, clipped: bool) -> None:
         blocked = self.true_peak_switch.blockSignals(True)
         self.true_peak_switch.setChecked(bool(clipped))
@@ -198,6 +365,7 @@ class SpectrumPanel(QWidget):
     def reset_clip(self) -> None:
         self.meter_in.reset_clip()
         self.meter_out.reset_clip()
+        self.channel_meter.reset_clip()
         self.set_true_peak_clip(False)
 
     def _on_tilt(self, label: str) -> None:

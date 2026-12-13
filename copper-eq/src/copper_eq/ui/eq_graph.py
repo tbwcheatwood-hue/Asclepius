@@ -35,7 +35,7 @@ from typing import Any
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QPoint, QPointF, Qt, Signal
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..dsp.biquad import combined_response_db, group_delay_ms, phase_response_deg
 from ..model import (
@@ -45,9 +45,12 @@ from ..model import (
     GAIN_MIN,
     Q_MAX,
     Q_MIN,
+    TARGET_ALL,
     Band,
     EQState,
+    channels_for_target,
     clamp,
+    normalize_target,
     snap_frequency,
 )
 from .theme import COLORS, qcolor
@@ -79,6 +82,28 @@ TILT_REFERENCE_HZ = 1000.0
 SPECTRUM_TILTS: tuple[float, ...] = (0.0, 3.0, 4.5)
 #: Smallest group-delay scale (ms) so a flat curve does not blow up the axis.
 GROUP_DELAY_MIN_SCALE_MS = 0.5
+#: Curves drawn behind the active one, one colour per speaker group.
+GHOST_COLORS: dict[str, str] = {
+    TARGET_ALL: "#9AA6B2",
+    "FRONTS": "#6FA8C8",
+    "CENTER": "#D8B24A",
+    "LFE": "#C46A6A",
+    "SURROUNDS": "#8E7FC0",
+}
+#: Groups that get a selector pill (single channels are not offered as tags).
+PILL_TARGETS: tuple[str, ...] = ("ALL", "FRONTS", "CENTER", "LFE", "SURROUNDS")
+PILL_LABELS: dict[str, str] = {
+    "ALL": "All",
+    "FRONTS": "Fronts",
+    "CENTER": "Center",
+    "LFE": "LFE",
+    "SURROUNDS": "Surrounds",
+    "FL": "FL",
+    "FR": "FR",
+    "FC": "FC",
+    "RL": "RL",
+    "RR": "RR",
+}
 
 
 def _f2x(freq: float) -> float:
@@ -248,6 +273,8 @@ class EQGraphCanvas(pg.PlotWidget):
     bandAddRequested = Signal(float, float)
     bandRemoveRequested = Signal(str)
     bandSoloChanged = Signal(str, bool)
+    #: The band target the user picked ("ALL", "FRONTS", ..., "FL".."RR").
+    targetChanged = Signal(str)
 
     def __init__(self, parent: Any = None) -> None:
         self._state = EQState()
@@ -261,6 +288,11 @@ class EQGraphCanvas(pg.PlotWidget):
         self._drag_offset = QPointF(0.0, 0.0)
         self._spectrum_visible = True
         self._snap = False
+        # -- 5.1 band targeting --------------------------------------- #
+        self._target = TARGET_ALL
+        self._target_buttons: dict[str, QPushButton] = {}
+        self._ghost_items: list[pg.PlotDataItem] = []
+        self._ghost_groups: list[str] = []
         # -- analysis overlay state ------------------------------------ #
         self._spectrum_tilt = 0.0
         self._peak_hold = True
@@ -278,6 +310,7 @@ class EQGraphCanvas(pg.PlotWidget):
         self._configure_axes()
         self._build_items()
         self._build_readout()
+        self._build_channel_bar()
         self.setMinimumHeight(260)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
@@ -434,12 +467,81 @@ class EQGraphCanvas(pg.PlotWidget):
         )
         self._readout.hide()
 
+    def _build_channel_bar(self) -> None:
+        """Small channel/group pills floating over the top-left grid."""
+        bar = QWidget(self)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(4, 4, 4, 4)
+        row.setSpacing(3)
+        group = QButtonGroup(bar)
+        group.setExclusive(True)
+        for target in PILL_TARGETS:
+            button = QPushButton(PILL_LABELS.get(target, target), bar)
+            button.setCheckable(True)
+            button.setChecked(target == self._target)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip(f"Route new and selected EQ bands to {PILL_LABELS.get(target, target)}")
+            button.setStyleSheet(
+                "QPushButton { background-color: #1B1F25; color: #98A0A8;"
+                " border: 1px solid #2C323A; border-radius: 7px; padding: 1px 7px;"
+                " font-size: 8pt; }"
+                "QPushButton:checked { background-color: #3A2C1D; color: #E5A05C;"
+                " border-color: #7E5228; }"
+            )
+            button.clicked.connect(lambda _checked=False, name=target: self.set_target(name))
+            group.addButton(button)
+            row.addWidget(button)
+            self._target_buttons[target] = button
+        bar.adjustSize()
+        bar.hide()
+        self._channel_bar = bar
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        bar = getattr(self, "_channel_bar", None)
+        if bar is not None:
+            bar.adjustSize()
+            bar.move(10, 8)
+            bar.raise_()
+
     # ------------------------------------------------------------------ #
     # public API
     # ------------------------------------------------------------------ #
     @property
     def state(self) -> EQState:
         return self._state
+
+    @property
+    def target(self) -> str:
+        """The band target new bands use (ignored in 2.0)."""
+        return self._target
+
+    def set_target(self, target: str, *, emit: bool = True) -> None:
+        """Select the group/channel the graph edits."""
+        value = normalize_target(target)
+        if value == self._target:
+            self._sync_target_buttons()
+            return
+        self._target = value
+        self._sync_target_buttons()
+        self.refresh_curve()
+        if emit:
+            self.targetChanged.emit(value)
+
+    def _sync_target_buttons(self) -> None:
+        for name, button in self._target_buttons.items():
+            blocked = button.blockSignals(True)
+            button.setChecked(name == self._target)
+            button.blockSignals(blocked)
+
+    def set_surround_mode(self, names: list[str] | tuple[str, ...] | None = None) -> None:
+        """Show the channel pills only when a 5.1 chain is running."""
+        surround = bool(names) and len(names) > 2
+        self._channel_bar.setVisible(surround)
+        if not surround:
+            self._target = TARGET_ALL
+            self._sync_target_buttons()
+        self.refresh_curve()
 
     @property
     def selected_band_id(self) -> str:
@@ -455,6 +557,7 @@ class EQGraphCanvas(pg.PlotWidget):
             self._selected_id = ""
         self._drag_id = ""
         self._readout.hide()
+        self._channel_bar.setVisible(self._state.surround_active())
         self.refresh_curve()
 
     def select_band(self, band_id: str) -> None:
@@ -655,6 +758,13 @@ class EQGraphCanvas(pg.PlotWidget):
         state = self._state
         if state is None:
             return
+        if state.surround_active():
+            self._refresh_surround_curve(state)
+            self._refresh_nodes()
+            if self._phase_visible or self._group_visible:
+                self._refresh_overlays()
+            return
+        self._clear_ghosts()
         roles = state.roles or ("linked",)
         primary = roles[0]
         try:
@@ -681,13 +791,69 @@ class EQGraphCanvas(pg.PlotWidget):
         if self._phase_visible or self._group_visible:
             self._refresh_overlays()
 
+    def _refresh_surround_curve(self, state: EQState) -> None:
+        """Draw the selected group prominently and the rest as ghost curves."""
+        channel = self._role()
+        self._curve.setData(self._x, self._curve_for(state, channel))
+        self._curve_secondary.setData([], [])
+        self._clear_ghosts()
+        for group in PILL_TARGETS:
+            if group == self._target:
+                continue
+            if not self._group_has_bands(state, group):
+                continue
+            colour = GHOST_COLORS.get(group, "#66707A")
+            item = pg.PlotDataItem(pen=pg.mkPen(colour, width=1.1, style=Qt.PenStyle.DashLine))
+            item.setZValue(-2)
+            item.setData(self._x, self._curve_for(state, channels_for_target(group)[0]))
+            self.addItem(item, ignoreBounds=True)
+            self._ghost_items.append(item)
+            self._ghost_groups.append(group)
+
+    def _curve_for(self, state: EQState, channel: str) -> np.ndarray:
+        scoped = state.copy()
+        scoped.bands = [band for band in scoped.bands if state.band_applies_to(band, channel)]
+        try:
+            curve = np.asarray(combined_response_db(scoped, self._freqs, channel), dtype=float)
+        except Exception:  # pragma: no cover - never let a curve kill the UI
+            curve = np.zeros_like(self._x)
+        curve = np.nan_to_num(curve, nan=0.0, posinf=GAIN_MAX, neginf=GAIN_MIN)
+        return np.clip(curve, GAIN_MIN, GAIN_MAX)
+
+    def _group_has_bands(self, state: EQState, group: str) -> bool:
+        members = set(channels_for_target(group))
+        return any(
+            band.enabled and members & set(channels_for_target(band.target))
+            for band in state.bands
+        )
+
+    def _clear_ghosts(self) -> None:
+        for item in self._ghost_items:
+            self.removeItem(item)
+        self._ghost_items.clear()
+        self._ghost_groups.clear()
+
+    def ghost_groups(self) -> list[str]:
+        """Groups currently drawn as background curves."""
+        return list(self._ghost_groups)
+
     # ------------------------------------------------------------------ #
     # nodes / geometry helpers
     # ------------------------------------------------------------------ #
     def _node_y(self, band: Band, role: str) -> float:
-        return band.gain_for(role) if band.type.uses_gain else 0.0
+        if not band.type.uses_gain:
+            return 0.0
+        if self._state.surround_active():
+            return band.gain
+        return band.gain_for(role)
+
+    def _band_gain(self, band: Band) -> float:
+        """The gain to show for *band* under the active layout/target."""
+        return self._node_y(band, self._role())
 
     def _role(self) -> str:
+        if self._state.surround_active():
+            return channels_for_target(self._target)[0]
         roles = self._state.roles or ("linked",)
         return roles[0]
 
@@ -827,10 +993,14 @@ class EQGraphCanvas(pg.PlotWidget):
             band.freq = new_freq
             if band.type.uses_gain:
                 gain = clamp(view_pos.y() + self._drag_offset.y(), GAIN_MIN, GAIN_MAX)
-                band.set_gain_for(self._role(), round(gain, 2))
+                if self._state.surround_active():
+                    # one linked gain per band: 5.1 target groups own the band
+                    band.gain = round(gain, 2)
+                else:
+                    band.set_gain_for(self._role(), round(gain, 2))
             self.refresh_curve()
             self._show_readout(band, scene_pos)
-            self.bandMoved.emit(band.id, band.freq, band.gain_for(self._role()))
+            self.bandMoved.emit(band.id, band.freq, self._band_gain(band))
             return True
 
         band = self._band_at(scene_pos)
@@ -903,7 +1073,7 @@ class EQGraphCanvas(pg.PlotWidget):
         self._show_readout(band, scene_pos)
 
     def _show_readout(self, band: Band, scene_pos: QPointF) -> None:
-        gain = band.gain_for(self._role())
+        gain = self._band_gain(band)
         if band.type.uses_gain:
             text = f"{band.freq:,.0f} Hz   {gain:+.1f} dB   Q {band.q:.2f}"
         else:

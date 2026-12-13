@@ -32,6 +32,11 @@ class Settings:
     # -- device automation ------------------------------------------- #
     auto_switch: bool = True
     delay_unit: str = "ms"
+    # -- channel layout (5.1) ---------------------------------------- #
+    #: ``"2.0"``, ``"5.1"`` or ``"auto"`` (follow the target sink).
+    layout: str = "2.0"
+    #: ``"off"``, ``"simple"`` or ``"prologic_like"`` stereo upmix.
+    upmix: str = "off"
     # -- compare / display ------------------------------------------- #
     loudness_match: bool = False
     loudness_match_db: float = 0.0
@@ -63,6 +68,8 @@ class Settings:
             "spectrum_floor": self.spectrum_floor,
             "auto_switch": self.auto_switch,
             "delay_unit": self.delay_unit,
+            "layout": self.layout,
+            "upmix": self.upmix,
             "loudness_match": self.loudness_match,
             "loudness_match_db": self.loudness_match_db,
             "spectrum_tilt": self.spectrum_tilt,
@@ -125,6 +132,12 @@ class Settings:
         settings.auto_switch = bool(data.get("auto_switch", True))
         unit = str(data.get("delay_unit") or "ms").lower()
         settings.delay_unit = unit if unit in ("ms", "mm") else "ms"
+        layout = str(data.get("layout") or "2.0").strip().lower()
+        settings.layout = layout if layout in ("2.0", "5.1", "auto") else "2.0"
+        upmix = str(data.get("upmix") or "off").strip().lower()
+        settings.upmix = (
+            upmix if upmix in ("off", "simple", "prologic_like") else "off"
+        )
         settings.loudness_match = bool(data.get("loudness_match", False))
         try:
             settings.loudness_match_db = float(data.get("loudness_match_db", 0.0) or 0.0)

@@ -69,10 +69,13 @@ from ..model import (
     PREAMP_MIN,
     Q_MAX,
     Q_MIN,
+    SURROUND_CHANNELS,
     Band,
+    ChannelLayout,
     ChannelMode,
     EQState,
     FilterType,
+    UpmixMode,
     ViewMode,
     clamp,
     inspect_ir_file,
@@ -98,6 +101,7 @@ from .formatting import (
 from .preset_drawer import PresetDrawer
 from .settings_saver import SettingsSaver
 from .spectrum_panel import SpectrumPanel
+from .surround_panel import SurroundPanel
 from .widgets import IconButton, Knob, SectionCard, SegmentedControl, ToggleSwitch, ValueDisplay
 
 _LOG = logging.getLogger(__name__)
@@ -110,6 +114,50 @@ HISTORY_COALESCE_S = 0.8
 #: Octave centres used for the flat starter layout of a fresh session.
 FLAT_BAND_FREQS: tuple[float, ...] = (32.0, 64.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
 FLAT_BAND_Q = 1.41
+
+
+def _hdmi_card_profiles(text: str) -> tuple[str, dict[str, Any]]:
+    """Find the first HDMI card in ``pactl list cards`` output.
+
+    Returns ``(card_name, {"active": ..., "profiles": [...]})`` or ``("", {})``
+    when no card offers an ``output:hdmi-*`` profile.
+    """
+    cards: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    in_profiles = False
+    for raw in str(text or "").splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if line.startswith("Card #"):
+            current = {"name": "", "active": "", "profiles": []}
+            cards.append(current)
+            in_profiles = False
+            continue
+        if current is None:
+            continue
+        if stripped.startswith("Name:"):
+            current["name"] = stripped.split(":", 1)[1].strip()
+            continue
+        if stripped.startswith("Active Profile:"):
+            current["active"] = stripped.split(":", 1)[1].strip()
+            continue
+        if stripped == "Profiles:":
+            in_profiles = True
+            continue
+        if in_profiles:
+            if not line.startswith("        "):
+                in_profiles = False
+            elif stripped.endswith(":"):
+                name = stripped[:-1].strip()
+                if name.startswith("output:hdmi"):
+                    current["profiles"].append(name)
+    for entry in cards:
+        if entry["name"] and entry["profiles"]:
+            return str(entry["name"]), {
+                "active": str(entry["active"]),
+                "profiles": list(entry["profiles"]),
+            }
+    return "", {}
 
 
 #: Backwards-compatible aliases for the knob mapping helpers.
@@ -207,6 +255,12 @@ class MainWindow(QMainWindow):
         self.presets.ensure_directory()
 
         self.state: EQState = self._load_initial_state()
+        # the saved layout wins over the preset's own layout on a fresh start
+        self._layout = ChannelLayout.parse(getattr(self.settings, "layout", "2.0"))
+        self.state.channel_layout = self._layout
+        if getattr(self.settings, "upmix", "off") != "off":
+            self.state.upmix = UpmixMode.parse(self.settings.upmix)
+        self._tone: Any = None
         self._slots: dict[str, EQState] = {"A": self.state.copy(), "B": self.state.copy()}
         self._slot = "A"
         self._applied = self.state.copy()
@@ -496,6 +550,12 @@ class MainWindow(QMainWindow):
         self._wire_device_bar()
         column.addWidget(self.device_bar)
 
+        # -- 5.1 speakers (hidden in stereo, so 2.0 stays uncluttered) --- #
+        self.surround_panel = SurroundPanel(self)
+        self._wire_surround_panel()
+        self.surround_panel.hide()
+        column.addWidget(self.surround_panel)
+
         # -- convolver -------------------------------------------------- #
         self.convolver_panel = ConvolverPanel(self)
         self.convolver_panel.enabledChanged.connect(self._set_convolver_enabled)
@@ -586,6 +646,14 @@ class MainWindow(QMainWindow):
         bar.bindRequested.connect(self._bind_to_device)
         bar.perAppRoutingRequested.connect(self._show_app_routing)
         bar.refreshRequested.connect(self._refresh_devices)
+        bar.layoutChanged.connect(self._set_channel_layout)
+        bar.profileRequested.connect(self._toggle_hdmi_profile)
+
+    def _wire_surround_panel(self) -> None:
+        panel = self.surround_panel
+        panel.stateEdited.connect(self._on_surround_edited)
+        panel.testRequested.connect(self._test_channel)
+        panel.profileRequested.connect(self._toggle_hdmi_profile)
 
     def _wire_spectrum_panel(self) -> None:
         panel = self.spectrum_panel
@@ -774,6 +842,7 @@ class MainWindow(QMainWindow):
             preset = self._bound_preset(self._target)
             if preset is not None and preset.name != self.state.name:
                 self._load_preset(preset.name, apply=False)
+        self._follow_sink_layout()
         self._enable_system("startup")
 
     # ------------------------------------------------------------------ #
@@ -842,6 +911,8 @@ class MainWindow(QMainWindow):
         """Collect the values the widgets own and write settings.json."""
         self.settings.window_geometry = self.geometry_string()
         self.settings.snap_frequency = self.canvas.snap_enabled()
+        self.settings.layout = self._layout.value
+        self.settings.upmix = self.state.upmix.value
         save_settings(self.paths.settings_file, self.settings)
 
     def _schedule_settings_save(self) -> None:
@@ -1009,6 +1080,7 @@ class MainWindow(QMainWindow):
         if not self._enable_metering:
             return
         settings = self.settings
+        channels = 6 if self.state.surround_active() else 2
         self._meter_in.configure(
             device=filter_chain.SINK_NODE_NAME,
             fft_size=settings.fft_size,
@@ -1016,6 +1088,7 @@ class MainWindow(QMainWindow):
             mode="both",
             rate=settings.last_rate,
             floor_db=settings.spectrum_floor,
+            channels=channels,
         )
         if not self._meter_in.isRunning():
             self._meter_in.start()
@@ -1030,6 +1103,7 @@ class MainWindow(QMainWindow):
                 mode="both",
                 rate=settings.last_rate,
                 floor_db=settings.spectrum_floor,
+                channels=channels,
             )
             if not self._meter_out.isRunning():
                 self._meter_out.start()
@@ -1067,6 +1141,7 @@ class MainWindow(QMainWindow):
     def _paint_levels(self) -> None:
         out = self._out_frame
         if out is not None:
+            self._paint_channel_levels(out)
             self._meter_out_widget.set_levels(
                 out.rms_db[0], out.rms_db[1], out.peak_db[0], out.peak_db[1]
             )
@@ -1265,6 +1340,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_all(self) -> None:
         self.canvas.set_state(self.state)
+        self._refresh_surround()
         self._selected_id = self._selected_id if self.state.band(self._selected_id) else ""
         self.canvas.select_band(self._selected_id)
         self._sync_switches()
@@ -1362,7 +1438,10 @@ class MainWindow(QMainWindow):
             return
         self._record_history()
         target = snap_frequency(freq) if self.settings.snap_frequency else clamp(freq, 20.0, 20000.0)
-        band = self.state.add_band(freq=target, gain=clamp(gain, GAIN_MIN, GAIN_MAX), q=1.0)
+        band_target = self.canvas.target if self.state.surround_active() else "ALL"
+        band = self.state.add_band(
+            freq=target, gain=clamp(gain, GAIN_MIN, GAIN_MAX), q=1.0, target=band_target
+        )
         if band is None:
             return
         self._selected_id = band.id
@@ -1835,6 +1914,42 @@ class MainWindow(QMainWindow):
             return
         self._switch_target(key)
 
+    def _target_channel_count(self, key: str | None = None) -> int:
+        """Speaker channels of the hardware sink the chain plays into."""
+        name = key or self._target
+        for sink in self.controller.sinks():
+            if sink.key == name or sink.name == name:
+                count = getattr(sink, "channel_count", 0) or getattr(sink, "channels", 0)
+                try:
+                    return int(count)
+                except (TypeError, ValueError):
+                    return 0
+        return 0
+
+    def _follow_sink_layout(self) -> None:
+        """In auto layout, match the chain to the sink: a 5.1 AVR or a stereo DAC."""
+        if ChannelLayout.parse(getattr(self.settings, "layout", "2.0")) is not ChannelLayout.AUTO:
+            return
+        wanted = (
+            ChannelLayout.SURROUND
+            if self._target_channel_count() >= 6
+            else ChannelLayout.STEREO
+        )
+        if wanted is self.state.channel_layout and wanted is not self._layout:
+            self._layout = wanted
+            self.settings.layout = ChannelLayout.AUTO.value
+        if wanted is self.state.channel_layout:
+            self._refresh_surround()
+            return
+        self._record_history()
+        self.state.channel_layout = wanted
+        self._layout = wanted
+        self.settings.layout = ChannelLayout.AUTO.value
+        self._schedule_settings_save()
+        self._refresh_surround()
+        self._on_state_changed(structural=True)
+        self._set_status(f"Layout {wanted.display_name} for {self._target or 'output'}")
+
     def _bound_preset(self, key: str):
         """Preset bound to *key* through settings first, then the preset file."""
         lookup = getattr(self.presets, "bound_preset", None)
@@ -1858,6 +1973,7 @@ class MainWindow(QMainWindow):
             if preset is not None and preset.name != self.state.name:
                 self._load_preset(preset.name, apply=False)
                 self._set_status(f"Auto-switched to preset '{preset.name}' for {key}")
+        self._follow_sink_layout()
         self._stop_meters()
         self._enable_system("device")
 
@@ -2239,6 +2355,159 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # CLI command channel
     # ------------------------------------------------------------------ #
+    # ------------------------------------------------------------------ #
+    # 5.1 layout, speakers and the channel test tone
+    # ------------------------------------------------------------------ #
+    def _layout_display(self) -> str:
+        return self._layout.display_name
+
+    def _set_channel_layout(self, value: str) -> None:
+        """Switch between 2.0, 5.1 and auto, reloading only a real change."""
+        layout = ChannelLayout.parse(value)
+        if layout is self._layout:
+            self._refresh_surround()
+            return
+        self._record_history()
+        self._layout = layout
+        self.state.channel_layout = layout
+        self.settings.layout = layout.value
+        self._schedule_settings_save()
+        self._refresh_all()
+        self._on_state_changed(structural=True)
+        self._set_status(f"Layout {layout.display_name}")
+
+    def _refresh_surround(self) -> None:
+        """Show the 5.1 widgets, the six-bar meters and the layout badges."""
+        if self.state.channel_layout is not self._layout:
+            self._layout = self.state.channel_layout
+            self.settings.layout = self._layout.value
+        active = self.state.surround_active()
+        panel = getattr(self, "surround_panel", None)
+        if panel is not None:
+            panel.setVisible(active)
+            unit = self.settings.delay_unit if self.settings.delay_unit in ("ft", "m") else "ms"
+            panel.set_delay_unit(unit)
+            panel.load_state(self.state if active else None)
+            panel.set_profile_available(active)
+        channels = list(SURROUND_CHANNELS) if active else ["L", "R"]
+        self.spectrum_panel.set_channel_mode(channels)
+        self.canvas.set_surround_mode(channels if active else [])
+        self.device_bar.set_layout(self._layout_display())
+        self.device_bar.set_profile_available(active)
+        if self.tray is not None:
+            self.tray.set_layout(self._layout_display())
+        count = 6 if active else 2
+        for meter in (getattr(self, "_meter_in", None), getattr(self, "_meter_out", None)):
+            if meter is not None:
+                meter.configure(channels=count)
+
+    def _paint_channel_levels(self, frame: SpectrumFrame) -> None:
+        """Feed the six speaker bars from a 5.1 frame."""
+        names = tuple(frame.channel_names)
+        if len(names) < 3:
+            return
+        rms = dict(zip(names, frame.channel_rms_db, strict=False))
+        peak = dict(zip(names, frame.channel_peak_db, strict=False))
+        clip = dict(zip(names, frame.channel_clipped, strict=False))
+        self.spectrum_panel.set_channel_levels(rms, peak, clip)
+        self.spectrum_panel.set_lufs_multi(frame.lufs_multi_db)
+        self.surround_panel.set_levels(peak)
+
+    def _on_surround_edited(self, structural: bool = False) -> None:
+        """The 5.1 panel changed the live state object."""
+        self._record_history()
+        self.settings.upmix = self.state.upmix.value
+        self._schedule_settings_save()
+        self.canvas.refresh_curve()
+        self._refresh_readouts()
+        self._on_state_changed(structural=bool(structural))
+
+    def _ensure_test_tone(self) -> Any:
+        """Build the pink-noise generator on first use (lazy import)."""
+        if self._tone is not None:
+            return self._tone
+        try:
+            from ..audio.test_tone import TestToneGenerator
+        except Exception as exc:  # pragma: no cover - optional module
+            _LOG.info("test tone unavailable: %s", exc)
+            self._set_status("Test tone generator is not available")
+            return None
+        try:
+            self._tone = TestToneGenerator(sink=filter_chain.SINK_NODE_NAME)
+        except Exception as exc:  # pragma: no cover - defensive
+            _LOG.warning("cannot create the test tone generator: %s", exc)
+            self._set_status(f"Test tone failed: {exc}")
+            return None
+        return self._tone
+
+    def _test_channel(self, channel: str) -> None:
+        """Play (or stop) a pink-noise test on one 5.1 speaker."""
+        name = str(channel or "").strip().upper()
+        if name == "STOP":
+            name = ""
+        if not name:
+            self._stop_test_tone()
+            return
+        if name not in SURROUND_CHANNELS:
+            self._set_status(f"Unknown test channel: {channel}")
+            return
+        tone = self._ensure_test_tone()
+        if tone is None:
+            return
+        try:
+            playing = tone.play(name)
+        except Exception as exc:
+            self._set_status(f"Test tone failed: {exc}")
+            return
+        self.surround_panel.set_testing(name)
+        if playing:
+            self._set_status(f"Pink noise on {name} - click again to stop")
+        else:
+            self._set_status(f"Cannot play a test tone on {name}")
+
+    def _stop_test_tone(self) -> None:
+        tone = getattr(self, "_tone", None)
+        if tone is not None:
+            with contextlib.suppress(Exception):
+                tone.stop()
+        panel = getattr(self, "surround_panel", None)
+        if panel is not None:
+            panel.set_testing("")
+        if tone is not None:
+            self._set_status("Test tone stopped")
+
+    def _toggle_hdmi_profile(self) -> None:
+        """Switch the HDMI card between its stereo and surround profiles."""
+        task = _Task(self._hdmi_profile_work, self)
+        task.done.connect(lambda message: self._set_status(str(message)))
+        task.failed.connect(self._on_task_failed)
+        self._track(task)
+        task.start()
+
+    def _hdmi_profile_work(self) -> str:
+        """Blocking half of the HDMI profile switch (runs off the GUI thread)."""
+        from ..dsp.controller import run_command
+
+        cards = run_command(["pactl", "list", "cards"], 8.0)
+        if not cards.ok:
+            return "HDMI profile: pactl is not available"
+        card, profiles = _hdmi_card_profiles(cards.output)
+        if not card:
+            return "HDMI profile: no HDMI output card found"
+        active = profiles.get("active", "")
+        all_profiles = profiles.get("profiles", [])
+        surround = next(
+            (name for name in all_profiles if name.startswith("output:hdmi-surround")), ""
+        )
+        stereo = next((name for name in all_profiles if name.startswith("output:hdmi-stereo")), "")
+        target = stereo if "surround" in active else surround
+        if not target:
+            return "HDMI profile: this card has no surround profile"
+        result = run_command(["pactl", "set-card-profile", card, target], 8.0)
+        if not result.ok:
+            return f"HDMI profile switch failed: {result.error or result.output}"
+        return f"HDMI profile {target}"
+
     def _start_command_server(self) -> CommandServer | None:
         """Listen on the local socket; failing to bind never stops the app."""
         try:
@@ -2266,7 +2535,8 @@ class MainWindow(QMainWindow):
             f"bypass={'on' if payload['bypass'] else 'off'} "
             f"device={payload['device'] or '-'} "
             f"chain={'running' if payload['chain_running'] else 'stopped'} "
-            f"bands={payload['bands']} preamp={payload['preamp']:+.1f} dB"
+            f"layout={payload['layout']} bands={payload['bands']} "
+            f"preamp={payload['preamp']:+.1f} dB"
         )
 
     def status_payload(self) -> dict[str, Any]:
@@ -2282,6 +2552,8 @@ class MainWindow(QMainWindow):
             "device": self._target,
             "chain_running": running,
             "system_enabled": bool(self._enabled),
+            "layout": self._layout_display(),
+            "surround": bool(self.state.surround_active()),
             "bands": len(self.state.bands),
             "preamp": round(self.state.effective_preamp(), 2),
             "limiter": bool(self.state.limiter),
@@ -2366,6 +2638,21 @@ class MainWindow(QMainWindow):
             self._switch_target(resolved)
             self._show_window_state()
             return {"ok": True, "detail": f"output device {resolved}"}
+        if name == "layout":
+            token = str(value or "").strip().lower()
+            if token not in ("2.0", "5.1", "auto"):
+                return {"ok": False, "detail": f"unknown layout: {value}"}
+            self._set_channel_layout(token)
+            self._show_window_state()
+            return {"ok": True, "detail": f"layout {token}"}
+        if name == "test_channel":
+            token = str(value or "").strip().upper()
+            if token == "STOP":
+                token = ""
+            if token and token not in SURROUND_CHANNELS:
+                return {"ok": False, "detail": f"unknown channel: {value}"}
+            self._test_channel(token)
+            return {"ok": True, "detail": f"test tone {token or 'stopped'}"}
         if name == "reload":
             self._enable_system("ipc")
             return {"ok": True, "detail": "filter chain reload requested"}
@@ -2449,6 +2736,7 @@ class MainWindow(QMainWindow):
         if self._shut_down:
             return
         self._shut_down = True
+        self._stop_test_tone()
         self._stop_command_server()
         self._stop_meters()
         with contextlib.suppress(Exception):  # pragma: no cover - shutdown path

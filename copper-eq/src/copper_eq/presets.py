@@ -22,7 +22,12 @@ from pathlib import Path
 from typing import Any
 
 from . import autoeq
-from .model import EQState, FilterType
+from .model import (
+    BassManagementConfig,
+    EQState,
+    FilterType,
+    channels_for_target,
+)
 
 __all__ = [
     "FACTORY_CATEGORIES",
@@ -152,6 +157,7 @@ FACTORY_CATEGORIES: tuple[str, ...] = (
     "Reference & Utility",
     "Music",
     "Gaming & Cinema",
+    "5.1 Home Theater",
     "Voice & Hardware",
 )
 
@@ -177,13 +183,36 @@ class FactoryPreset:
     name: str
     category: str
     description: str
-    bands: tuple[tuple[str, float, float, float], ...] = ()
+    bands: tuple[tuple, ...] = ()
+    #: ``"2.0"`` or ``"5.1"``; 5.1 presets drive the six speaker chains.
+    channel_layout: str = "2.0"
+    #: ``(target, trim_db)`` rows applied to every speaker of the group.
+    trims: tuple[tuple[str, float], ...] = ()
+    #: Optional bass-management overrides (kHz values and switches).
+    bass: dict[str, Any] | None = None
+    #: Optional stereo upmix mode for the virtual sink.
+    upmix: str = "off"
 
     def build(self) -> Preset:
         """A fresh :class:`Preset`; auto gain keeps the preamp safe."""
-        state = EQState(name=self.name, preamp=0.0, auto_gain=True)
-        for kind, freq, gain, q in self.bands:
-            state.add_band(type=_KINDS[kind], freq=freq, gain=gain, q=q)
+        state = EQState(
+            name=self.name,
+            preamp=0.0,
+            auto_gain=True,
+            channel_layout=self.channel_layout,
+            upmix=self.upmix,
+        )
+        for row in self.bands:
+            kind, freq, gain, q, *rest = row
+            target = rest[0] if rest else "ALL"
+            state.add_band(type=_KINDS[kind], freq=freq, gain=gain, q=q, target=target)
+        for target, trim in self.trims:
+            for channel in channels_for_target(target):
+                params = state.channels.get(channel)
+                if params is not None:
+                    params.trim_db = float(trim)
+        if self.bass:
+            state.bass_management = BassManagementConfig(**self.bass)
         return Preset(
             name=self.name,
             state=state,
@@ -381,6 +410,79 @@ FACTORY_PRESETS: tuple[FactoryPreset, ...] = (
             ("PK", 600.0, -2.0, 1.0),
             ("PK", 3000.0, 2.5, 1.1),
             ("HS", 8000.0, 2.0, 0.71),
+        ),
+    ),
+    # -- 5.1 Home Theater ----------------------------------------------- #
+    FactoryPreset(
+        name="5.1 Cinema (Reference)",
+        category="5.1 Home Theater",
+        description="Flat mains with a little presence on the centre and a subsonic guard on the LFE.",
+        channel_layout="5.1",
+        bands=(
+            ("PK", 2500.0, 1.5, 1.1, "CENTER"),
+            ("HP", 22.0, 0.0, 0.71, "LFE"),
+        ),
+    ),
+    FactoryPreset(
+        name="5.1 Dialogue Clarity",
+        category="5.1 Home Theater",
+        description="Clears the centre of boxiness and lifts the consonants; fronts step back a little.",
+        channel_layout="5.1",
+        bands=(
+            ("HP", 90.0, 0.0, 0.71, "CENTER"),
+            ("PK", 250.0, -2.5, 1.2, "CENTER"),
+            ("PK", 2200.0, 3.0, 1.1, "CENTER"),
+            ("PK", 3800.0, 2.0, 1.4, "CENTER"),
+            ("PK", 2500.0, -1.0, 1.0, "FRONTS"),
+        ),
+    ),
+    FactoryPreset(
+        name="5.1 Late Night (Sub Tamed)",
+        category="5.1 Home Theater",
+        description="Takes the sub down 6 dB and the rumble out of the fronts for quiet evenings.",
+        channel_layout="5.1",
+        trims=(("LFE", -6.0),),
+        bands=(
+            ("HP", 40.0, 0.0, 0.71, "LFE"),
+            ("LS", 90.0, -3.5, 0.71, "FRONTS"),
+            ("PK", 2500.0, 3.0, 1.1, "CENTER"),
+        ),
+    ),
+    FactoryPreset(
+        name="5.1 Action / LFE Punch",
+        category="5.1 Home Theater",
+        description="More weight at 45 Hz, open highs on the fronts and a touch more surround.",
+        channel_layout="5.1",
+        trims=(("SURROUNDS", 1.5),),
+        bands=(
+            ("HP", 24.0, 0.0, 0.71, "LFE"),
+            ("PK", 45.0, 3.5, 1.2, "LFE"),
+            ("HS", 10000.0, 1.5, 0.71, "FRONTS"),
+        ),
+    ),
+    FactoryPreset(
+        name="5.1 Gaming (Spatial Cues)",
+        category="5.1 Home Theater",
+        description="Surrounds louder with a lift in the cue range; the centre gains a little bite.",
+        channel_layout="5.1",
+        trims=(("SURROUNDS", 2.0),),
+        bands=(
+            ("PK", 3000.0, 2.5, 1.2, "SURROUNDS"),
+            ("PK", 6000.0, 2.0, 1.3, "SURROUNDS"),
+            ("PK", 2500.0, 2.0, 1.1, "CENTER"),
+            ("HP", 30.0, 0.0, 0.71, "LFE"),
+        ),
+    ),
+    FactoryPreset(
+        name="5.1 Multi-Ch Music (Warm)",
+        category="5.1 Home Theater",
+        description="Warm shelves on every speaker with the surrounds eased back for multichannel music.",
+        channel_layout="5.1",
+        trims=(("SURROUNDS", -1.5),),
+        bands=(
+            ("LS", 85.0, 2.5, 0.71, "ALL"),
+            ("PK", 300.0, -1.5, 1.1, "ALL"),
+            ("HS", 10000.0, 1.5, 0.71, "ALL"),
         ),
     ),
 )

@@ -54,10 +54,13 @@ from ..model import (
     ROLE_MID,
     ROLE_RIGHT,
     ROLE_SIDE,
+    SURROUND_CHANNELS,
+    TARGET_LFE,
     Band,
     ChannelMode,
     EQState,
     db_to_linear,
+    inspect_ir_file,
 )
 
 __all__ = [
@@ -71,6 +74,7 @@ __all__ = [
     "GraphSpec",
     "NodeSpec",
     "build_graph",
+    "channel_preamp_gain",
     "convolver_mix",
     "limiter_ceiling",
     "live_parameters",
@@ -117,7 +121,11 @@ _ROLE_SUFFIX = {
     ROLE_RIGHT: "_R",
     ROLE_MID: "_M",
     ROLE_SIDE: "_S",
+    **{channel: f"_{channel}" for channel in SURROUND_CHANNELS},
 }
+
+#: Linkwitz-Riley 24 dB/oct = two cascaded Butterworth sections (Q = 0.7071).
+LR4_Q = 0.7071067811865476
 
 
 @dataclass
@@ -208,15 +216,106 @@ def convolver_mix(state: EQState) -> tuple[float, float]:
     return wet, 1.0 - convolver.wet
 
 
-def _convolver_config(state: EQState) -> dict[str, Any]:
-    """``filter.graph`` config for the builtin convolver node."""
+def _convolver_config(state: EQState, channel: str = "") -> dict[str, Any]:
+    """``filter.graph`` config for the builtin convolver node.
+
+    A 6-channel impulse response gets one IR channel per speaker; a mono or
+    stereo IR feeds the same channel to every speaker in the 5.1 chain.
+    """
+    index = 0
+    if channel in SURROUND_CHANNELS and state.surround_active():
+        try:
+            info = inspect_ir_file(state.convolver.ir_path)
+        except ValueError:
+            info = None
+        if info is not None and info.channels >= len(SURROUND_CHANNELS):
+            index = SURROUND_CHANNELS.index(channel)
     return {
         "blocksize": CONVOLVER_BLOCKSIZE,
         # the trim lives in the mixer so it stays a live control
         "gain": 1.0,
         "filename": state.convolver.ir_path,
-        "channel": 0,
+        "channel": index,
     }
+
+
+def channel_preamp_gain(state: EQState, role: str) -> float:
+    """Linear gain of one chain's preamp: global preamp plus channel trim.
+
+    A muted channel or a channel that loses a solo goes to 0.0.  The stereo
+    path keeps its historical value, a positive preamp included; in 5.1 a
+    positive trim is applied only while the auto preamp leaves headroom, so the
+    speaker never clips.
+    """
+    if not state.channel_audible(role):
+        return 0.0
+    gain = db_to_linear(state.effective_preamp() + state.trim_db_for(role))
+    if state.surround_active():
+        return max(0.0, min(1.0, gain))
+    return max(0.0, gain)
+
+
+def _append_biquad(
+    nodes: list[NodeSpec],
+    links: list[tuple[str, str]],
+    name: str,
+    label: str,
+    freq: float,
+    source: str,
+    q: float = LR4_Q,
+) -> str:
+    """Append one ``bq_*`` node after *source*; return its output port."""
+    nodes.append(NodeSpec(name, label, {"Freq": float(freq), "Q": float(q)}))
+    links.append((source, f"{name}:In"))
+    return f"{name}:Out"
+
+
+def _bass_management_sources(
+    state: EQState, nodes: list[NodeSpec], links: list[tuple[str, str]]
+) -> dict[str, str]:
+    """Split the bass off the small speakers and sum it into the LFE input.
+
+    Every small channel gets a Linkwitz-Riley 24 dB/oct high pass in its own
+    path and an identical low pass that feeds a summing mixer.  The mixer
+    divides by the number of small speakers so five full-scale channels do not
+    add 14 dB of bass.
+    """
+    sources: dict[str, str] = {}
+    bass = state.bass_management
+    small = [
+        channel
+        for channel in SURROUND_CHANNELS
+        if channel != TARGET_LFE and state.channel_params(channel).small
+    ]
+    if not small:
+        return sources
+    share = 1.0 / float(len(small))
+    nodes.append(
+        NodeSpec(
+            "bm_sum",
+            "mixer",
+            {f"Gain {index}": share for index in range(1, len(small) + 1)},
+        )
+    )
+    for index, channel in enumerate(small, start=1):
+        tap = f"xin_{channel}:Out"
+        low = tap
+        for stage in (1, 2):
+            low = _append_biquad(
+                nodes, links, f"bmlp_{channel}_{stage}", "bq_lowpass", bass.crossover_hz, low
+            )
+        links.append((low, f"bm_sum:In {index}"))
+        high = tap
+        for stage in (1, 2):
+            high = _append_biquad(
+                nodes, links, f"bmhp_{channel}_{stage}", "bq_highpass", bass.crossover_hz, high
+            )
+        sources[channel] = high
+    nodes.append(NodeSpec("bm_lfe", "mixer", {"Gain 1": 1.0, "Gain 2": 1.0}))
+    links.append(("xin_LFE:Out", "bm_lfe:In 1"))
+    links.append(("bm_sum:Out", "bm_lfe:In 2"))
+    sources[TARGET_LFE] = "bm_lfe:Out"
+    return sources
 
 
 def _control_for(band: Band, role: str, rate: int) -> dict[str, float]:
@@ -266,14 +365,22 @@ def _add_chain(
     out = f"out{suffix}"
 
     nodes.append(NodeSpec(copy, "copy", {}))
-    nodes.append(
-        NodeSpec(pre, "mixer", {"Gain 1": db_to_linear(state.effective_preamp())})
-    )
+    nodes.append(NodeSpec(pre, "mixer", {"Gain 1": channel_preamp_gain(state, role)}))
     links.append((f"{copy}:Out", f"{pre}:In 1"))
 
     previous = f"{pre}:Out"
+    bass = state.bass_management
+    subsonic: list[str] = []
+    if role == TARGET_LFE and bass.enabled and bass.lfe_hpf_active:
+        for stage in (1, 2):
+            name = f"bmh_{stage}"
+            previous = _append_biquad(
+                nodes, links, name, "bq_highpass", bass.lfe_hpf_hz, previous
+            )
+            subsonic.append(name)
+
     for band in state.sorted_bands():
-        if not band.enabled:
+        if not band.enabled or not state.band_applies_to(band, role):
             continue
         labels = _stage_labels(band)
         stages: list[str] = []
@@ -321,7 +428,7 @@ def _add_chain(
     wet, dry = convolver_mix(state)
     if convolver_active(state):
         nodes.append(
-            NodeSpec(conv_node, "convolver", {}, _convolver_config(state))
+            NodeSpec(conv_node, "convolver", {}, _convolver_config(state, role))
         )
         links.append((previous, f"{conv_node}:In"))
         nodes.append(NodeSpec(conv_mix, "mixer", {"Gain 1": wet, "Gain 2": dry}))
@@ -370,6 +477,7 @@ def _add_chain(
         "limiter": limiter,
         "convolver": conv_node if convolver_active(state) else "",
         "convolver_mix": conv_mix,
+        "bass_hpf": subsonic[0] if subsonic else "",
         "delay": delay,
         "polarity": polarity,
         "out": out,
@@ -389,6 +497,9 @@ def build_graph(
     """Build the filter graph description for *state*."""
     graph = GraphSpec(nodes=[], links=[], inputs=[], outputs=[], channels=channels)
     nodes, links = graph.nodes, graph.links
+
+    if state.surround_active():
+        return _build_surround_graph(state, rate=rate, graph=graph)
 
     if state.channel_mode is ChannelMode.MID_SIDE:
         nodes.append(NodeSpec("cL", "copy", {}))
@@ -443,6 +554,38 @@ def build_graph(
     return graph
 
 
+def _build_surround_graph(
+    state: EQState, *, rate: int, graph: GraphSpec
+) -> GraphSpec:
+    """Six independent chains, one per speaker, in canonical HDMI order."""
+    nodes, links = graph.nodes, graph.links
+    # Dedicated input copies keep every graph input port an output source for
+    # the bass redirect (a port cannot be both a graph input and a link sink).
+    for channel in SURROUND_CHANNELS:
+        nodes.append(NodeSpec(f"xin_{channel}", "copy", {}))
+    sources: dict[str, str] = {
+        channel: f"xin_{channel}:Out" for channel in SURROUND_CHANNELS
+    }
+    if state.bass_management.enabled:
+        sources.update(_bass_management_sources(state, nodes, links))
+    outputs: list[str] = []
+    for channel in SURROUND_CHANNELS:
+        out = _add_chain(
+            nodes,
+            links,
+            role=channel,
+            source=sources.get(channel),
+            state=state,
+            rate=rate,
+            graph=graph,
+        )
+        outputs.append(f"{out}:Out")
+    graph.inputs = [f"xin_{channel}:In" for channel in SURROUND_CHANNELS]
+    graph.outputs = outputs
+    graph.channels = len(SURROUND_CHANNELS)
+    return graph
+
+
 # --------------------------------------------------------------------------- #
 # Live parameters
 # --------------------------------------------------------------------------- #
@@ -451,16 +594,15 @@ def build_graph(
 def live_parameters(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> list[tuple[str, str, float]]:
     """``(node, control, value)`` triples for a zero-glitch ``Props`` update."""
     params: list[tuple[str, str, float]] = []
-    preamp = db_to_linear(state.effective_preamp())
     wet_out = 0.0 if state.bypass else 1.0
     dry_out = (1.0 - wet_out) * db_to_linear(state.bypass_match_db)
     ceiling = limiter_ceiling(state)
     conv_wet, conv_dry = convolver_mix(state)
     loudness = state.loudness
 
-    for role in state.roles:
+    for role in state.graph_channels():
         suffix = _suffix(role)
-        params.append((f"pre{suffix}", "Gain 1", preamp))
+        params.append((f"pre{suffix}", "Gain 1", channel_preamp_gain(state, role)))
         params.append((f"lim{suffix}", "Min", -ceiling))
         params.append((f"lim{suffix}", "Max", ceiling))
         if loudness.enabled:
@@ -480,7 +622,7 @@ def live_parameters(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> list[tup
         from .biquad import band_sections
 
         for band in state.sorted_bands():
-            if not band.enabled:
+            if not band.enabled or not state.band_applies_to(band, role):
                 continue
             labels = _stage_labels(band)
             for index, label in enumerate(labels):
@@ -498,6 +640,18 @@ def live_parameters(state: EQState, rate: int = DEFAULT_SAMPLE_RATE) -> list[tup
                     params.append((name, "Q", float(band.q)))
                     if band.type.uses_gain:
                         params.append((name, "Gain", float(band.gain_for(role))))
+
+    bass = state.bass_management
+    if state.surround_active() and bass.enabled:
+        for channel in SURROUND_CHANNELS:
+            if channel == TARGET_LFE or not state.channel_params(channel).small:
+                continue
+            for stage in (1, 2):
+                params.append((f"bmlp_{channel}_{stage}", "Freq", float(bass.crossover_hz)))
+                params.append((f"bmhp_{channel}_{stage}", "Freq", float(bass.crossover_hz)))
+        if bass.lfe_hpf_active:
+            for stage in (1, 2):
+                params.append((f"bmh_{stage}", "Freq", float(bass.lfe_hpf_hz)))
     return params
 
 
@@ -571,7 +725,7 @@ def topology_signature(state: EQState) -> tuple[Any, ...]:
     audio never glitches while they are dragged.
     """
     bands = tuple(
-        (band.id, band.type.value, band.slope)
+        (band.id, band.type.value, band.slope, band.target)
         for band in state.sorted_bands()
         if band.enabled
     )
@@ -581,7 +735,19 @@ def topology_signature(state: EQState) -> tuple[Any, ...]:
         round(float(state.loudness.low_shelf_hz), 3),
         round(float(state.loudness.high_shelf_hz), 3),
     )
-    return (state.channel_mode.value, bands, convolver, loudness)
+    bass = state.bass_management
+    surround = (
+        state.channel_layout.value,
+        state.upmix.value,
+        bool(bass.enabled),
+        round(float(bass.lfe_hpf_hz), 3),
+        tuple(
+            channel
+            for channel in SURROUND_CHANNELS
+            if state.channel_params(channel).small
+        ),
+    )
+    return (state.channel_mode.value, bands, convolver, loudness, surround)
 
 
 #: Backwards-compatible name used by older callers and tests.
@@ -652,7 +818,7 @@ def render_conf(
     *,
     target_sink: str | None = None,
     rate: int = DEFAULT_SAMPLE_RATE,
-    channels: int = 2,
+    channels: int | None = None,
 ) -> str:
     """Render the complete ``filter-chain.conf.d/eq-sink.conf`` file."""
     if target_sink is not None:
@@ -662,7 +828,14 @@ def render_conf(
         elif target_sink in (SINK_NODE_NAME, PLAYBACK_NODE_NAME):
             raise ValueError("the filter-chain cannot target its own sink (feedback loop)")
 
-    graph = build_graph(state, rate=rate, channels=channels)
+    graph = build_graph(state, rate=rate, channels=6 if state.surround_active() else 2)
+    if channels is None:
+        channels = graph.channels
+    positions = " ".join(state.graph_channels() if state.surround_active() else ("FL", "FR"))
+    upmix_lines = "".join(
+        f"                {key} = {_render_scalar(value)}\n"
+        for key, value in state.upmix_props().items()
+    )
 
     nodes = "\n".join(_render_node(node) for node in graph.nodes)
     links = "\n".join(
@@ -710,13 +883,14 @@ def render_conf(
         + outputs
         + "            }\n"
         + f"            audio.channels = {channels}\n"
-        + "            audio.position = [ FL FR ]\n"
+        + f"            audio.position = [ {positions} ]\n"
         + f"            audio.rate = {rate}\n"
         + "            capture.props = {\n"
         + f'                node.name = "{SINK_NODE_NAME}"\n'
         + f'                node.description = "{SINK_DESCRIPTION}"\n'
         + "                media.class = Audio/Sink\n"
         + "                node.virtual = true\n"
+        + upmix_lines
         + "            }\n"
         + "            playback.props = {\n"
         + f'                node.name = "{PLAYBACK_NODE_NAME}"\n'

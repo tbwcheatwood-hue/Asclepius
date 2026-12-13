@@ -46,6 +46,9 @@ class TrayIcon(QSystemTrayIcon):
         self._device_action = QAction("Output: -", self)
         self._device_action.setEnabled(False)
         menu.addAction(self._device_action)
+        self._layout_action = QAction("Layout: 2.0", self)
+        self._layout_action.setEnabled(False)
+        menu.addAction(self._layout_action)
 
         self._ab_menu = QMenu("Compare")
         self._ab_group = QActionGroup(self)
@@ -177,6 +180,12 @@ class TrayIcon(QSystemTrayIcon):
     def set_device(self, name: str) -> None:
         """Show the active output device next to the compare items."""
         self._device_action.setText(f"Output: {name or '-'}")
+
+    def set_layout(self, label: str) -> None:
+        """Show the active channel layout (``2.0``, ``5.1`` or ``Auto``)."""
+        text = str(label or "2.0")
+        self._layout_action.setText(f"Layout: {text}")
+        self.setToolTip(f"Copper EQ - {text}")
 
     def set_preamp_lock(self, checked: bool) -> None:
         blocked = self._preamp_lock_action.blockSignals(True)

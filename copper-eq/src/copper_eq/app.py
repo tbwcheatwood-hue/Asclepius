@@ -174,6 +174,20 @@ def run_headless_action(paths: AppPaths, action: dict) -> int:
         print(f"output device {target}")
         return 0
 
+    if command == "layout":
+        token = str(value or "").strip().lower()
+        if token not in ("2.0", "5.1", "auto"):
+            print(f"unknown layout: {value}")
+            return 2
+        settings.layout = token
+        save_settings(paths.settings_file, settings)
+        print(f"layout {token} saved (applies on the next start)")
+        return 0
+
+    if command == "test_channel":
+        print("the channel test needs a running Copper EQ window")
+        return 1
+
     if command == "ab":
         print("A/B comparison needs a running Copper EQ window (the slots live in the GUI)")
         return 1
@@ -274,6 +288,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--device", metavar="NAME", help="route the equalizer to this output device and exit"
+    )
+    parser.add_argument(
+        "--layout",
+        choices=("2.0", "5.1", "auto"),
+        metavar="2.0|5.1|auto",
+        help="set the channel layout of the running equalizer and exit",
+    )
+    parser.add_argument(
+        "--test-channel",
+        choices=("FL", "FR", "FC", "LFE", "RL", "RR", "stop"),
+        metavar="FL|FR|FC|LFE|RL|RR|stop",
+        help="play a pink-noise test on one 5.1 speaker (stop ends it) and exit",
     )
     parser.add_argument(
         "--status",

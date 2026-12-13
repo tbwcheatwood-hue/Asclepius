@@ -21,7 +21,7 @@ from copper_eq.presets import (
 
 def test_library_covers_every_category_in_order() -> None:
     names = [spec.name for spec in FACTORY_PRESETS]
-    assert len(names) == len(set(names)) == 17
+    assert len(names) == len(set(names)) == 23
     categories = [spec.category for spec in FACTORY_PRESETS]
     assert set(categories) == set(FACTORY_CATEGORIES)
     counts = {
@@ -32,6 +32,7 @@ def test_library_covers_every_category_in_order() -> None:
         "Reference & Utility": 5,
         "Music": 7,
         "Gaming & Cinema": 3,
+        "5.1 Home Theater": 6,
         "Voice & Hardware": 2,
     }
     for spec in FACTORY_PRESETS:
@@ -101,7 +102,7 @@ def test_library_lists_built_in_presets_first(manager: PresetManager) -> None:
     rows = manager.library()
     assert [row.name for row in rows][:2] == ["Anti-Fatigue / Warm", "Flat"]
     assert rows[-1].name == "Mine"
-    assert [row.factory for row in rows] == [True] * 17 + [False]
+    assert [row.factory for row in rows] == [True] * len(FACTORY_PRESETS) + [False]
 
 
 def test_library_filters_by_category_and_query(manager: PresetManager) -> None:
@@ -200,7 +201,7 @@ def test_drawer_filters_searches_and_emits_pin(qapp, paths) -> None:
             for row in manager.library()
         ]
     )
-    assert drawer.library.count() == 17
+    assert drawer.library.count() == len(FACTORY_PRESETS)
 
     drawer.library_filter.setCurrentText("Music")
     assert drawer.library.count() == 7
