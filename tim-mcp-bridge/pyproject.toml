@@ -18,5 +18,8 @@ tim-mcp-bridge = "bridge.server:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+bridge = ["tools/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,140 @@
+[
+  {
+    "name": "git_status",
+    "module": "git_tools",
+    "tier": "read",
+    "description": "Return branch, ahead/behind counts and staged, unstaged and untracked files."
+  },
+  {
+    "name": "git_diff",
+    "module": "git_tools",
+    "tier": "read",
+    "description": "Return a unified git diff, optionally cached/staged and limited to one path."
+  },
+  {
+    "name": "git_log",
+    "module": "git_tools",
+    "tier": "read",
+    "description": "Return compact recent commits with hash, author, date and subject."
+  },
+  {
+    "name": "git_blame",
+    "module": "git_tools",
+    "tier": "read",
+    "description": "Return line-scoped blame entries for a file inside a git repository."
+  },
+  {
+    "name": "git_branch_create",
+    "module": "git_tools",
+    "tier": "write",
+    "description": "Create a git branch, optionally checking it out immediately."
+  },
+  {
+    "name": "git_worktree_add",
+    "module": "git_tools",
+    "tier": "write",
+    "description": "Add a git worktree at a path inside the workspace, optionally on a new branch."
+  },
+  {
+    "name": "git_worktree_remove",
+    "module": "git_tools",
+    "tier": "write",
+    "description": "Remove a registered git worktree whose path stays inside the workspace."
+  },
+  {
+    "name": "git_stage_and_commit",
+    "module": "git_tools",
+    "tier": "write",
+    "description": "Stage explicit paths only (never add -A) and create a commit."
+  },
+  {
+    "name": "run_pytest",
+    "module": "exec_tools",
+    "tier": "exec",
+    "description": "Run pytest on a workspace target and return parsed counts and compact tracebacks."
+  },
+  {
+    "name": "run_linter",
+    "module": "exec_tools",
+    "tier": "exec",
+    "description": "Run ruff, flake8 or eslint on a workspace path and return structured diagnostics."
+  },
+  {
+    "name": "run_allowlisted_cmd",
+    "module": "exec_tools",
+    "tier": "exec",
+    "description": "Run an allowlisted binary with shell=False, a timeout and capped output."
+  },
+  {
+    "name": "ripgrep_search",
+    "module": "code_intel",
+    "tier": "read",
+    "description": "Search workspace text with ripgrep, falling back to pure-Python regex search."
+  },
+  {
+    "name": "ast_outline",
+    "module": "code_intel",
+    "tier": "read",
+    "description": "Outline classes, functions and methods in Python, JS/TS or HTML files."
+  },
+  {
+    "name": "patch_file",
+    "module": "code_intel",
+    "tier": "write",
+    "description": "Atomically replace an inclusive line range in a workspace file."
+  },
+  {
+    "name": "gpu_telemetry",
+    "module": "sys_tools",
+    "tier": "read",
+    "description": "Read GPU name, VRAM use, utilization, temperature and compute PIDs via nvidia-smi."
+  },
+  {
+    "name": "tailscale_status",
+    "module": "sys_tools",
+    "tier": "read",
+    "description": "Read the local Tailscale node and peer list from tailscale status --json."
+  },
+  {
+    "name": "port_and_process_check",
+    "module": "sys_tools",
+    "tier": "read",
+    "description": "Check whether a local TCP port is bound and report the listening PID/process."
+  },
+  {
+    "name": "list_local_models",
+    "module": "swarm_tools",
+    "tier": "read",
+    "description": "List loaded model IDs from an OpenAI-compatible local/LAN/Tailscale server."
+  },
+  {
+    "name": "delegate_to_worker",
+    "module": "swarm_tools",
+    "tier": "exec",
+    "description": "Send a bounded chat completion request to a local/LAN/Tailscale worker."
+  },
+  {
+    "name": "memory_search",
+    "module": "data_web_tools",
+    "tier": "read",
+    "description": "Search persistent shared project memory records by key/value text."
+  },
+  {
+    "name": "sqlite_query",
+    "module": "data_web_tools",
+    "tier": "read",
+    "description": "Run a single read-only SELECT/PRAGMA/EXPLAIN query against a workspace SQLite file."
+  },
+  {
+    "name": "fetch_url_markdown",
+    "module": "data_web_tools",
+    "tier": "read",
+    "description": "Fetch an HTTP(S) page and return clean Markdown, capped to max_chars."
+  },
+  {
+    "name": "memory_upsert",
+    "module": "data_web_tools",
+    "tier": "write",
+    "description": "Create or update one persistent shared memory record by key."
+  }
+]

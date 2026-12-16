@@ -9,14 +9,17 @@ to SELECT, PRAGMA and EXPLAIN.
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
 import re
+import socket
 import sqlite3
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -25,6 +28,7 @@ from ._common import ToolError, ok, resolve_workspace_path, tool, workspace_root
 
 _MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024
 _ALLOWED_SQL_KEYWORDS = frozenset({"select", "pragma", "explain"})
+_TAGS_TABLE = "memory_record_tags"
 _DANGEROUS_SQL_RE = re.compile(
     r"\b(insert|update|delete|drop|alter|create|replace|attach|detach|vacuum|"
     r"reindex|trigger|begin|commit|rollback|savepoint|release)\b",
@@ -76,11 +80,12 @@ def _memory_db_path() -> Path:
 
 
 def _load_memory_api() -> tuple[Any, Any, Any, Any]:
-    """Import the IDE server's Database/MemoryStore without touching its files."""
-    candidates = [
-        workspace_root() / "src",
-        Path(__file__).resolve().parents[4] / "src",
-    ]
+    """Import the trusted IDE server memory API without loading workspace code."""
+    candidates: list[Path] = []
+    override = os.environ.get("BRIDGE_IDE_SRC", "").strip()
+    if override:
+        candidates.append(Path(override).expanduser())
+    candidates.append(Path(__file__).resolve().parents[4] / "src")
     for candidate in candidates:
         if candidate.is_dir():
             text = str(candidate)
@@ -126,6 +131,11 @@ def memory_search(query: str = "", limit: int = 10) -> dict[str, Any]:
     try:
         store = MemoryStore(Database(db_path))
         records = store.search(query=text, namespace="all", limit=bounded)
+        tags_map = _read_tags(db_path, records)
+        for record in records:
+            marker = (record.get("namespace"), record.get("key"))
+            if marker in tags_map:
+                record["tags"] = tags_map[marker]
     except Exception as exc:  # noqa: BLE001 - reported, not hidden
         raise ToolError(
             f"memory search failed: {exc.__class__.__name__}: {exc}", "MEMORY_ERROR"
@@ -191,6 +201,7 @@ def memory_upsert(key: str, value: str, tags: list[str] | None = None) -> dict[s
             )
             _, record = store.approve(proposal_id=proposal["id"], actor="bridge-tool")
             created, updated = True, False
+        _write_tags(db_path, namespace, clean_key, clean_tags)
     except Exception as exc:  # noqa: BLE001 - reported, not hidden
         raise ToolError(
             f"memory upsert failed: {exc.__class__.__name__}: {exc}", "MEMORY_ERROR"
@@ -207,6 +218,71 @@ def memory_upsert(key: str, value: str, tags: list[str] | None = None) -> dict[s
             "db_path": str(db_path),
         }
     )
+
+
+def _write_tags(db_path: Path, namespace: str, key: str, tags: list[str]) -> None:
+    """Persist optional memory tags beside the IDE memory tables."""
+    connection = sqlite3.connect(str(db_path), timeout=5.0)
+    try:
+        connection.execute(
+            f"CREATE TABLE IF NOT EXISTS {_TAGS_TABLE} ("
+            "namespace TEXT NOT NULL, key TEXT NOT NULL, tags TEXT NOT NULL, "
+            "updated_at TEXT NOT NULL, PRIMARY KEY (namespace, key))"
+        )
+        connection.execute(
+            f"INSERT INTO {_TAGS_TABLE} (namespace, key, tags, updated_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT(namespace, key) DO UPDATE SET "
+            "tags = excluded.tags, updated_at = excluded.updated_at",
+            (
+                namespace,
+                key,
+                json.dumps(tags, ensure_ascii=False),
+                datetime.now(UTC).isoformat(timespec="milliseconds"),
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _read_tags(db_path: Path, records: list[dict[str, Any]]) -> dict[tuple[Any, Any], list[str]]:
+    """Read persisted tags for the returned memory records, if the table exists."""
+    markers = {
+        (record.get("namespace"), record.get("key"))
+        for record in records
+        if isinstance(record, dict)
+    }
+    if not markers or not db_path.is_file():
+        return {}
+    connection: sqlite3.Connection | None = None
+    try:
+        encoded = urllib.parse.quote(str(db_path), safe="/")
+        connection = sqlite3.connect(f"file:{encoded}?mode=ro", uri=True, timeout=5.0)
+        table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (_TAGS_TABLE,),
+        ).fetchone()
+        if table is None:
+            return {}
+        result: dict[tuple[Any, Any], list[str]] = {}
+        for namespace, key in markers:
+            row = connection.execute(
+                f"SELECT tags FROM {_TAGS_TABLE} WHERE namespace = ? AND key = ?",
+                (namespace, key),
+            ).fetchone()
+            if row is None:
+                continue
+            try:
+                parsed = json.loads(row[0])
+            except (TypeError, ValueError):
+                parsed = []
+            result[(namespace, key)] = [str(item) for item in parsed] if isinstance(parsed, list) else []
+        return result
+    except sqlite3.Error:
+        return {}
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 # -- read-only sqlite --------------------------------------------------------
@@ -227,6 +303,53 @@ def _strip_leading_sql_comments(sql: str) -> str:
     return text
 
 
+def _sanitize_sql(text: str) -> str:
+    """Blank out SQL literals, quoted identifiers and comments for keyword checks."""
+    parts: list[str] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        ch = text[index]
+        if ch in {"'", '"'}:
+            quote = ch
+            index += 1
+            while index < length:
+                if text[index] == quote:
+                    if index + 1 < length and text[index + 1] == quote:
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                index += 1
+            parts.append(" ")
+            continue
+        if ch == "`":
+            index += 1
+            while index < length and text[index] != "`":
+                index += 1
+            index = min(length, index + 1)
+            parts.append(" ")
+            continue
+        if ch == "[":
+            end = text.find("]", index + 1)
+            index = length if end == -1 else end + 1
+            parts.append(" ")
+            continue
+        if ch == "-" and index + 1 < length and text[index + 1] == "-":
+            end = text.find("\n", index + 2)
+            index = length if end == -1 else end
+            parts.append(" ")
+            continue
+        if ch == "/" and index + 1 < length and text[index + 1] == "*":
+            end = text.find("*/", index + 2)
+            index = length if end == -1 else end + 2
+            parts.append(" ")
+            continue
+        parts.append(ch)
+        index += 1
+    return "".join(parts)
+
+
 def _validate_readonly_sql(sql: str) -> str:
     if not isinstance(sql, str) or not sql.strip():
         raise ToolError("sql must not be empty", "SQL_DENIED")
@@ -235,11 +358,12 @@ def _validate_readonly_sql(sql: str) -> str:
     text = _strip_leading_sql_comments(sql)
     if not text:
         raise ToolError("sql must not be empty", "SQL_DENIED")
-    if text.endswith(";"):
-        text = text[:-1].rstrip()
-    if ";" in text:
+    check = _sanitize_sql(text).strip()
+    if check.endswith(";"):
+        check = check[:-1].rstrip()
+    if ";" in check:
         raise ToolError("only one SQL statement is allowed", "SQL_DENIED")
-    match = re.match(r"^([A-Za-z]+)\b", text)
+    match = re.match(r"^([A-Za-z]+)\b", check)
     if match is None:
         raise ToolError("sql must start with SELECT, PRAGMA or EXPLAIN", "SQL_DENIED")
     keyword = match.group(1).lower()
@@ -247,12 +371,12 @@ def _validate_readonly_sql(sql: str) -> str:
         raise ToolError(
             "only SELECT, PRAGMA and EXPLAIN statements are allowed", "SQL_DENIED"
         )
-    if keyword == "pragma" and ("=" in text or "writable_schema" in text.lower()):
+    if keyword == "pragma" and ("=" in check or "writable_schema" in check.lower()):
         raise ToolError("PRAGMA assignments are not allowed", "SQL_DENIED")
-    if _DANGEROUS_SQL_RE.search(text) or "writable_schema" in text.lower():
+    if _DANGEROUS_SQL_RE.search(check) or "writable_schema" in check.lower():
         raise ToolError("SQL contains a forbidden write statement", "SQL_DENIED")
     if keyword == "explain":
-        inner = text[len(match.group(0)) :].lstrip()
+        inner = check[len(match.group(0)) :].lstrip()
         inner_match = re.match(r"^([A-Za-z]+)\b", inner)
         if inner_match is not None and inner_match.group(1).lower() not in {
             "select",
@@ -333,6 +457,34 @@ def sqlite_query(
 
 
 # -- URL to Markdown ---------------------------------------------------------
+_FETCH_BLOCKED_HOSTS = frozenset(
+    {"metadata", "metadata.google.internal", "instance-data.ec2.internal"}
+)
+
+
+def _validate_fetch_host(host: str) -> None:
+    """Refuse cloud metadata/link-local targets without extra DNS lookups."""
+    text = (host or "").strip().strip("[]").lower()
+    if not text:
+        raise ToolError("URL has no host", "INVALID_URL")
+    if text in _FETCH_BLOCKED_HOSTS:
+        raise ToolError(f"SSRF refusal: blocked host {text!r}", "SSRF_REFUSED")
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return
+    if (
+        address.is_unspecified
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+    ):
+        raise ToolError(
+            f"SSRF refusal: blocked address {address}",
+            "SSRF_REFUSED",
+        )
+
+
 class _MarkdownExtractor(HTMLParser):
     """Small dependency-free HTML -> Markdown converter for readable pages."""
 
@@ -457,6 +609,7 @@ def fetch_url_markdown(
     parsed = urllib.parse.urlsplit(raw_url)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
         raise ToolError("only http(s) URLs with a host are allowed", "INVALID_URL")
+    _validate_fetch_host(parsed.hostname or "")
     try:
         budget = max(1.0, min(float(timeout_sec or 15), 60.0))
     except (TypeError, ValueError) as exc:

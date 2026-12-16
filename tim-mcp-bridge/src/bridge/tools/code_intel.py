@@ -19,6 +19,7 @@ from ._common import (
     current_policy,
     ok,
     relative_to_workspace,
+    require_write_scope,
     resolve_workspace_path,
     run_command,
     tool,
@@ -631,6 +632,7 @@ def patch_file(
     target = resolve_workspace_path(file_path, must_exist=True)
     if not target.is_file():
         raise ToolError(f"not a file: {relative_to_workspace(target)}", "NOT_A_FILE")
+    require_write_scope(target)
     rel = relative_to_workspace(target)
     try:
         old_text = target.read_text(encoding="utf-8")

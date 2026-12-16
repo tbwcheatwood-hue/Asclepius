@@ -110,7 +110,9 @@ Write/execute (need `approve=true` **and** `BRIDGE_READ_ONLY=false`):
 ## Modular tool suites
 
 The tools in `src/bridge/tools/` share one response envelope (`ok`, `data`,
-`error`, `truncated`, `duration_ms`) and an explicit permission tier. Tools in
+`error`, `truncated`, `duration_ms`) and an explicit permission tier.
+`src/bridge/tools/manifest.json` is the single source of truth for tool names,
+modules, tiers and descriptions; the bridge and IDE server both load it. Tools in
 the `write` and `exec` tiers are not registered on the remote read-only surface
 and are blocked by write-mode (`BRIDGE_READ_ONLY`) on the stdio and IDE
 surfaces.

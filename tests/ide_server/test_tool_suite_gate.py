@@ -6,9 +6,10 @@ import json
 
 import pytest
 
-from conftest import unlock
+from conftest import REPO_ROOT, unlock
 from ide_server.actions import (
     READ_ONLY_MODULAR_TOOLS,
+    TOOL_MANIFEST_PATH,
     TOOL_TIERS,
     WRITE_MODULAR_TOOLS,
     authorize_tool_call,
@@ -18,6 +19,13 @@ from ide_server.bridge import ALLOWED_TOOLS, MCPBridge, READ_ONLY_TOOLS, WRITE_T
 from ide_server.db import Database
 from ide_server.errors import PolicyError
 from ide_server.security import is_allowed_local_ip, ssrf_host_allowed
+
+
+def test_tool_tiers_come_from_the_shared_bridge_manifest():
+    manifest_path = REPO_ROOT / "tim-mcp-bridge" / "src" / "bridge" / "tools" / "manifest.json"
+    assert TOOL_MANIFEST_PATH == manifest_path
+    entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert TOOL_TIERS == {entry["name"]: entry["tier"] for entry in entries}
 
 
 def test_every_modular_tool_is_in_the_ide_allowlist_and_tiered():

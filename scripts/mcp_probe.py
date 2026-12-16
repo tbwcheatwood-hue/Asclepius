@@ -108,25 +108,27 @@ async def main(argv: list[str]) -> int:
                 listing = await session.list_tools()
                 names = [tool.name for tool in listing.tools]
                 _ok(f"tools/list: {len(names)} tools")
+                tiers = _manifest_tiers()
+                legacy_write = {
+                    "ide_write_file",
+                    "ide_run_task",
+                    "ide_start_server",
+                    "ide_stop_server",
+                }
                 for tool in listing.tools:
                     schema = _field(tool, "input_schema", "inputSchema") or {}
                     props = sorted((schema.get("properties") or {}).keys())
-                    flag = "write" if tool.name in {
-                        "ide_write_file",
-                        "ide_run_task",
-                        "ide_start_server",
-                        "ide_stop_server",
-                        "git_branch_create",
-                        "git_worktree_add",
-                        "git_worktree_remove",
-                        "git_stage_and_commit",
-                        "run_pytest",
-                        "run_linter",
-                        "run_allowlisted_cmd",
-                        "patch_file",
-                        "delegate_to_worker",
-                        "memory_upsert",
-                    } else "read"
+                    tier = tiers.get(tool.name)
+                    if tier is not None:
+                        flag = "write" if tier in {"write", "exec"} else "read"
+                    elif tool.name in legacy_write:
+                        flag = "write"
+                    else:
+                        annotations = _field(tool, "annotations") or None
+                        read_only_hint = _field(
+                            annotations, "read_only_hint", "readOnlyHint"
+                        ) if annotations is not None else None
+                        flag = "write" if read_only_hint is False else "read"
                     print(f"         {tool.name:<22} [{flag}] args={props or '-'}")
 
                 failures = 0
@@ -162,6 +164,22 @@ async def main(argv: list[str]) -> int:
     except Exception as exc:  # noqa: BLE001 - reported, not hidden
         print(f"[FAIL] could not start/complete MCP session: {exc.__class__.__name__}: {exc}")
         return 2
+
+
+def _manifest_tiers() -> dict[str, str]:
+    """Read the shared bridge tool-tier manifest (single source of truth)."""
+    manifestPath = BRIDGE / "src" / "bridge" / "tools" / "manifest.json"
+    try:
+        entries = json.loads(manifestPath.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(entries, list):
+        return {}
+    tiers: dict[str, str] = {}
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str) and isinstance(entry.get("tier"), str):
+            tiers[entry["name"]] = entry["tier"]
+    return tiers
 
 
 def _field(obj, *names):

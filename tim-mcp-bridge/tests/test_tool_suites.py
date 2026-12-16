@@ -181,7 +181,9 @@ def test_manifest_covers_every_required_tool_and_tier():
         "memory_upsert": "write",
     }
     assert TOOL_TIERS == expected
+    manifest_path = Path(__file__).resolve().parents[1] / "src" / "bridge" / "tools" / "manifest.json"
     manifest = get_tool_manifest()
+    assert manifest == json.loads(manifest_path.read_text(encoding="utf-8"))
     assert len(manifest) == 23
     assert {item["name"] for item in manifest} == set(expected)
     for item in manifest:
@@ -240,11 +242,9 @@ def test_kill_switch_blocks_every_tool(root: Path, monkeypatch: pytest.MonkeyPat
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("BRIDGE_KILL_SWITCH", "true")
     for spec in TOOL_SPECS:
-        result = spec.fn() if spec.name in {"gpu_telemetry", "tailscale_status"} else None
-        if result is None:
-            continue
-        assert result["ok"] is False
-        assert "kill switch" in (result["error"] or "").lower()
+        result = spec.fn()
+        assert result["ok"] is False, spec.name
+        assert "kill switch" in (result["error"] or "").lower(), spec.name
 
 
 # -- git tools ---------------------------------------------------------------
@@ -362,6 +362,28 @@ def test_patch_file_atomic_and_bounds(unlocked: Path):
     assert code_intel.patch_file("app/main.py", 0, 1, "x")["ok"] is False
     assert code_intel.patch_file("app/main.py", 2, 999, "x")["ok"] is False
     assert code_intel.patch_file("../outside.txt", 1, 1, "x")["ok"] is False
+
+
+def test_write_allow_scope_and_protected_dirs(unlocked: Path, monkeypatch: pytest.MonkeyPatch):
+    other = unlocked / "other"
+    other.mkdir()
+    (other / "b.txt").write_text("b\n", encoding="utf-8")
+    monkeypatch.setenv("BRIDGE_WRITE_ALLOW", "app")
+    allowed = code_intel.patch_file("app/main.py", 1, 1, "# changed\n")
+    assert allowed["ok"] is True, allowed
+    blocked = code_intel.patch_file("other/b.txt", 1, 1, "changed\n")
+    assert blocked["ok"] is False
+    assert "limited to" in (blocked["error"] or "")
+    assert (other / "b.txt").read_text(encoding="utf-8") == "b\n"
+
+    monkeypatch.delenv("BRIDGE_WRITE_ALLOW")
+    git_dir = unlocked / ".git"
+    git_dir.mkdir()
+    (git_dir / "config").write_text("[core]\n", encoding="utf-8")
+    protected = code_intel.patch_file(".git/config", 1, 1, "bad\n")
+    assert protected["ok"] is False
+    assert "protected" in (protected["error"] or "")
+    assert (git_dir / "config").read_text(encoding="utf-8") == "[core]\n"
 
 
 def test_patch_file_deletes_line_range(unlocked: Path):
@@ -673,7 +695,17 @@ def test_memory_upsert_and_search(unlocked: Path, monkeypatch: pytest.MonkeyPatc
     found = data_web_tools.memory_search("project", limit=5)
     assert found["ok"] is True, found
     assert found["data"]["available"] is True
-    assert any(record["key"] == "project.note" and record["value"] == "second" for record in found["data"]["records"])
+    match = next(record for record in found["data"]["records"] if record["key"] == "project.note")
+    assert match["value"] == "second"
+    assert match.get("tags") == []
+
+    tagged = data_web_tools.memory_upsert("project.note", "third", tags=["alpha", "beta"])
+    assert tagged["ok"] is True, tagged
+    found_tags = data_web_tools.memory_search("project", limit=5)
+    match = next(
+        record for record in found_tags["data"]["records"] if record["key"] == "project.note"
+    )
+    assert match.get("tags") == ["alpha", "beta"]
 
 
 def test_sqlite_query_allows_select_and_blocks_writes(unlocked: Path):
@@ -699,9 +731,22 @@ def test_sqlite_query_allows_select_and_blocks_writes(unlocked: Path):
         "SELECT 1; DROP TABLE items",
         "PRAGMA journal_mode = WAL",
         "-- comment\nDELETE FROM items",
+        "PRAGMA writable_schema = ON",
     ):
         blocked = data_web_tools.sqlite_query("app/test.db", sql)
         assert blocked["ok"] is False, sql
+
+    literal = data_web_tools.sqlite_query(
+        "app/test.db",
+        "SELECT 'update' AS word, ';' AS mark -- delete is only a comment\n",
+    )
+    assert literal["ok"] is True, literal
+    assert literal["data"]["rows"] == [{"word": "update", "mark": ";"}]
+    matched = data_web_tools.sqlite_query(
+        "app/test.db", "SELECT name FROM items WHERE name LIKE '%alpha%' -- update delete\n"
+    )
+    assert matched["ok"] is True, matched
+    assert matched["data"]["rows"] == [{"name": "alpha"}]
 
     escaped = data_web_tools.sqlite_query("../outside.db", "SELECT 1")
     assert escaped["ok"] is False
@@ -746,9 +791,10 @@ def test_fetch_url_markdown_cleans_html(unlocked: Path, http_server: HTTPServer)
     assert len(capped["data"]["markdown"]) <= 10
 
     assert data_web_tools.fetch_url_markdown("file:///etc/passwd")["ok"] is False
+    assert data_web_tools.fetch_url_markdown("http://169.254.169.254/latest/meta-data")["ok"] is False
 
 
-def test_audit_trail_records_allow_and_deny(unlocked: Path):
+def test_audit_trail_records_allow_and_deny_once(unlocked: Path):
     root = unlocked
     # Allow
     ok_result = sys_tools.port_and_process_check(1)
@@ -757,12 +803,16 @@ def test_audit_trail_records_allow_and_deny(unlocked: Path):
     lines = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
     assert any(item["tool"] == "port_and_process_check" and item["verdict"] == "ALLOW" for item in lines)
 
-    # Deny (read-only context override)
+    # Deny (read-only context override) writes exactly one DENY record.
     with tool_policy(root=root, read_only=True, kill_switch=False, data_dir=root / "data"):
         denied = code_intel.patch_file("app/main.py", 1, 1, "x\n")
     assert denied["ok"] is False
     lines = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
-    assert any(
-        item["tool"] == "patch_file" and item["verdict"] == "DENY" and item["details"].get("code") == "READ_ONLY"
+    denials = [
+        item
         for item in lines
-    )
+        if item["tool"] == "patch_file"
+        and item["verdict"] == "DENY"
+        and item["details"].get("code") == "READ_ONLY"
+    ]
+    assert len(denials) == 1

@@ -31,6 +31,17 @@ MAX_OUTPUT_CHARS = 20_000
 DEFAULT_TIMEOUT_SEC = 60
 
 _PROTECTED_FILES = frozenset({".env", "bridge_oauth.json"})
+_PROTECTED_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+    }
+)
 _PROTECTED_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
 _CHILD_ENV_KEYS = (
     "PATH",
@@ -65,6 +76,7 @@ class ToolPolicy:
     read_only: bool = True
     kill_switch: bool = False
     data_dir: Path | None = None
+    write_allow: tuple[str, ...] | None = None
 
     @property
     def audit_path(self) -> Path:
@@ -94,11 +106,16 @@ def _default_root() -> Path:
 def policy_from_env() -> ToolPolicy:
     root = _default_root()
     data_dir = os.environ.get("BRIDGE_DATA_DIR")
+    raw_allow = os.environ.get("BRIDGE_WRITE_ALLOW")
+    write_allow = None
+    if raw_allow is not None and raw_allow.strip():
+        write_allow = tuple(part.strip() for part in raw_allow.split(",") if part.strip())
     return ToolPolicy(
         root=root,
         read_only=_truthy(os.environ.get("BRIDGE_READ_ONLY"), True),
         kill_switch=_truthy(os.environ.get("BRIDGE_KILL_SWITCH"), False),
         data_dir=Path(data_dir).expanduser().resolve() if data_dir else root / "data",
+        write_allow=write_allow,
     )
 
 
@@ -114,6 +131,7 @@ def tool_policy(
     read_only: bool | None = None,
     kill_switch: bool | None = None,
     data_dir: Path | str | None = None,
+    write_allow: tuple[str, ...] | None = None,
 ) -> Iterator[ToolPolicy]:
     """Temporarily bind the policy used by tools (used by server registration)."""
     base = current_policy()
@@ -122,6 +140,7 @@ def tool_policy(
         read_only=base.read_only if read_only is None else bool(read_only),
         kill_switch=base.kill_switch if kill_switch is None else bool(kill_switch),
         data_dir=Path(data_dir).expanduser().resolve() if data_dir is not None else base.data_dir,
+        write_allow=base.write_allow if write_allow is None else tuple(write_allow),
     )
     token = _ACTIVE_POLICY.set(policy)
     try:
@@ -189,13 +208,30 @@ def guard_tool(tier: str, tool: str) -> None:
         raise ToolError(f"unknown permission tier: {tier}", "INVALID_TIER")
     policy = current_policy()
     if policy.kill_switch:
-        record_audit(tool, tier, "DENY", {"code": "KILL_SWITCH"})
         raise ToolError("bridge kill switch is engaged; nothing was run", "KILL_SWITCH")
     if tier in {"write", "exec"} and policy.read_only:
-        record_audit(tool, tier, "DENY", {"code": "READ_ONLY"})
         raise ToolError(
             "the bridge is in read-only mode; start it with BRIDGE_READ_ONLY=false to write or execute",
             "READ_ONLY",
+        )
+
+
+def require_write_scope(path: Path) -> None:
+    """Enforce BRIDGE_WRITE_ALLOW on a write target when a scope is configured."""
+    policy = current_policy()
+    if not policy.write_allow:
+        return
+    root = policy.root.expanduser().resolve()
+    try:
+        rel = path.resolve().relative_to(root)
+    except (OSError, ValueError) as exc:
+        raise ToolError("path escapes the workspace root", "PATH_DENIED") from exc
+    if not rel.parts:
+        raise ToolError("refusing to write the workspace root", "WRITE_SCOPE")
+    if rel.parts[0] not in policy.write_allow:
+        raise ToolError(
+            "writes are limited to: " + ", ".join(policy.write_allow),
+            "WRITE_SCOPE",
         )
 
 
@@ -279,6 +315,10 @@ def resolve_workspace_path(
         raise ToolError("path escapes the workspace root", "PATH_DENIED")
     rel = resolved.relative_to(root).parts
     if rel:
+        if any(part.lower() in _PROTECTED_DIRS for part in rel):
+            raise ToolError(
+                "path is protected (VCS, dependency or build directory)", "PATH_DENIED"
+            )
         name = rel[-1].lower()
         if name in _PROTECTED_FILES or name.endswith(_PROTECTED_SUFFIXES):
             raise ToolError("path is protected (secret or key material)", "PATH_DENIED")
@@ -395,6 +435,7 @@ __all__ = [
     "policy_from_env",
     "record_audit",
     "relative_to_workspace",
+    "require_write_scope",
     "resolve_workspace_path",
     "run_command",
     "tool",

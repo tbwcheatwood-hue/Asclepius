@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 import sqlite3
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from .audit import AuditLog
@@ -25,33 +27,49 @@ ALLOWED_ACTIONS: dict[str, str] = {
 }
 MAX_CANONICAL_ARGS = 4096
 
-# Permission tiers for the modular bridge tool suites. Write and exec tools are
+# Single source of truth for modular bridge tool tiers. Write and exec tools are
 # blocked while Read-Only Mode is on (or the Kill Switch is engaged).
-TOOL_TIERS: dict[str, str] = {
-    "git_status": "read",
-    "git_diff": "read",
-    "git_log": "read",
-    "git_blame": "read",
-    "git_branch_create": "write",
-    "git_worktree_add": "write",
-    "git_worktree_remove": "write",
-    "git_stage_and_commit": "write",
-    "run_pytest": "exec",
-    "run_linter": "exec",
-    "run_allowlisted_cmd": "exec",
-    "ripgrep_search": "read",
-    "ast_outline": "read",
-    "patch_file": "write",
-    "gpu_telemetry": "read",
-    "tailscale_status": "read",
-    "port_and_process_check": "read",
-    "list_local_models": "read",
-    "delegate_to_worker": "exec",
-    "memory_search": "read",
-    "sqlite_query": "read",
-    "fetch_url_markdown": "read",
-    "memory_upsert": "write",
-}
+def _default_tool_manifest_path() -> Path:
+    override = os.environ.get("BRIDGE_TOOL_MANIFEST", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return (
+        Path(__file__).resolve().parents[2]
+        / "tim-mcp-bridge"
+        / "src"
+        / "bridge"
+        / "tools"
+        / "manifest.json"
+    )
+
+
+TOOL_MANIFEST_PATH = _default_tool_manifest_path()
+_TIER_NAMES = frozenset({"read", "write", "exec"})
+
+
+def _load_tool_tiers(path: Path | None = None) -> dict[str, str]:
+    manifest = path or TOOL_MANIFEST_PATH
+    try:
+        entries = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot load shared tool manifest {manifest}: {exc}") from exc
+    if not isinstance(entries, list) or not entries:
+        raise RuntimeError(f"shared tool manifest {manifest} must be a non-empty JSON list")
+    tiers: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise RuntimeError(f"invalid shared tool manifest entry: {entry!r}")
+        name = str(entry.get("name") or "")
+        tier = str(entry.get("tier") or "")
+        if not name or name in tiers:
+            raise RuntimeError(f"duplicate or empty tool name in shared manifest: {name!r}")
+        if tier not in _TIER_NAMES:
+            raise RuntimeError(f"invalid tier for {name} in shared manifest: {tier!r}")
+        tiers[name] = tier
+    return tiers
+
+
+TOOL_TIERS: dict[str, str] = _load_tool_tiers()
 WRITE_TIERS = frozenset({"write", "exec"})
 LEGACY_WRITE_TOOLS = frozenset(
     {"ide_write_file", "ide_run_task", "ide_start_server", "ide_stop_server"}
@@ -503,4 +521,13 @@ class ActionGate:
         return int(row["n"]) if row else 0
 
 
-__all__ = ["ALLOWED_ACTIONS", "ActionGate", "arguments_hash", "token_hash"]
+__all__ = [
+    "ALLOWED_ACTIONS",
+    "ActionGate",
+    "TOOL_MANIFEST_PATH",
+    "TOOL_TIERS",
+    "arguments_hash",
+    "authorize_tool_call",
+    "token_hash",
+    "tool_tier",
+]

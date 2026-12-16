@@ -16,9 +16,11 @@ from ._common import (
     ToolError,
     ok,
     relative_to_workspace,
+    require_write_scope,
     resolve_workspace_path,
     run_command,
     tool,
+    workspace_root,
 )
 
 GIT_TIMEOUT_SEC = 25
@@ -372,6 +374,8 @@ def git_branch_create(
 ) -> dict[str, Any]:
     """Create a git branch, optionally checking it out immediately."""
     repo = _resolve_repo(repo_path)
+    if repo.resolve() != workspace_root().expanduser().resolve():
+        require_write_scope(repo)
     name = _validate_branch_name(repo, branch_name)
     if checkout:
         _run_git(repo, ["checkout", "-b", name])
@@ -400,6 +404,7 @@ def git_worktree_add(
         raise ToolError("worktree_path is required", "INVALID_PATH")
     name = _validate_branch_name(repo, branch_name)
     target = resolve_workspace_path(worktree_path, must_exist=False, allow_root=False)
+    require_write_scope(target)
     if target.exists():
         raise ToolError(
             f"worktree path already exists: {relative_to_workspace(target)}", "ALREADY_EXISTS"
@@ -429,6 +434,7 @@ def git_worktree_remove(
     if not str(worktree_path or "").strip():
         raise ToolError("worktree_path is required", "INVALID_PATH")
     target = resolve_workspace_path(worktree_path, must_exist=False, allow_root=False)
+    require_write_scope(target)
     args = ["worktree", "remove"]
     if force:
         args.append("--force")
@@ -466,6 +472,7 @@ def git_stage_and_commit(
             raise ToolError(
                 "refusing to stage the repository root; name explicit paths", "INVALID_PATH"
             )
+        require_write_scope(target)
         rel = _rel_in_repo(repo, target)
         if rel not in rel_paths:
             rel_paths.append(rel)

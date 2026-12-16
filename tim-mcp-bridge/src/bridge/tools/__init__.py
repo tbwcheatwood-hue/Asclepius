@@ -8,7 +8,9 @@ registration entrypoint used by :mod:`bridge.server`.
 from __future__ import annotations
 
 import functools
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 from ..workspace import Workspace
@@ -31,47 +33,65 @@ class ToolSpec:
     description: str
 
 
-def _spec(name: str, fn: Callable[..., Any], tier: str, module: str) -> ToolSpec:
-    return ToolSpec(
-        name=name,
-        fn=fn,
-        tier=tier,
-        module=module,
-        description=(fn.__doc__ or "").strip().splitlines()[0] if fn.__doc__ else "",
-    )
+MANIFEST_PATH = Path(__file__).with_name("manifest.json")
+_TOOL_MODULES: dict[str, Any] = {
+    "git_tools": git_tools,
+    "exec_tools": exec_tools,
+    "code_intel": code_intel,
+    "sys_tools": sys_tools,
+    "swarm_tools": swarm_tools,
+    "data_web_tools": data_web_tools,
+}
 
 
-TOOL_SPECS: tuple[ToolSpec, ...] = (
-    # git suite
-    _spec("git_status", git_tools.git_status, READ_TIER, "git_tools"),
-    _spec("git_diff", git_tools.git_diff, READ_TIER, "git_tools"),
-    _spec("git_log", git_tools.git_log, READ_TIER, "git_tools"),
-    _spec("git_blame", git_tools.git_blame, READ_TIER, "git_tools"),
-    _spec("git_branch_create", git_tools.git_branch_create, WRITE_TIER, "git_tools"),
-    _spec("git_worktree_add", git_tools.git_worktree_add, WRITE_TIER, "git_tools"),
-    _spec("git_worktree_remove", git_tools.git_worktree_remove, WRITE_TIER, "git_tools"),
-    _spec("git_stage_and_commit", git_tools.git_stage_and_commit, WRITE_TIER, "git_tools"),
-    # exec suite
-    _spec("run_pytest", exec_tools.run_pytest, EXEC_TIER, "exec_tools"),
-    _spec("run_linter", exec_tools.run_linter, EXEC_TIER, "exec_tools"),
-    _spec("run_allowlisted_cmd", exec_tools.run_allowlisted_cmd, EXEC_TIER, "exec_tools"),
-    # code intelligence suite
-    _spec("ripgrep_search", code_intel.ripgrep_search, READ_TIER, "code_intel"),
-    _spec("ast_outline", code_intel.ast_outline, READ_TIER, "code_intel"),
-    _spec("patch_file", code_intel.patch_file, WRITE_TIER, "code_intel"),
-    # system suite
-    _spec("gpu_telemetry", sys_tools.gpu_telemetry, READ_TIER, "sys_tools"),
-    _spec("tailscale_status", sys_tools.tailscale_status, READ_TIER, "sys_tools"),
-    _spec("port_and_process_check", sys_tools.port_and_process_check, READ_TIER, "sys_tools"),
-    # swarm suite
-    _spec("list_local_models", swarm_tools.list_local_models, READ_TIER, "swarm_tools"),
-    _spec("delegate_to_worker", swarm_tools.delegate_to_worker, EXEC_TIER, "swarm_tools"),
-    # data / web suite
-    _spec("memory_search", data_web_tools.memory_search, READ_TIER, "data_web_tools"),
-    _spec("sqlite_query", data_web_tools.sqlite_query, READ_TIER, "data_web_tools"),
-    _spec("fetch_url_markdown", data_web_tools.fetch_url_markdown, READ_TIER, "data_web_tools"),
-    _spec("memory_upsert", data_web_tools.memory_upsert, WRITE_TIER, "data_web_tools"),
-)
+def _load_tool_specs() -> tuple[ToolSpec, ...]:
+    """Load the shared manifest and resolve every entry to its decorated function."""
+    try:
+        entries = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot load tool manifest {MANIFEST_PATH}: {exc}") from exc
+    if not isinstance(entries, list) or not entries:
+        raise RuntimeError(f"tool manifest {MANIFEST_PATH} must be a non-empty JSON list")
+    specs: list[ToolSpec] = []
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise RuntimeError(f"invalid tool manifest entry: {entry!r}")
+        name = str(entry.get("name") or "")
+        module_name = str(entry.get("module") or "")
+        tier = str(entry.get("tier") or "")
+        description = str(entry.get("description") or "")
+        if not name or name in seen:
+            raise RuntimeError(f"duplicate or empty tool name in manifest: {name!r}")
+        if tier not in {READ_TIER, WRITE_TIER, EXEC_TIER}:
+            raise RuntimeError(f"invalid tier for {name}: {tier!r}")
+        module = _TOOL_MODULES.get(module_name)
+        if module is None:
+            raise RuntimeError(f"unknown tool module for {name}: {module_name!r}")
+        fn = getattr(module, name, None)
+        if not callable(fn):
+            raise RuntimeError(f"tool {name!r} is not defined in {module_name}")
+        if getattr(fn, "__bridge_tier__", None) != tier:
+            raise RuntimeError(
+                f"manifest tier {tier!r} for {name} does not match @tool tier "
+                f"{getattr(fn, '__bridge_tier__', None)!r}"
+            )
+        if not description:
+            raise RuntimeError(f"tool {name!r} needs a manifest description")
+        seen.add(name)
+        specs.append(
+            ToolSpec(
+                name=name,
+                fn=fn,
+                tier=tier,
+                module=module_name,
+                description=description,
+            )
+        )
+    return tuple(specs)
+
+
+TOOL_SPECS: tuple[ToolSpec, ...] = _load_tool_specs()
 
 TOOL_TIERS: dict[str, str] = {spec.name: spec.tier for spec in TOOL_SPECS}
 READ_TOOL_NAMES: tuple[str, ...] = tuple(
@@ -102,6 +122,7 @@ def _policy_from_workspace(workspace: Workspace) -> ToolPolicy:
         read_only=workspace.read_only,
         kill_switch=workspace.kill_switch,
         data_dir=workspace.data,
+        write_allow=tuple(workspace.write_allow),
     )
 
 
@@ -145,6 +166,7 @@ def register_all_tools(
                     read_only=policy.read_only,
                     kill_switch=policy.kill_switch,
                     data_dir=policy.data_dir,
+                    write_allow=policy.write_allow,
                 ):
                     return tool_spec.fn(*args, **kwargs)
 
@@ -160,6 +182,7 @@ def register_all_tools(
 
 __all__ = [
     "EXEC_TIER",
+    "MANIFEST_PATH",
     "READ_TIER",
     "READ_TOOL_NAMES",
     "SUPPORTED_TOOL_NAMES",
