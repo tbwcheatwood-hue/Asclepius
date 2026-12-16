@@ -77,6 +77,19 @@ class _FakeLocator:
         return self._text
 
 
+class _FakeRoute:
+    def __init__(self, url: str) -> None:
+        self.request = SimpleNamespace(url=url)
+        self.continued = False
+        self.aborted = False
+
+    def continue_(self) -> None:
+        self.continued = True
+
+    def abort(self) -> None:
+        self.aborted = True
+
+
 class _FakePage:
     instances: list["_FakePage"] = []
 
@@ -88,10 +101,14 @@ class _FakePage:
         self.waits: list[int] = []
         self.waited_selector: str | None = None
         self.url: str | None = None
+        self.route_handler: Any = None
         _FakePage.instances.append(self)
 
     def on(self, event: str, callback: Any) -> None:
         self.handlers.setdefault(event, []).append(callback)
+
+    def route(self, pattern: str, handler: Any) -> None:
+        self.route_handler = handler
 
     def goto(self, url: str, **kwargs: Any) -> None:
         self.url = url
@@ -183,6 +200,28 @@ def test_browser_tools_happy_path_with_fake_playwright(
     assert shot["data"]["title"] == "Test Page"
     assert (unlocked / shot["data"]["path"]).is_file()
     assert pages[-1].waited_selector == "#ready"
+    assert pages[-1].route_handler is not None
+
+    for blocked_url in (
+        "http://8.8.8.8/latest",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://example.com/redirected",
+        "file:///etc/passwd",
+    ):
+        route = _FakeRoute(blocked_url)
+        pages[-1].route_handler(route)
+        assert route.aborted is True, blocked_url
+        assert route.continued is False, blocked_url
+    for allowed_url in (
+        "http://127.0.0.1:8765/app.js",
+        "http://192.168.1.20/api",
+        "data:image/png;base64,AA==",
+        "about:blank",
+    ):
+        route = _FakeRoute(allowed_url)
+        pages[-1].route_handler(route)
+        assert route.continued is True, allowed_url
+        assert route.aborted is False, allowed_url
 
     snapshot = browser_tools.browser_dom_snapshot(
         "http://127.0.0.1:8765/page", selector="#main", max_chars=120

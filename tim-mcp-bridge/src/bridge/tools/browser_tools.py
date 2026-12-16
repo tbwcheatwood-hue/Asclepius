@@ -32,6 +32,7 @@ _MAX_ACTIONS = 50
 _MAX_SNAPSHOT_CHARS = 200_000
 _MAX_AUDIT_EVENTS = 100
 _MAX_AUDIT_TEXT = 1000
+_SAFE_NON_NETWORK_SCHEMES = {"about", "blob", "data"}
 
 
 def _load_playwright() -> Any | None:
@@ -68,6 +69,45 @@ def _validate_selector(selector: Any, *, label: str = "selector") -> str:
 
 def _timeout_ms(timeout_sec: int | float, *, default: int = 30, maximum: int = 120) -> int:
     return int(clamp_timeout(timeout_sec, default=default, maximum=maximum) * 1000)
+
+
+def _is_allowed_browser_request(url: Any) -> bool:
+    """Allow only local/mesh HTTP(S) requests and safe in-browser schemes."""
+    if not isinstance(url, str) or not url.strip():
+        return False
+    candidate = url.strip()
+    scheme = urlparse(candidate).scheme.lower()
+    if scheme in _SAFE_NON_NETWORK_SCHEMES:
+        return True
+    if scheme not in {"http", "https"}:
+        return False
+    try:
+        validate_local_mesh_url(candidate)
+    except ToolError:
+        return False
+    return True
+
+
+def _install_local_request_guard(page: Any) -> None:
+    """Block page requests and redirects that resolve to non-local origins."""
+    def handle_route(route: Any) -> None:
+        request = getattr(route, "request", None)
+        url = getattr(request, "url", "") or ""
+        if _is_allowed_browser_request(url):
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route("**/*", handle_route)
+
+
+def _assert_page_origin_allowed(page: Any) -> None:
+    current = getattr(page, "url", None)
+    if isinstance(current, str) and current and not _is_allowed_browser_request(current):
+        raise ToolError(
+            f"SSRF refusal: browser navigated to a non-local origin {current!r}",
+            "SSRF_REFUSED",
+        )
 
 
 def _slug_for_url(url: str) -> str:
@@ -137,7 +177,9 @@ def browser_screenshot(
         browser = playwright.chromium.launch(headless=True)
         try:
             page = browser.new_page(viewport={"width": width, "height": height})
+            _install_local_request_guard(page)
             page.goto(clean_url, wait_until="load", timeout=timeout)
+            _assert_page_origin_allowed(page)
             if selector is not None:
                 page.wait_for_selector(selector, timeout=timeout)
             title = page.title()
@@ -197,7 +239,9 @@ def browser_dom_snapshot(
         browser = playwright.chromium.launch(headless=True)
         try:
             page = browser.new_page()
+            _install_local_request_guard(page)
             page.goto(clean_url, wait_until="networkidle", timeout=timeout)
+            _assert_page_origin_allowed(page)
             page.wait_for_selector(clean_selector, timeout=timeout)
             title = page.title()
             locator = page.locator(clean_selector)
@@ -340,6 +384,7 @@ def browser_console_and_network_audit(
         browser = playwright.chromium.launch(headless=True)
         try:
             page = browser.new_page()
+            _install_local_request_guard(page)
             page.on("pageerror", lambda error: add_text(exceptions, error))
             page.on(
                 "console",
@@ -353,6 +398,7 @@ def browser_console_and_network_audit(
             )
             page.on("response", add_failed_request)
             page.goto(clean_url, wait_until="load", timeout=timeout)
+            _assert_page_origin_allowed(page)
             executed = 0
             for action in clean_actions:
                 remaining_ms = int((deadline - time.monotonic()) * 1000)
@@ -369,6 +415,7 @@ def browser_console_and_network_audit(
                     )
                 else:
                     page.wait_for_timeout(min(int(action["value"]), remaining_ms))
+                _assert_page_origin_allowed(page)
                 executed += 1
             title = page.title()
         finally:
