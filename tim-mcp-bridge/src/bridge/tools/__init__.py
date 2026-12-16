@@ -14,7 +14,18 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..workspace import Workspace
-from . import code_intel, data_web_tools, exec_tools, git_tools, swarm_tools, sys_tools
+from . import (
+    build_test_tools,
+    code_intel,
+    context_tools,
+    data_web_tools,
+    exec_tools,
+    file_edit_tools,
+    git_tools,
+    runtime_tools,
+    swarm_tools,
+    sys_tools,
+)
 from ._common import ToolPolicy, tool_policy
 
 READ_TIER = "read"
@@ -37,7 +48,11 @@ MANIFEST_PATH = Path(__file__).with_name("manifest.json")
 _TOOL_MODULES: dict[str, Any] = {
     "git_tools": git_tools,
     "exec_tools": exec_tools,
+    "build_test_tools": build_test_tools,
     "code_intel": code_intel,
+    "file_edit_tools": file_edit_tools,
+    "runtime_tools": runtime_tools,
+    "context_tools": context_tools,
     "sys_tools": sys_tools,
     "swarm_tools": swarm_tools,
     "data_web_tools": data_web_tools,
@@ -94,6 +109,7 @@ def _load_tool_specs() -> tuple[ToolSpec, ...]:
 TOOL_SPECS: tuple[ToolSpec, ...] = _load_tool_specs()
 
 TOOL_TIERS: dict[str, str] = {spec.name: spec.tier for spec in TOOL_SPECS}
+TOOL_PERMISSIONS: dict[str, str] = TOOL_TIERS
 READ_TOOL_NAMES: tuple[str, ...] = tuple(
     spec.name for spec in TOOL_SPECS if spec.tier == READ_TIER
 )
@@ -101,6 +117,11 @@ WRITE_TOOL_NAMES: tuple[str, ...] = tuple(
     spec.name for spec in TOOL_SPECS if spec.tier in {WRITE_TIER, EXEC_TIER}
 )
 SUPPORTED_TOOL_NAMES: tuple[str, ...] = tuple(spec.name for spec in TOOL_SPECS)
+
+
+def cleanup_all_processes() -> None:
+    """Terminate every tracked background process (server shutdown hook)."""
+    runtime_tools.cleanup_all_processes()
 
 
 def get_tool_manifest() -> list[dict[str, str]]:
@@ -186,11 +207,13 @@ __all__ = [
     "READ_TIER",
     "READ_TOOL_NAMES",
     "SUPPORTED_TOOL_NAMES",
+    "TOOL_PERMISSIONS",
     "TOOL_SPECS",
     "TOOL_TIERS",
     "WRITE_TIER",
     "WRITE_TOOL_NAMES",
     "ToolSpec",
+    "cleanup_all_processes",
     "get_tool_manifest",
     "register_all_tools",
 ]

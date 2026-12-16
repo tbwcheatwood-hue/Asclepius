@@ -1146,7 +1146,7 @@ def dependency_map(path: str = ".") -> dict[str, Any]:
         parsed = _load_toml(pyproject)
         project = parsed.get("project") if isinstance(parsed.get("project"), dict) else {}
         for spec in project.get("dependencies") or []:
-            name = re.split(r"[<>=!~;\[ ]", str(spec).strip(), 1)[0]
+            name = re.split(r"[<>=!~;\[ ]", str(spec).strip(), maxsplit=1)[0]
             if not name:
                 continue
             dependencies.append(
@@ -1156,7 +1156,7 @@ def dependency_map(path: str = ".") -> dict[str, Any]:
         if isinstance(optional, dict):
             for group, specs in optional.items():
                 for spec in specs or []:
-                    name = re.split(r"[<>=!~;\[ ]", str(spec).strip(), 1)[0]
+                    name = re.split(r"[<>=!~;\[ ]", str(spec).strip(), maxsplit=1)[0]
                     if not name:
                         continue
                     dev_dependencies.append(
@@ -1221,7 +1221,7 @@ def dependency_map(path: str = ".") -> dict[str, Any]:
             line = raw_line.split("#", 1)[0].strip()
             if not line or line.startswith("-"):
                 continue
-            name = re.split(r"[<>=!~;\[ ]", line, 1)[0]
+            name = re.split(r"[<>=!~;\[ ]", line, maxsplit=1)[0]
             if not name:
                 continue
             entry = _dep_entry("python", "pip", name, line, rel_req, dev=is_dev)

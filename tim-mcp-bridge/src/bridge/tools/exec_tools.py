@@ -320,52 +320,8 @@ def run_linter(
     return ok(data, truncated=bool(result["truncated"]))
 
 
-def _allowlist() -> set[str]:
-    raw = os.environ.get("BRIDGE_EXEC_ALLOWLIST")
-    if raw is None or not raw.strip():
-        return set(DEFAULT_ALLOWLIST)
-    parsed = {part.strip() for part in raw.split(",") if part.strip()}
-    return parsed or set(DEFAULT_ALLOWLIST)
-
-
-@tool("exec")
-def run_allowlisted_cmd(
-    cmd: str,
-    args: list[str] | None = None,
-    cwd: str = ".",
-    timeout_sec: int = 60,
-    *,
-    approve: bool = False,
-) -> dict[str, Any]:
-    """Run an allowlisted binary with shell=False, a timeout and capped output."""
-    if not isinstance(cmd, str) or not cmd.strip():
-        raise ToolError("cmd must be a non-empty string", "INVALID_COMMAND")
-    if any(ch in cmd for ch in ("/", "\\", "\x00")) or cmd in {".", ".."}:
-        raise ToolError("cmd must be a bare executable name, not a path", "INVALID_COMMAND")
-    if cmd not in _allowlist():
-        raise ToolError(
-            f"command {cmd!r} is not in the allowlist: " + ", ".join(sorted(_allowlist())),
-            "COMMAND_NOT_ALLOWED",
-        )
-    clean_args = _validate_args(args)
-    directory = resolve_workspace_path(cwd, must_exist=True)
-    if not directory.is_dir():
-        raise ToolError("cwd must be a directory inside the workspace", "NOT_A_DIRECTORY")
-    timeout = _clamp_timeout(timeout_sec, 60)
-    argv = [cmd, *clean_args]
-    result = run_command(argv, cwd=directory, timeout_sec=timeout)
-    data: dict[str, Any] = {
-        "command": argv,
-        "cwd": relative_to_workspace(directory),
-        "exit_code": result["exit_code"],
-        "stdout": result["stdout"],
-        "stderr": result["stderr"],
-        "truncated": result["truncated"],
-        "timed_out": result["timed_out"],
-    }
-    if result.get("missing"):
-        data["missing"] = True
-    return ok(data, truncated=bool(result["truncated"]))
-
+# Re-exported for existing callers; the canonical implementation lives in
+# build_test_tools with the expanded shared allowlist.
+from .build_test_tools import run_allowlisted_cmd  # noqa: E402
 
 __all__ = ["run_allowlisted_cmd", "run_linter", "run_pytest"]

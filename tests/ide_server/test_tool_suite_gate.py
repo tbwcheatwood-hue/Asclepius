@@ -64,7 +64,17 @@ def test_ide_mcp_call_blocks_write_tool_when_read_only(client):
     # git_status is read-tier, so it passes the gate and tries the real bridge.
     assert response.status_code != 423
 
-    for tool_name in ("patch_file", "run_allowlisted_cmd", "git_stage_and_commit", "memory_upsert"):
+    for tool_name in (
+        "patch_file",
+        "run_allowlisted_cmd",
+        "git_stage_and_commit",
+        "memory_upsert",
+        "apply_unified_diff",
+        "start_background_process",
+        "scratchpad_upsert",
+        "run_tests",
+        "git_stash_or_restore",
+    ):
         blocked = client.post("/api/mcp/call", json={"tool": tool_name, "arguments": {}})
         assert blocked.status_code == 423, blocked.text
         body = blocked.json()
@@ -130,6 +140,12 @@ def test_audit_record_tool_call_redacts_and_includes_tier(tmp_path):
                 "value": "persistent memory value",
                 "replacement": "patched lines",
                 "text": "raw prompt text",
+                "diff_text": "secret diff body",
+                "sql": "SELECT secret FROM hidden",
+                "query": "private scratchpad query",
+                "cmd": "sh -c secretcmd",
+                "stdout": "leaked stdout body",
+                "stderr": "leaked stderr body",
             }
         },
     )
@@ -143,6 +159,12 @@ def test_audit_record_tool_call_redacts_and_includes_tier(tmp_path):
         "persistent memory value",
         "patched lines",
         "raw prompt text",
+        "secret diff body",
+        "SELECT secret FROM hidden",
+        "private scratchpad query",
+        "sh -c secretcmd",
+        "leaked stdout body",
+        "leaked stderr body",
     ):
         assert leaked not in events[0]["details"]
 

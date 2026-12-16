@@ -70,6 +70,7 @@ def _load_tool_tiers(path: Path | None = None) -> dict[str, str]:
 
 
 TOOL_TIERS: dict[str, str] = _load_tool_tiers()
+TOOL_PERMISSIONS: dict[str, str] = TOOL_TIERS
 WRITE_TIERS = frozenset({"write", "exec"})
 LEGACY_WRITE_TOOLS = frozenset(
     {"ide_write_file", "ide_run_task", "ide_start_server", "ide_stop_server"}
@@ -525,6 +526,7 @@ __all__ = [
     "ALLOWED_ACTIONS",
     "ActionGate",
     "TOOL_MANIFEST_PATH",
+    "TOOL_PERMISSIONS",
     "TOOL_TIERS",
     "arguments_hash",
     "authorize_tool_call",

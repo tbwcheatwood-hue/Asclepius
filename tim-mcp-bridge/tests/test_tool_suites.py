@@ -170,27 +170,47 @@ def test_manifest_covers_every_required_tool_and_tier():
         "git_worktree_add": "write",
         "git_worktree_remove": "write",
         "git_stage_and_commit": "write",
+        "git_show": "read",
+        "git_stash_or_restore": "write",
         "run_pytest": "exec",
         "run_linter": "exec",
         "run_allowlisted_cmd": "exec",
+        "run_tests": "exec",
+        "run_linter_and_typecheck": "exec",
+        "run_build": "exec",
         "ripgrep_search": "read",
         "ast_outline": "read",
         "patch_file": "write",
+        "find_files": "read",
+        "find_symbol_references": "read",
+        "dependency_map": "read",
         "gpu_telemetry": "read",
         "tailscale_status": "read",
         "port_and_process_check": "read",
+        "read_process_logs": "read",
+        "start_background_process": "exec",
+        "stop_background_process": "exec",
         "list_local_models": "read",
         "delegate_to_worker": "exec",
         "memory_search": "read",
         "sqlite_query": "read",
         "fetch_url_markdown": "read",
         "memory_upsert": "write",
+        "scratchpad_search": "read",
+        "sqlite_inspect": "read",
+        "scratchpad_upsert": "write",
+        "read_file_lines": "read",
+        "replace_exact_block": "write",
+        "patch_line_range": "write",
+        "apply_unified_diff": "write",
+        "create_or_overwrite_file": "write",
+        "move_or_delete_file": "write",
     }
     assert TOOL_TIERS == expected
     manifest_path = Path(__file__).resolve().parents[1] / "src" / "bridge" / "tools" / "manifest.json"
     manifest = get_tool_manifest()
     assert manifest == json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(manifest) == 23
+    assert len(manifest) == 43
     assert {item["name"] for item in manifest} == set(expected)
     for item in manifest:
         assert item["module"] and item["description"]

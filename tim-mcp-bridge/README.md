@@ -127,21 +127,41 @@ surfaces.
 | `git_worktree_add` | `git_tools` | write | Add a worktree inside the workspace. |
 | `git_worktree_remove` | `git_tools` | write | Remove a workspace worktree. |
 | `git_stage_and_commit` | `git_tools` | write | Stage explicit paths only and commit. |
+| `git_show` | `git_tools` | read | Commit metadata and a line-capped patch for one revision. |
+| `git_stash_or_restore` | `git_tools` | write | Stash changes, pop a stash or restore explicit paths. |
 | `run_pytest` | `exec_tools` | exec | Run pytest and return parsed counts and tracebacks. |
 | `run_linter` | `exec_tools` | exec | Run ruff, flake8 or eslint with structured diagnostics. |
-| `run_allowlisted_cmd` | `exec_tools` | exec | Run an allowlisted binary with `shell=False` and a timeout. |
+| `run_allowlisted_cmd` | `build_test_tools` | exec | Run an allowlisted binary with `shell=False` and a timeout. |
+| `run_tests` | `build_test_tools` | exec | Auto-detect and run pytest, npm, vitest, jest or cargo tests. |
+| `run_linter_and_typecheck` | `build_test_tools` | exec | Run available linters and typecheckers with normalized diagnostics. |
+| `run_build` | `build_test_tools` | exec | Auto-detect and run npm, cargo, Python or make builds. |
 | `ripgrep_search` | `code_intel` | read | Regex workspace search via `rg` or Python fallback. |
-| `ast_outline` | `code_intel` | read | Classes, functions and methods for Python, JS/TS and HTML. |
+| `ast_outline` | `code_intel` | read | Classes, structs, functions and methods for Python, JS/TS, Rust, C/C++ and HTML. |
 | `patch_file` | `code_intel` | write | Atomic line-range replacement with unified diff. |
+| `find_files` | `code_intel` | read | Discover workspace files matching a glob. |
+| `find_symbol_references` | `code_intel` | read | Find symbol definitions and call-site references. |
+| `dependency_map` | `code_intel` | read | Declared dependencies and scripts from project manifests. |
 | `gpu_telemetry` | `sys_tools` | read | GPU VRAM, utilization, temperature and compute PIDs. |
 | `tailscale_status` | `sys_tools` | read | Local Tailscale node and peer list. |
-| `port_and_process_check` | `sys_tools` | read | Check a local TCP port and report the listener PID/process. |
+| `port_and_process_check` | `runtime_tools` | read | Check a local TCP port and report the listener PID/process. |
+| `read_process_logs` | `runtime_tools` | read | Tail stdout/stderr and status for a tracked background process. |
+| `start_background_process` | `runtime_tools` | exec | Start a named, allowlisted background process with ring-buffered logs. |
+| `stop_background_process` | `runtime_tools` | exec | Terminate a tracked background process cleanly. |
 | `list_local_models` | `swarm_tools` | read | List models on an OpenAI-compatible local/LAN worker. |
 | `delegate_to_worker` | `swarm_tools` | exec | Send a bounded completion request to a local/LAN/Tailscale worker. |
 | `memory_search` | `data_web_tools` | read | Search persistent shared project memory. |
 | `sqlite_query` | `data_web_tools` | read | Read-only SQLite SELECT/PRAGMA/EXPLAIN query. |
 | `fetch_url_markdown` | `data_web_tools` | read | Fetch an HTTP(S) page and convert it to clean Markdown. |
 | `memory_upsert` | `data_web_tools` | write | Create or update a persistent project memory record. |
+| `scratchpad_search` | `context_tools` | read | Search persistent workspace scratchpad notes and decisions. |
+| `sqlite_inspect` | `context_tools` | read | Read-only SQLite SELECT/EXPLAIN inspection. |
+| `scratchpad_upsert` | `context_tools` | write | Create or update a persistent scratchpad note with tags. |
+| `read_file_lines` | `file_edit_tools` | read | Read a 1-indexed line window with line numbers. |
+| `replace_exact_block` | `file_edit_tools` | write | Replace an exact text block with uniqueness checking. |
+| `patch_line_range` | `file_edit_tools` | write | Atomically replace an inclusive line range. |
+| `apply_unified_diff` | `file_edit_tools` | write | Apply a multi-file unified diff atomically with rollback. |
+| `create_or_overwrite_file` | `file_edit_tools` | write | Create or overwrite a workspace file. |
+| `move_or_delete_file` | `file_edit_tools` | write | Move, rename or delete one workspace file. |
 
 ## Policy
 

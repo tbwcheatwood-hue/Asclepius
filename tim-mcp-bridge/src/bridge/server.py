@@ -34,7 +34,13 @@ try:  # pragma: no cover - depends on the installed SDK
 except ImportError:  # pragma: no cover
     _ToolAnnotations = None  # type: ignore[assignment]
 
-from .tools import READ_TOOL_NAMES, TOOL_TIERS, WRITE_TOOL_NAMES, register_all_tools
+from .tools import (
+    READ_TOOL_NAMES,
+    TOOL_TIERS,
+    WRITE_TOOL_NAMES,
+    cleanup_all_processes,
+    register_all_tools,
+)
 from .workspace import BRIDGE_NAME, VERSION, BridgeError, Workspace
 
 READ_ONLY_TOOLS = (
@@ -331,7 +337,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     server = build_server()
-    server.run(transport="stdio")
+    try:
+        server.run(transport="stdio")
+    finally:
+        cleanup_all_processes()
     return 0
 
 
