@@ -27,6 +27,7 @@ GIT_TIMEOUT_SEC = 25
 
 _BAD_REF_CHARS = re.compile(r"[\s~^:?*\[\\]")
 _COMMIT_HEADER = re.compile(r"^(\^?[0-9a-fA-F]{40}) (\d+) (\d+)(?: \d+)?$")
+_SAFE_REV_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/@{}^~:-]*$")
 
 
 def _resolve_repo(repo_path: str) -> Path:
@@ -66,6 +67,15 @@ def _resolve_in_repo(repo: Path, raw: str | None, *, must_exist: bool = False) -
 
 def _rel_in_repo(repo: Path, target: Path) -> str:
     return target.relative_to(repo).as_posix()
+
+
+def _validate_rev(rev: Any) -> str:
+    value = (rev or "").strip() if isinstance(rev, str) else ""
+    if not value:
+        raise ToolError("rev is required", "INVALID_REV")
+    if value.startswith("-") or not _SAFE_REV_RE.match(value):
+        raise ToolError(f"invalid revision: {value!r}", "INVALID_REV")
+    return value
 
 
 def _validate_branch_name(repo: Path, branch_name: str) -> str:
@@ -499,12 +509,125 @@ def git_stage_and_commit(
     )
 
 
+@tool("read")
+def git_show(
+    repo_path: str = ".",
+    rev: str = "HEAD",
+    max_lines: int = 400,
+) -> dict[str, Any]:
+    """Return commit metadata and a line-capped patch for one git revision."""
+    repo = _resolve_repo(repo_path)
+    revision = _validate_rev(rev)
+    try:
+        cap = max(1, min(int(max_lines or 400), 2000))
+    except (TypeError, ValueError) as exc:
+        raise ToolError("max_lines must be an integer", "INVALID_ARGUMENT") from exc
+
+    meta_text = _git_text(
+        repo,
+        ["show", "-s", "--no-color", "--format=%H%x1f%an%x1f%aI%x1f%s", revision, "--"],
+    )
+    parts = meta_text.strip().split("\x1f")
+    hash_value = parts[0] if len(parts) > 0 else ""
+    author = parts[1] if len(parts) > 1 else ""
+    date = parts[2] if len(parts) > 2 else ""
+    subject = parts[3] if len(parts) > 3 else ""
+
+    patch_text = _git_text(
+        repo, ["show", "--no-color", "--stat", "--patch", revision, "--"]
+    )
+    lines = patch_text.splitlines()
+    truncated = len(lines) > cap
+    kept = lines[:cap]
+    diff = "\n".join(kept)
+    if patch_text.endswith("\n") and not truncated and diff:
+        diff += "\n"
+    return ok(
+        {
+            "repo": relative_to_workspace(repo),
+            "rev": revision,
+            "commit": {
+                "hash": hash_value,
+                "author": author,
+                "date": date,
+                "subject": subject,
+            },
+            "hash": hash_value,
+            "author": author,
+            "date": date,
+            "subject": subject,
+            "diff": diff,
+            "lines": len(kept),
+            "total_lines": len(lines),
+            "max_lines": cap,
+        },
+        truncated=truncated,
+    )
+
+
+@tool("write")
+def git_stash_or_restore(
+    repo_path: str = ".",
+    action: str = "stash",
+    paths: list[str] | None = None,
+    *,
+    approve: bool = False,
+) -> dict[str, Any]:
+    """Stash changes, pop a stash, or restore explicit paths to HEAD."""
+    repo = _resolve_repo(repo_path)
+    if repo.resolve() != workspace_root().expanduser().resolve():
+        require_write_scope(repo)
+    kind = (action or "").strip().lower()
+    if kind not in {"stash", "pop", "restore"}:
+        raise ToolError("action must be stash, pop or restore", "INVALID_ACTION")
+
+    rel_paths: list[str] = []
+    if paths is not None:
+        if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
+            raise ToolError("paths must be a list of non-empty strings", "INVALID_PATH")
+        for raw in paths:
+            target = _resolve_in_repo(repo, raw)
+            if target == repo:
+                raise ToolError("paths must name explicit files", "INVALID_PATH")
+            require_write_scope(target)
+            rel = _rel_in_repo(repo, target)
+            if rel not in rel_paths:
+                rel_paths.append(rel)
+
+    if kind == "stash":
+        args = ["stash", "push", "-m", "bridge-stash"]
+        if rel_paths:
+            args.extend(["--", *rel_paths])
+    elif kind == "pop":
+        if rel_paths:
+            raise ToolError("paths are not supported for pop", "INVALID_PATH")
+        args = ["stash", "pop"]
+    else:
+        if not rel_paths:
+            raise ToolError("restore requires explicit paths", "INVALID_PATH")
+        args = ["restore", "--", *rel_paths]
+
+    result = _run_git(repo, args)
+    summary = " ".join(str(result.get("stdout") or "").splitlines())[:300]
+    return ok(
+        {
+            "repo": relative_to_workspace(repo),
+            "action": kind,
+            "paths": rel_paths,
+            "summary": summary,
+            "stderr": str(result.get("stderr") or "").strip()[:300],
+        }
+    )
+
+
 __all__ = [
     "git_blame",
     "git_branch_create",
     "git_diff",
     "git_log",
+    "git_show",
     "git_stage_and_commit",
+    "git_stash_or_restore",
     "git_status",
     "git_worktree_add",
     "git_worktree_remove",
