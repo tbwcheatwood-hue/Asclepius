@@ -34,6 +34,7 @@ try:  # pragma: no cover - depends on the installed SDK
 except ImportError:  # pragma: no cover
     _ToolAnnotations = None  # type: ignore[assignment]
 
+from .tools import READ_TOOL_NAMES, TOOL_TIERS, WRITE_TOOL_NAMES, register_all_tools
 from .workspace import BRIDGE_NAME, VERSION, BridgeError, Workspace
 
 READ_ONLY_TOOLS = (
@@ -52,12 +53,14 @@ READ_ONLY_TOOLS = (
     "ide_read_output",
     "service_status",
     "lm_studio_models",
+    *READ_TOOL_NAMES,
 )
 WRITE_TOOLS = (
     "ide_write_file",
     "ide_run_task",
     "ide_start_server",
     "ide_stop_server",
+    *WRITE_TOOL_NAMES,
 )
 SUPPORTED_TOOLS = READ_ONLY_TOOLS + WRITE_TOOLS
 
@@ -174,11 +177,13 @@ def build_server(
                 "supported_tools": list(SUPPORTED_TOOLS),
                 "read_only_tools": list(READ_ONLY_TOOLS),
                 "write_tools": list(WRITE_TOOLS),
+                "tool_tiers": dict(TOOL_TIERS),
                 "workspace_root": str(ws.root),
                 "tools_detail": [
                     {
                         "name": name,
                         "write": name in WRITE_TOOLS,
+                        "tier": TOOL_TIERS.get(name, "write" if name in WRITE_TOOLS else "read"),
                         "approval": "approve=true" if name in WRITE_TOOLS else "not required",
                     }
                     for name in SUPPORTED_TOOLS
@@ -293,6 +298,13 @@ def build_server(
         def ide_stop_server(pid: int, approve: bool = False) -> dict[str, Any]:
             """Stop a server this bridge started, by pid. Needs approve=true."""
             return _ok(ws.stop_server(pid=pid, approve=approve))
+
+    register_all_tools(
+        server,
+        ws,
+        include_write=include_write_tools,
+        register=register,
+    )
 
     return server
 

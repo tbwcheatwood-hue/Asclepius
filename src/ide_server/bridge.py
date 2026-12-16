@@ -12,6 +12,12 @@ from typing import Any
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from .actions import (
+    READ_ONLY_MODULAR_TOOLS,
+    TOOL_TIERS,
+    WRITE_MODULAR_TOOLS,
+    authorize_tool_call,
+)
 from .config import Settings
 from .errors import IdeError, PolicyError, ValidationError
 from .security import redact_text
@@ -32,11 +38,13 @@ READ_ONLY_TOOLS = frozenset(
         "service_status",
         "lm_studio_models",
     }
+    | set(READ_ONLY_MODULAR_TOOLS)
 )
 # Write/execute tools are reachable here too, but the bridge itself enforces
 # read-only mode and an explicit approve=true argument before touching anything.
 WRITE_TOOLS = frozenset(
     {"ide_write_file", "ide_run_task", "ide_start_server", "ide_stop_server"}
+    | set(WRITE_MODULAR_TOOLS)
 )
 ALLOWED_TOOLS = READ_ONLY_TOOLS | WRITE_TOOLS
 CHILD_ENV_KEYS = (
@@ -141,6 +149,21 @@ class MCPBridge:
             raise ValidationError(
                 f"tool {tool!r} is not in the bridge allowlist", "TOOL_NOT_ALLOWED"
             )
+        try:
+            authorize_tool_call(
+                tool=tool,
+                read_only=read_only,
+                kill_switch=kill_switch,
+            )
+        except PolicyError as exc:
+            if exc.code == "READ_ONLY" and tool in WRITE_TOOLS:
+                tier = TOOL_TIERS.get(tool, "write")
+                raise PolicyError(
+                    f"Read-Only Mode is on; {tier} tool {tool!r} is blocked",
+                    "READ_ONLY",
+                    423,
+                ) from exc
+            raise
         status = self.availability()
         if not status["available"]:
             raise IdeError(
@@ -148,8 +171,6 @@ class MCPBridge:
                 "MCP_UNAVAILABLE",
                 f"local MCP bridge unavailable ({status['reason']}); no results were fabricated",
             )
-        if kill_switch:
-            raise PolicyError("Kill Switch is engaged; MCP calls are halted", "KILL_SWITCH", 423)
 
         params = StdioServerParameters(
             command=str(self.python),

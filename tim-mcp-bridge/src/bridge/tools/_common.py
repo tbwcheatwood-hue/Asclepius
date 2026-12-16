@@ -1,0 +1,446 @@
+"""Shared helpers for modular bridge tool suites.
+
+Every tool in :mod:`bridge.tools` returns the same JSON-serializable envelope::
+
+    {"ok": bool, "data": ..., "error": str | None,
+     "truncated": bool, "duration_ms": int}
+
+Tools are tagged with a permission tier (``read``, ``write`` or ``exec``).
+Callers can override the active policy with :func:`tool_policy`; by default the
+policy is read from the same ``BRIDGE_*`` environment variables as the rest of
+the bridge. Write and execute tools fail closed unless ``BRIDGE_READ_ONLY`` is
+false and the kill switch is off.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import functools
+import json
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+PERMISSION_TIERS = ("read", "write", "exec")
+MAX_OUTPUT_CHARS = 20_000
+DEFAULT_TIMEOUT_SEC = 60
+
+_PROTECTED_FILES = frozenset({".env", "bridge_oauth.json"})
+_PROTECTED_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+    }
+)
+_PROTECTED_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+_CHILD_ENV_KEYS = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TMPDIR",
+    "TZ",
+    "USER",
+    "LOGNAME",
+    "VIRTUAL_ENV",
+    "PYTHONPATH",
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "SYSTEMROOT",
+)
+
+
+class ToolError(Exception):
+    """A controlled refusal or failure returned to the MCP client."""
+
+    def __init__(self, message: str, code: str = "TOOL_ERROR") -> None:
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
+@dataclass(frozen=True)
+class ToolPolicy:
+    root: Path
+    read_only: bool = True
+    kill_switch: bool = False
+    data_dir: Path | None = None
+    write_allow: tuple[str, ...] | None = None
+
+    @property
+    def audit_path(self) -> Path:
+        base = self.data_dir if self.data_dir is not None else self.root / "data"
+        return base / "bridge_audit.jsonl"
+
+
+_ACTIVE_POLICY: contextvars.ContextVar[ToolPolicy | None] = contextvars.ContextVar(
+    "bridge_tool_policy", default=None
+)
+
+
+def _truthy(value: str | None, default: bool) -> bool:
+    if value is None or not value.strip():
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _default_root() -> Path:
+    configured = os.environ.get("BRIDGE_WORKSPACE")
+    if configured and configured.strip():
+        return Path(configured).expanduser().resolve()
+    # tim-mcp-bridge/src/bridge/tools/_common.py -> workspace root
+    return Path(__file__).resolve().parents[4]
+
+
+def policy_from_env() -> ToolPolicy:
+    root = _default_root()
+    data_dir = os.environ.get("BRIDGE_DATA_DIR")
+    raw_allow = os.environ.get("BRIDGE_WRITE_ALLOW")
+    write_allow = None
+    if raw_allow is not None and raw_allow.strip():
+        write_allow = tuple(part.strip() for part in raw_allow.split(",") if part.strip())
+    return ToolPolicy(
+        root=root,
+        read_only=_truthy(os.environ.get("BRIDGE_READ_ONLY"), True),
+        kill_switch=_truthy(os.environ.get("BRIDGE_KILL_SWITCH"), False),
+        data_dir=Path(data_dir).expanduser().resolve() if data_dir else root / "data",
+        write_allow=write_allow,
+    )
+
+
+def current_policy() -> ToolPolicy:
+    active = _ACTIVE_POLICY.get()
+    return active if active is not None else policy_from_env()
+
+
+@contextlib.contextmanager
+def tool_policy(
+    *,
+    root: Path | str | None = None,
+    read_only: bool | None = None,
+    kill_switch: bool | None = None,
+    data_dir: Path | str | None = None,
+    write_allow: tuple[str, ...] | None = None,
+) -> Iterator[ToolPolicy]:
+    """Temporarily bind the policy used by tools (used by server registration)."""
+    base = current_policy()
+    policy = ToolPolicy(
+        root=Path(root).expanduser().resolve() if root is not None else base.root,
+        read_only=base.read_only if read_only is None else bool(read_only),
+        kill_switch=base.kill_switch if kill_switch is None else bool(kill_switch),
+        data_dir=Path(data_dir).expanduser().resolve() if data_dir is not None else base.data_dir,
+        write_allow=base.write_allow if write_allow is None else tuple(write_allow),
+    )
+    token = _ACTIVE_POLICY.set(policy)
+    try:
+        yield policy
+    finally:
+        _ACTIVE_POLICY.reset(token)
+
+
+# -- structured responses ----------------------------------------------------
+def ok(data: Any, *, truncated: bool = False, duration_ms: int = 0) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "truncated": bool(truncated),
+        "duration_ms": int(duration_ms),
+    }
+
+
+def fail(error: str, *, duration_ms: int = 0, truncated: bool = False) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "data": None,
+        "error": str(error)[:1000],
+        "truncated": bool(truncated),
+        "duration_ms": int(duration_ms),
+    }
+
+
+def elapsed_ms(started: float) -> int:
+    return int(round((time.perf_counter() - started) * 1000))
+
+
+def _redact(text: str) -> str:
+    # Keep audit lines free of obvious credentials without importing the IDE.
+    import re
+
+    text = re.sub(r"\bAIza[0-9A-Za-z_\-]{20,}\b", "[REDACTED_GOOGLE_API_KEY]", text)
+    text = re.sub(r"\bsk-[A-Za-z0-9_\-]{16,}\b", "[REDACTED_API_KEY]", text)
+    return text
+
+
+def record_audit(tool: str, tier: str, verdict: str, details: dict[str, Any] | None = None) -> None:
+    """Append one audit line; audit failures never break a tool call."""
+    policy = current_policy()
+    record = {
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "tool": tool,
+        "tier": tier,
+        "verdict": verdict,
+        "details": details or {},
+        "pid": os.getpid(),
+    }
+    try:
+        policy.audit_path.parent.mkdir(parents=True, exist_ok=True)
+        with policy.audit_path.open("a", encoding="utf-8") as handle:
+            handle.write(_redact(json.dumps(record, sort_keys=True, default=str)) + "\n")
+    except OSError:
+        pass
+
+
+# -- permission guard / decorator -------------------------------------------
+def guard_tool(tier: str, tool: str) -> None:
+    if tier not in PERMISSION_TIERS:
+        raise ToolError(f"unknown permission tier: {tier}", "INVALID_TIER")
+    policy = current_policy()
+    if policy.kill_switch:
+        raise ToolError("bridge kill switch is engaged; nothing was run", "KILL_SWITCH")
+    if tier in {"write", "exec"} and policy.read_only:
+        raise ToolError(
+            "the bridge is in read-only mode; start it with BRIDGE_READ_ONLY=false to write or execute",
+            "READ_ONLY",
+        )
+
+
+def require_write_scope(path: Path) -> None:
+    """Enforce BRIDGE_WRITE_ALLOW on a write target when a scope is configured."""
+    policy = current_policy()
+    if not policy.write_allow:
+        return
+    root = policy.root.expanduser().resolve()
+    try:
+        rel = path.resolve().relative_to(root)
+    except (OSError, ValueError) as exc:
+        raise ToolError("path escapes the workspace root", "PATH_DENIED") from exc
+    if not rel.parts:
+        raise ToolError("refusing to write the workspace root", "WRITE_SCOPE")
+    if rel.parts[0] not in policy.write_allow:
+        raise ToolError(
+            "writes are limited to: " + ", ".join(policy.write_allow),
+            "WRITE_SCOPE",
+        )
+
+
+def tool(tier: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Tag a tool with its permission tier and always return the response envelope."""
+    if tier not in PERMISSION_TIERS:
+        raise ValueError(f"unknown permission tier: {tier}")
+
+    def decorate(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(fn)
+        def wrapped(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            started = time.perf_counter()
+            try:
+                guard_tool(tier, fn.__name__)
+                result = fn(*args, **kwargs)
+                if not isinstance(result, dict):
+                    result = ok(result)
+                else:
+                    result = {
+                        "ok": bool(result.get("ok", True)),
+                        "data": result.get("data"),
+                        "error": result.get("error"),
+                        "truncated": bool(result.get("truncated", False)),
+                        "duration_ms": int(result.get("duration_ms", 0)),
+                    }
+                result["duration_ms"] = elapsed_ms(started)
+                record_audit(
+                    fn.__name__,
+                    tier,
+                    "ALLOW" if result["ok"] else "ERROR",
+                    {"ok": result["ok"], "truncated": result["truncated"]},
+                )
+                return result
+            except ToolError as exc:
+                record_audit(fn.__name__, tier, "DENY", {"code": exc.code})
+                return fail(exc.message, duration_ms=elapsed_ms(started))
+            except Exception as exc:  # noqa: BLE001 - reported, never swallowed silently
+                record_audit(
+                    fn.__name__,
+                    tier,
+                    "ERROR",
+                    {"error": f"{exc.__class__.__name__}: {exc}"[:300]},
+                )
+                return fail(f"{exc.__class__.__name__}: {exc}", duration_ms=elapsed_ms(started))
+
+        wrapped.__bridge_tier__ = tier
+        wrapped.__bridge_tool__ = True
+        return wrapped
+
+    return decorate
+
+
+def tool_tier(fn: Callable[..., Any]) -> str | None:
+    return getattr(fn, "__bridge_tier__", None)
+
+
+# -- workspace path containment ---------------------------------------------
+def workspace_root() -> Path:
+    return current_policy().root
+
+
+def resolve_workspace_path(
+    raw: str | None,
+    *,
+    must_exist: bool = False,
+    allow_root: bool = True,
+) -> Path:
+    """Resolve ``raw`` under the workspace root, rejecting traversal/symlink escape."""
+    policy = current_policy()
+    root = policy.root.expanduser().resolve()
+    text = "." if raw is None or not str(raw).strip() else str(raw)
+    if "\x00" in text:
+        raise ToolError("path contains a NUL byte", "PATH_DENIED")
+    candidate = Path(text).expanduser()
+    target = candidate if candidate.is_absolute() else root / candidate
+    try:
+        resolved = target.resolve()
+    except OSError as exc:
+        raise ToolError(f"cannot resolve path: {exc}", "PATH_DENIED") from exc
+    if not resolved.is_relative_to(root):
+        raise ToolError("path escapes the workspace root", "PATH_DENIED")
+    rel = resolved.relative_to(root).parts
+    if rel:
+        if any(part.lower() in _PROTECTED_DIRS for part in rel):
+            raise ToolError(
+                "path is protected (VCS, dependency or build directory)", "PATH_DENIED"
+            )
+        name = rel[-1].lower()
+        if name in _PROTECTED_FILES or name.endswith(_PROTECTED_SUFFIXES):
+            raise ToolError("path is protected (secret or key material)", "PATH_DENIED")
+        if ".." in rel:
+            raise ToolError("path traversal is not allowed", "PATH_DENIED")
+    if not allow_root and resolved == root:
+        raise ToolError("a path inside the workspace is required", "PATH_DENIED")
+    if must_exist and not resolved.exists():
+        raise ToolError(f"path does not exist: {relative_to_workspace(resolved)}", "NOT_FOUND")
+    return resolved
+
+
+def relative_to_workspace(path: Path) -> str:
+    root = workspace_root().expanduser().resolve()
+    try:
+        rel = path.resolve().relative_to(root)
+    except (OSError, ValueError):
+        return str(path)
+    return "." if str(rel) == "." else rel.as_posix()
+
+
+# -- safe subprocess runner --------------------------------------------------
+def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = {key: os.environ[key] for key in _CHILD_ENV_KEYS if key in os.environ}
+    # Git identity/config and XDG paths are commonly set per-command or in tests.
+    for key, value in os.environ.items():
+        if key.startswith("GIT_") or key in {"XDG_CONFIG_HOME", "XDG_CACHE_HOME"}:
+            env[key] = value
+    env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+    if extra:
+        env.update(extra)
+    return env
+
+
+def truncate_output(text: str | bytes | None, max_chars: int = MAX_OUTPUT_CHARS) -> tuple[str, bool]:
+    if text is None:
+        return "", False
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    if len(text) > max_chars:
+        return text[:max_chars], True
+    return text, False
+
+
+def run_command(
+    argv: list[str],
+    *,
+    cwd: Path | str | None = None,
+    timeout_sec: int | float = DEFAULT_TIMEOUT_SEC,
+    max_output_chars: int = MAX_OUTPUT_CHARS,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Run a command with ``shell=False``, a timeout and capped output."""
+    if not isinstance(argv, (list, tuple)) or not argv or not all(isinstance(a, str) for a in argv):
+        raise ToolError("command must be a non-empty list of strings", "INVALID_COMMAND")
+    timeout = max(0.1, float(timeout_sec))
+    started = time.perf_counter()
+    result: dict[str, Any] = {
+        "argv": list(argv),
+        "cwd": str(cwd) if cwd is not None else None,
+        "exit_code": None,
+        "stdout": "",
+        "stderr": "",
+        "truncated": False,
+        "timed_out": False,
+        "missing": False,
+    }
+    try:
+        completed = subprocess.run(  # noqa: S603 - shell=False and validated argv
+            list(argv),
+            cwd=str(cwd) if cwd is not None else None,
+            env=child_env(extra_env),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            shell=False,
+        )
+        result["exit_code"] = completed.returncode
+        stdout, cut_out = truncate_output(completed.stdout, max_output_chars)
+        stderr, cut_err = truncate_output(completed.stderr, max_output_chars)
+        result["stdout"] = stdout
+        result["stderr"] = stderr
+        result["truncated"] = bool(cut_out or cut_err)
+    except subprocess.TimeoutExpired as exc:
+        result["timed_out"] = True
+        stdout, cut_out = truncate_output(exc.stdout, max_output_chars)
+        stderr, cut_err = truncate_output(exc.stderr, max_output_chars)
+        result["stdout"] = stdout
+        result["stderr"] = stderr
+        result["truncated"] = bool(cut_out or cut_err)
+    except FileNotFoundError as exc:
+        result["missing"] = True
+        result["stderr"] = str(exc)
+    except OSError as exc:
+        result["stderr"] = str(exc)
+    result["duration_ms"] = elapsed_ms(started)
+    return result
+
+
+__all__ = [
+    "DEFAULT_TIMEOUT_SEC",
+    "MAX_OUTPUT_CHARS",
+    "PERMISSION_TIERS",
+    "ToolError",
+    "ToolPolicy",
+    "child_env",
+    "current_policy",
+    "elapsed_ms",
+    "fail",
+    "guard_tool",
+    "ok",
+    "policy_from_env",
+    "record_audit",
+    "relative_to_workspace",
+    "require_write_scope",
+    "resolve_workspace_path",
+    "run_command",
+    "tool",
+    "tool_policy",
+    "tool_tier",
+    "truncate_output",
+    "workspace_root",
+]

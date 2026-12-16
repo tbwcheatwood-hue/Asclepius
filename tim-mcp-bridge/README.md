@@ -11,7 +11,8 @@ child process and speak JSON-RPC over stdin/stdout.
 
 | Path | Purpose |
 | --- | --- |
-| `src/bridge/server.py` | MCP tool surface (17 tools) |
+| `src/bridge/server.py` | MCP tool surface (core + modular suites) |
+| `src/bridge/tools/` | Modular tool suites (23 tools, tiered read/write/exec) |
 | `src/bridge/workspace.py` | Path scoping, policy, audit, task execution |
 | `scripts/run_bridge.sh` (repo root) | Launcher every client is configured to spawn |
 | `tests/` | Contract tests: real files, real subprocesses |
@@ -105,6 +106,42 @@ directories.
 Write/execute (need `approve=true` **and** `BRIDGE_READ_ONLY=false`):
 
 `ide_write_file`, `ide_run_task`, `ide_start_server`, `ide_stop_server`
+
+## Modular tool suites
+
+The tools in `src/bridge/tools/` share one response envelope (`ok`, `data`,
+`error`, `truncated`, `duration_ms`) and an explicit permission tier.
+`src/bridge/tools/manifest.json` is the single source of truth for tool names,
+modules, tiers and descriptions; the bridge and IDE server both load it. Tools in
+the `write` and `exec` tiers are not registered on the remote read-only surface
+and are blocked by write-mode (`BRIDGE_READ_ONLY`) on the stdio and IDE
+surfaces.
+
+| Tool | Module | Tier | Description |
+| --- | --- | --- | --- |
+| `git_status` | `git_tools` | read | Branch, ahead/behind, staged, unstaged and untracked files. |
+| `git_diff` | `git_tools` | read | Unified diff with optional staged mode, path filter and line cap. |
+| `git_log` | `git_tools` | read | Compact recent commit history. |
+| `git_blame` | `git_tools` | read | Line-scoped blame for one file. |
+| `git_branch_create` | `git_tools` | write | Create a branch, optionally checking it out. |
+| `git_worktree_add` | `git_tools` | write | Add a worktree inside the workspace. |
+| `git_worktree_remove` | `git_tools` | write | Remove a workspace worktree. |
+| `git_stage_and_commit` | `git_tools` | write | Stage explicit paths only and commit. |
+| `run_pytest` | `exec_tools` | exec | Run pytest and return parsed counts and tracebacks. |
+| `run_linter` | `exec_tools` | exec | Run ruff, flake8 or eslint with structured diagnostics. |
+| `run_allowlisted_cmd` | `exec_tools` | exec | Run an allowlisted binary with `shell=False` and a timeout. |
+| `ripgrep_search` | `code_intel` | read | Regex workspace search via `rg` or Python fallback. |
+| `ast_outline` | `code_intel` | read | Classes, functions and methods for Python, JS/TS and HTML. |
+| `patch_file` | `code_intel` | write | Atomic line-range replacement with unified diff. |
+| `gpu_telemetry` | `sys_tools` | read | GPU VRAM, utilization, temperature and compute PIDs. |
+| `tailscale_status` | `sys_tools` | read | Local Tailscale node and peer list. |
+| `port_and_process_check` | `sys_tools` | read | Check a local TCP port and report the listener PID/process. |
+| `list_local_models` | `swarm_tools` | read | List models on an OpenAI-compatible local/LAN worker. |
+| `delegate_to_worker` | `swarm_tools` | exec | Send a bounded completion request to a local/LAN/Tailscale worker. |
+| `memory_search` | `data_web_tools` | read | Search persistent shared project memory. |
+| `sqlite_query` | `data_web_tools` | read | Read-only SQLite SELECT/PRAGMA/EXPLAIN query. |
+| `fetch_url_markdown` | `data_web_tools` | read | Fetch an HTTP(S) page and convert it to clean Markdown. |
+| `memory_upsert` | `data_web_tools` | write | Create or update a persistent project memory record. |
 
 ## Policy
 
