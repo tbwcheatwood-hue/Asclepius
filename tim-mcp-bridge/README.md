@@ -178,6 +178,14 @@ surfaces.
 | `inspect_asset_metadata` | `hardware_asset_tools` | read | Inspect 3D, audio and image asset headers without raw dumps. |
 | `serial_and_usb_devices` | `hardware_asset_tools` | read | Enumerate serial interfaces and USB devices with VID/PID details. |
 
+### Browser tool safety
+
+All browser tools validate the target URL against the local/mesh policy and
+install a request guard before page navigation. The guard allows local/mesh
+HTTP(S) origins plus `about:`, `data:`, and `blob:` URLs. It aborts page
+requests and redirects to public, cloud metadata, and `file:` origins. The final
+page URL is checked again after navigation and after each audit action.
+
 ## Policy
 
 | Variable | Default | Effect |
