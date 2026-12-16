@@ -152,6 +152,13 @@ def test_audit_record_tool_call_redacts_and_includes_tier(tmp_path):
                 "cmd": "sh -c secretcmd",
                 "stdout": "leaked stdout body",
                 "stderr": "leaked stderr body",
+                "python_script": "secret code mode script",
+                "new_body": "secret replacement body",
+                "raw_text": '{"secret": "raw payload"}',
+                "expression": "secret debug expression",
+                "observations": ["secret observation"],
+                "payload": {"rows": ["secret widget payload"]},
+                "snippet": "secret source snippet",
             }
         },
     )
@@ -171,8 +178,119 @@ def test_audit_record_tool_call_redacts_and_includes_tier(tmp_path):
         "sh -c secretcmd",
         "leaked stdout body",
         "leaked stderr body",
+        "secret code mode script",
+        "secret replacement body",
+        "raw payload",
+        "secret debug expression",
+        "secret observation",
+        "secret widget payload",
+        "secret source snippet",
     ):
         assert leaked not in events[0]["details"]
+
+
+def test_authorize_indirect_dispatchers_checks_nested_target_tier():
+    with pytest.raises(PolicyError) as blocked:
+        authorize_tool_call(
+            tool="call_discovered_tool",
+            read_only=True,
+            kill_switch=False,
+            arguments={"tool_name": "patch_file", "arguments": {}},
+        )
+    assert blocked.value.code == "READ_ONLY"
+    with pytest.raises(PolicyError) as queued:
+        authorize_tool_call(
+            tool="task_submit",
+            read_only=True,
+            kill_switch=False,
+            arguments={"tool_name": "run_allowlisted_cmd"},
+        )
+    assert queued.value.code == "READ_ONLY"
+    assert (
+        authorize_tool_call(
+            tool="call_discovered_tool",
+            read_only=True,
+            kill_switch=False,
+            arguments={"tool_name": "json_repair"},
+        )
+        == "read"
+    )
+
+
+def test_ide_indirect_dispatch_blocks_nested_write_and_audits(client):
+    for tool, target in (
+        ("call_discovered_tool", "create_or_overwrite_file"),
+        ("task_submit", "run_allowlisted_cmd"),
+        ("call_discovered_tool", "graph_add_entity"),
+    ):
+        response = client.post(
+            "/api/mcp/call",
+            json={"tool": tool, "arguments": {"tool_name": target, "arguments": {}}},
+        )
+        assert response.status_code == 423, response.text
+        assert response.json()["error"]["code"] == "READ_ONLY"
+
+    events = client.get("/api/audit", params={"verdict": "DENY"}).json()["events"]
+    by_action = {event["action"]: event for event in events}
+    assert "mcp.call_discovered_tool" in by_action
+    details = json.loads(by_action["mcp.call_discovered_tool"]["details"])
+    assert details["via"] == "call_discovered_tool"
+    assert details["target_tier"] == "write"
+    assert "mcp.create_or_overwrite_file" in by_action
+    nested = json.loads(by_action["mcp.create_or_overwrite_file"]["details"])
+    assert nested["tool"] == "create_or_overwrite_file"
+    assert nested["tier"] == "write"
+    assert nested["via"] == "call_discovered_tool"
+    assert nested["code"] == "READ_ONLY"
+    assert "mcp.run_allowlisted_cmd" in by_action
+    assert json.loads(by_action["mcp.run_allowlisted_cmd"]["details"])["via"] == "task_submit"
+    assert "mcp.graph_add_entity" in by_action
+
+
+def test_ide_indirect_read_target_passes_gate(client):
+    response = client.post(
+        "/api/mcp/call",
+        json={"tool": "call_discovered_tool", "arguments": {"tool_name": "json_repair"}},
+    )
+    assert response.status_code != 423
+    events = client.get("/api/audit").json()["events"]
+    assert any(event["action"].startswith("mcp.call_discovered_tool") for event in events)
+
+
+def test_ide_indirect_dispatch_blocked_by_kill_switch(client):
+    unlock(client)
+    client.post("/api/state", json={"kill_switch": True})
+    for tool in ("call_discovered_tool", "task_submit"):
+        response = client.post(
+            "/api/mcp/call",
+            json={"tool": tool, "arguments": {"tool_name": "json_repair"}},
+        )
+        assert response.status_code == 423
+        assert response.json()["error"]["code"] == "KILL_SWITCH"
+
+
+def test_mcp_bridge_refuses_indirect_write_before_spawning(settings, monkeypatch):
+    bridge = MCPBridge(settings)
+    called = {"spawned": False}
+
+    def fail_spawn(*args, **kwargs):
+        called["spawned"] = True
+        raise AssertionError("bridge should not spawn for a blocked indirect write")
+
+    monkeypatch.setattr("ide_server.bridge.stdio_client", fail_spawn)
+    import asyncio
+
+    with pytest.raises(PolicyError) as excinfo:
+        asyncio.run(
+            bridge.call(
+                "call_discovered_tool",
+                {"tool_name": "patch_file", "arguments": {}},
+                read_only=True,
+                kill_switch=False,
+            )
+        )
+    assert excinfo.value.code == "READ_ONLY"
+    assert called["spawned"] is False
 
 
 def test_security_ssrf_range_helper():

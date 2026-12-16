@@ -9,31 +9,44 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 from ..workspace import Workspace
 from . import (
+    blender_tools,
     browser_tools,
     build_test_tools,
+    cdp_tools,
     code_intel,
+    codegraph_tools,
     context_tools,
+    dap_tools,
     data_web_tools,
     doc_index_tools,
+    dynamic_codemode,
     env_diag_tools,
     exec_tools,
     file_edit_tools,
     git_tools,
     hardware_asset_tools,
+    knowledge_graph_tools,
+    lsp_tools,
     mcp_proxy_tools,
     mesh_sync_tools,
+    protocol_tools,
+    resilience_tools,
     runtime_tools,
+    security_scan_tools,
     service_tools,
     swarm_tools,
     sys_tools,
+    versioned_docs_tools,
+    wayland_gui_tools,
 )
-from ._common import ToolPolicy, tool_policy
+from ._common import ToolPolicy, run_shutdown_hooks, tool_policy
 
 READ_TIER = "read"
 WRITE_TIER = "write"
@@ -70,7 +83,46 @@ _TOOL_MODULES: dict[str, Any] = {
     "mesh_sync_tools": mesh_sync_tools,
     "env_diag_tools": env_diag_tools,
     "hardware_asset_tools": hardware_asset_tools,
+    "dynamic_codemode": dynamic_codemode,
+    "protocol_tools": protocol_tools,
+    "lsp_tools": lsp_tools,
+    "codegraph_tools": codegraph_tools,
+    "dap_tools": dap_tools,
+    "security_scan_tools": security_scan_tools,
+    "wayland_gui_tools": wayland_gui_tools,
+    "cdp_tools": cdp_tools,
+    "blender_tools": blender_tools,
+    "knowledge_graph_tools": knowledge_graph_tools,
+    "versioned_docs_tools": versioned_docs_tools,
+    "resilience_tools": resilience_tools,
 }
+
+DYNAMIC_EXPOSED_TOOL_NAMES: tuple[str, ...] = (
+    "tool_search",
+    "tool_describe",
+    "run_code_mode",
+    "task_submit",
+    "task_status",
+    "task_result",
+    "task_cancel",
+    "skills_list",
+    "skills_read",
+    "call_discovered_tool",
+)
+MCP_TOOL_EXPOSURE_MODES = ("dynamic", "full")
+
+
+def resolve_exposure_mode(explicit: str | None = None) -> str:
+    """Resolve dynamic vs full exposure, defaulting to dynamic above 25 tools."""
+    raw = explicit if explicit is not None else os.environ.get("MCP_TOOL_EXPOSURE_MODE", "")
+    mode = str(raw).strip().lower()
+    if not mode:
+        return "dynamic" if len(TOOL_SPECS) > 25 else "full"
+    if mode not in MCP_TOOL_EXPOSURE_MODES:
+        raise ValueError(
+            "MCP_TOOL_EXPOSURE_MODE must be 'dynamic' or 'full', got " + repr(raw)
+        )
+    return mode
 
 
 def _load_tool_specs() -> tuple[ToolSpec, ...]:
@@ -134,8 +186,9 @@ SUPPORTED_TOOL_NAMES: tuple[str, ...] = tuple(spec.name for spec in TOOL_SPECS)
 
 
 def cleanup_all_processes() -> None:
-    """Terminate every tracked background process (server shutdown hook)."""
+    """Terminate tracked processes and run protocol/session shutdown hooks."""
     runtime_tools.cleanup_all_processes()
+    run_shutdown_hooks()
 
 
 def get_tool_manifest() -> list[dict[str, str]]:
@@ -168,15 +221,20 @@ def register_all_tools(
     include_write: bool = True,
     include_write_tools: bool | None = None,
     register: Callable[[Callable[..., Any]], Callable[..., Any]] | None = None,
+    exposure_mode: str | None = None,
 ) -> list[str]:
-    """Register every modular tool on ``mcp_server`` and return their names.
+    """Register modular tools on ``mcp_server`` and return their exposed names.
 
     ``include_write=False`` skips every ``write`` and ``exec`` tier tool, so a
-    read-only surface never exposes them. Registration goes through ``register``
-    when supplied (the bridge server uses it for annotations and error wrapping).
+    read-only surface never exposes them. In ``dynamic`` mode only discovery,
+    code-mode, task, skills and dispatcher tools are registered up front; other
+    tools stay reachable through ``call_discovered_tool``. ``full`` exposes all
+    modular tools. ``MCP_TOOL_EXPOSURE_MODE`` overrides the default, which is
+    ``dynamic`` when the registry has more than 25 tools.
     """
     if include_write_tools is not None:
         include_write = bool(include_write_tools)
+    mode = resolve_exposure_mode(exposure_mode)
     if register is None:
 
         def register(fn: Callable[..., Any]) -> Callable[..., Any]:  # type: ignore[no-redef]
@@ -185,6 +243,8 @@ def register_all_tools(
 
     registered_names: list[str] = []
     for spec in TOOL_SPECS:
+        if mode == "dynamic" and spec.name not in DYNAMIC_EXPOSED_TOOL_NAMES:
+            continue
         if spec.tier in {WRITE_TIER, EXEC_TIER} and not include_write:
             continue
 
@@ -216,8 +276,10 @@ def register_all_tools(
 
 
 __all__ = [
+    "DYNAMIC_EXPOSED_TOOL_NAMES",
     "EXEC_TIER",
     "MANIFEST_PATH",
+    "MCP_TOOL_EXPOSURE_MODES",
     "READ_TIER",
     "READ_TOOL_NAMES",
     "SUPPORTED_TOOL_NAMES",
@@ -230,4 +292,5 @@ __all__ = [
     "cleanup_all_processes",
     "get_tool_manifest",
     "register_all_tools",
+    "resolve_exposure_mode",
 ]

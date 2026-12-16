@@ -225,13 +225,16 @@ def _record_cargo_spec(
         text = str(spec.get("version") or "*").strip()
     else:
         text = str(spec or "*").strip()
-    pinned = bool(_EXACT_VERSION_RE.match(text))
+    # Cargo uses a leading ``=`` for an exact version requirement.
+    exact = text.startswith("=") and not text.startswith("==")
+    version_text = text.lstrip("=").strip() if exact else text
+    pinned = exact and bool(_EXACT_VERSION_RE.match(version_text))
     _add_evidence(
         evidence,
         file=file,
         ecosystem="cargo",
         spec=text,
-        version=text if pinned else None,
+        version=version_text if pinned else None,
         pinned=pinned,
         priority=priority if pinned else 10,
         manifest=manifest,

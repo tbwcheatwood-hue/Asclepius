@@ -12,7 +12,8 @@ child process and speak JSON-RPC over stdin/stdout.
 | Path | Purpose |
 | --- | --- |
 | `src/bridge/server.py` | MCP tool surface (core + modular suites) |
-| `src/bridge/tools/` | Modular tool suites (58 tools, tiered read/write/exec) |
+| `src/bridge/tools/` | Modular tool suites (104 tools, tiered read/write/exec) |
+| `src/bridge/protocol/` | MCP Tasks, Apps (`ui`), Skills and extension helpers |
 | `src/bridge/workspace.py` | Path scoping, policy, audit, task execution |
 | `scripts/run_bridge.sh` (repo root) | Launcher every client is configured to spawn |
 | `tests/` | Contract tests: real files, real subprocesses |
@@ -178,6 +179,34 @@ surfaces.
 | `inspect_asset_metadata` | `hardware_asset_tools` | read | Inspect 3D, audio and image asset headers without raw dumps. |
 | `serial_and_usb_devices` | `hardware_asset_tools` | read | Enumerate serial interfaces and USB devices with VID/PID details. |
 
+### Next-generation suites
+
+Dynamic exposure keeps model context small: when more than 25 tools are
+registered, the server exposes discovery and orchestration tools first.
+`tool_search` finds tools by BM25/regex, `tool_describe` loads full schemas on
+demand, and `call_discovered_tool` dispatches a searched tool through the same
+tier gate and audit log. `run_code_mode` runs a sandboxed Python orchestration
+script with a `tools` namespace; every proxied call keeps the normal write gate
+and audit. Set `MCP_TOOL_EXPOSURE_MODE=full` to register every tool directly.
+
+| Suite | Tools | Tiers | Notes |
+| --- | --- | --- | --- |
+| Dynamic discovery / Code Mode | `tool_search`, `tool_describe`, `run_code_mode`, `call_discovered_tool` | read, exec | BM25 search, on-demand schemas, AST-validated sandbox |
+| MCP protocol extensions | `task_submit`, `task_status`, `task_result`, `task_cancel`, `ui_emit_widget`, `skills_list`, `skills_read` | read, exec | Durable SQLite tasks, sanitized `ui` widgets, workspace `.mcp_skills/` |
+| LSP navigation | `lsp_find_symbol`, `lsp_references`, `lsp_rename_symbol`, `lsp_replace_symbol_body` | read, write | pyright/pylsp, rust-analyzer, typescript-language-server, clangd; Python AST fallback |
+| Persistent code graph | `codegraph_build`, `codegraph_explore`, `codegraph_callers`, `codegraph_impact`, `codegraph_import_cycles` | read, write | SQLite `.mcp_state/codegraph.db`, incremental builds, Tarjan import cycles |
+| DAP debugger | `dap_launch`, `dap_set_breakpoint`, `dap_step`, `dap_eval`, `dap_inspect_vars`, `dap_terminate` | read, exec | debugpy, codelldb/gdb, Node inspector; max 2 sessions |
+| Security scanners | `sast_scan`, `secret_scan`, `dependency_cve_scan` | read | SARIF-normalized semgrep/bandit, redacting pure-Python secret scan, trivy/pip-audit/npm/cargo |
+| Isolated Wayland GUI | `gui_launch`, `gui_click`, `gui_type`, `gui_close`, `gui_screenshot` | read, exec | Private `dbus-run-session` + headless kwin/weston virtual compositor |
+| CDP + Blender | `cdp_perf_trace`, `cdp_heap_snapshot`, `cdp_css_inspect`, `blender_inspect_scene`, `blender_run_bpy` | read, exec | Loopback/mesh CDP only, stdlib WebSocket fallback; headless `blender --background` |
+| Knowledge graph / docs / repair | `graph_add_entity`, `graph_link`, `graph_query_neighbors`, `graph_find_path`, `docs_resolve_library`, `docs_fetch_versioned`, `json_repair` | read, write | SQLite FTS5 graph, lockfile-pinned docs cache, zero-dependency JSON/JSONL repair |
+
+Optional binaries degrade with structured `available: false` or actionable
+errors when absent: language servers, DAP adapters, `semgrep`, `bandit`,
+`gitleaks`, `trivy`, `pip-audit`, `kwin_wayland`, `weston`, `dbus-run-session`,
+`blender`, and Python `websockets`. Daemon sessions (LSP, DAP, Wayland, tasks)
+are cleaned up by `atexit`, signal handlers and timeout eviction.
+
 ### Browser tool safety
 
 All browser tools validate the target URL against the local/mesh policy and
@@ -195,6 +224,11 @@ page URL is checked again after navigation and after each audit action.
 | `BRIDGE_WRITE_ALLOW` | `mcp-integration-test` | comma-separated top-level projects writes may touch |
 | `BRIDGE_WORKSPACE` | repo root | the only tree the bridge can see |
 | `BRIDGE_IDE_URL` | `http://127.0.0.1:8787` | IDE backend probed by `ide_status` |
+| `MCP_TOOL_EXPOSURE_MODE` | `dynamic` (>25 tools) | `dynamic` discovery surface or `full` direct registration |
+| `MCP_ALLOWED_HOSTS` | empty | comma-separated public hosts explicitly allowed for external fetches |
+| `MCP_ALLOWED_SERVICES` | empty | comma-separated service names allowed for restart/log tools |
+| `BRIDGE_LSP_TIMEOUT_SEC` | `20` | per-request LSP timeout |
+| `BRIDGE_LSP_IDLE_TTL_SEC` | `300` | idle LSP client eviction time |
 
 Every allow and deny is appended to `data/bridge_audit.jsonl`; task results are
 kept in `data/bridge_runs.jsonl`. `.env`, `.git`, `.venv`, `node_modules` and key

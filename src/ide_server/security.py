@@ -32,7 +32,8 @@ SECRET_KEY_RE = re.compile(
     r"(api[_-]?key|apikey|authorization|bearer|token|secret|password|passwd|"
     r"credential|session[_-]?cookie|x-goog-api-key|x-gemini-api-key|"
     r"prompt|content|value|replacement|text|diff|patch|query|sql|cmd|command|"
-    r"stdout|stderr)",
+    r"stdout|stderr|python_script|script|new_body|raw_text|expression|"
+    r"observations|payload|snippet)",
     re.IGNORECASE,
 )
 SECRET_VALUE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (

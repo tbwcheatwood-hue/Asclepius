@@ -475,3 +475,38 @@ def run_code_mode(
         },
         truncated=bool(stdout_cut or result_cut),
     )
+
+
+@tool("read", tags=("dynamic", "discovery", "proxy"))
+def call_discovered_tool(
+    tool_name: str,
+    arguments: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Invoke any registered bridge tool by name after discovery.
+
+    The target tool still runs through its own permission tier, approval
+    check and audit logger, so dynamic exposure cannot bypass write gates.
+    """
+    if not isinstance(tool_name, str) or not tool_name.strip():
+        raise ToolError("tool_name must be a non-empty string", "INVALID_TOOL_NAME")
+    clean_name = tool_name.strip()
+    if clean_name == "call_discovered_tool":
+        raise ToolError("recursive proxy calls are not allowed", "INVALID_TOOL_NAME")
+    registry = _ensure_registry()
+    entry = registry.get(clean_name)
+    if not isinstance(entry, dict) or not callable(entry.get("func")):
+        raise ToolError(f"unknown tool: {clean_name}", "TOOL_NOT_FOUND")
+    if arguments is None:
+        clean_args: dict[str, Any] = {}
+    elif isinstance(arguments, dict):
+        clean_args = dict(arguments)
+    else:
+        raise ToolError("arguments must be a JSON object", "INVALID_ARGUMENTS")
+    try:
+        json.dumps(clean_args, ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise ToolError("arguments must be JSON serializable", "INVALID_ARGUMENTS") from exc
+    result = entry["func"](**clean_args)
+    if not isinstance(result, dict):
+        raise ToolError("target tool returned an invalid result", "TOOL_ERROR")
+    return result

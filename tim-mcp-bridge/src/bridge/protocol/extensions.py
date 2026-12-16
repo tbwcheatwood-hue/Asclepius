@@ -1017,3 +1017,34 @@ __all__ = [
     "ui_capability",
     "utc_now",
 ]
+
+
+# -- SDK extension descriptors ------------------------------------------------
+
+
+def server_extensions() -> list[Any]:
+    """Return SDK extension objects that advertise Tasks, Apps and Skills."""
+    try:
+        from mcp.server.extension import Extension  # type: ignore[import-not-found]
+    except Exception:  # noqa: BLE001 - optional older SDK lacks extensions
+        return []
+
+    class _TasksExtension(Extension):
+        identifier = TASKS_EXTENSION
+
+        def settings(self) -> dict[str, Any]:
+            return tasks_capability()
+
+    class _UiExtension(Extension):
+        identifier = UI_EXTENSION
+
+        def settings(self) -> dict[str, Any]:
+            return ui_capability()
+
+    class _SkillsExtension(Extension):
+        identifier = SKILLS_EXTENSION
+
+        def settings(self) -> dict[str, Any]:
+            return skills_capability()
+
+    return [_TasksExtension(), _UiExtension(), _SkillsExtension()]

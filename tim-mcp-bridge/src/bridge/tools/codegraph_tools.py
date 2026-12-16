@@ -247,13 +247,23 @@ def _parse_python(text: str, rel: str) -> tuple[list[dict[str, Any]], list[tuple
             if level:
                 prefix = "." * level
                 if module:
-                    imports.append((prefix + module, prefix + module, line_no))
+                    module_name = prefix + module
+                    imports.append((module_name, module_name, line_no))
+                    for alias in node.names:
+                        if alias.name != "*":
+                            submodule = f"{module_name}.{alias.name}"
+                            imports.append((submodule, submodule, line_no))
                 else:
                     for alias in node.names:
                         target = prefix + alias.name
                         imports.append((target, target, line_no))
             elif module:
                 imports.append((module, module, line_no))
+                # ``from pkg import b`` may import the submodule ``pkg.b``.
+                for alias in node.names:
+                    if alias.name != "*":
+                        submodule = f"{module}.{alias.name}"
+                        imports.append((submodule, submodule, line_no))
             else:
                 for alias in node.names:
                     imports.append((alias.name, alias.name, line_no))

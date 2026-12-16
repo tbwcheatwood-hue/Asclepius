@@ -221,12 +221,14 @@ def test_manifest_covers_every_required_tool_and_tier():
         "inspect_asset_metadata": "read",
         "serial_and_usb_devices": "read",
     }
-    assert TOOL_TIERS == expected
+    # Legacy tools keep their original tiers; the manifest also covers newer suites.
+    assert expected.items() <= TOOL_TIERS.items()
     manifest_path = Path(__file__).resolve().parents[1] / "src" / "bridge" / "tools" / "manifest.json"
     manifest = get_tool_manifest()
     assert manifest == json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(manifest) == 58
-    assert {item["name"] for item in manifest} == set(expected)
+    assert len(manifest) == len(TOOL_TIERS)
+    assert len(manifest) >= 104
+    assert {item["name"] for item in manifest} == set(TOOL_TIERS)
     for item in manifest:
         assert item["module"] and item["description"]
     for spec in TOOL_SPECS:
@@ -244,9 +246,12 @@ def test_new_tools_are_part_of_server_surface():
             assert name not in READ_ONLY_TOOLS
 
 
-def test_read_only_server_registers_no_write_or_exec_tools(root: Path):
+def test_read_only_server_registers_no_write_or_exec_tools(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+):
     import asyncio
 
+    monkeypatch.setenv("MCP_TOOL_EXPOSURE_MODE", "full")
     ws = Workspace(root=root, read_only=True, kill_switch=False, write_allow=("app",))
     server = build_server(ws, include_write_tools=False)
     names = {tool.name for tool in asyncio.run(server.list_tools())}

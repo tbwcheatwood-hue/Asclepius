@@ -346,5 +346,281 @@
     "module": "hardware_asset_tools",
     "tier": "read",
     "description": "Enumerate serial interfaces and USB devices with VID, PID and product details."
+  },
+  {
+    "name": "blender_inspect_scene",
+    "module": "blender_tools",
+    "tier": "read",
+    "description": "Inspect a workspace Blender scene or asset headlessly and return structured metadata."
+  },
+  {
+    "name": "blender_run_bpy",
+    "module": "blender_tools",
+    "tier": "exec",
+    "description": "Run a bounded bpy script in headless Blender against a workspace scene."
+  },
+  {
+    "name": "call_discovered_tool",
+    "module": "dynamic_codemode",
+    "tier": "read",
+    "description": "Invoke any registered bridge tool by name after discovery."
+  },
+  {
+    "name": "cdp_css_inspect",
+    "module": "cdp_tools",
+    "tier": "read",
+    "description": "Return computed CSS, bounding box and box model for a selector on a local page."
+  },
+  {
+    "name": "cdp_heap_snapshot",
+    "module": "cdp_tools",
+    "tier": "read",
+    "description": "Summarize JS heap, DOM counters and memory metrics for a local CDP page."
+  },
+  {
+    "name": "cdp_perf_trace",
+    "module": "cdp_tools",
+    "tier": "exec",
+    "description": "Record a bounded CDP performance trace and save the full trace JSON artifact."
+  },
+  {
+    "name": "codegraph_build",
+    "module": "codegraph_tools",
+    "tier": "write",
+    "description": "Build or incrementally refresh the persistent SQLite code graph."
+  },
+  {
+    "name": "codegraph_callers",
+    "module": "codegraph_tools",
+    "tier": "read",
+    "description": "Return reverse call-chain callers for a symbol."
+  },
+  {
+    "name": "codegraph_explore",
+    "module": "codegraph_tools",
+    "tier": "read",
+    "description": "Return a bounded local neighborhood subgraph for a symbol or file."
+  },
+  {
+    "name": "codegraph_impact",
+    "module": "codegraph_tools",
+    "tier": "read",
+    "description": "Compute the transitive blast radius: dependent files, tests and symbols."
+  },
+  {
+    "name": "codegraph_import_cycles",
+    "module": "codegraph_tools",
+    "tier": "read",
+    "description": "Detect circular import chains with Tarjan strongly connected components."
+  },
+  {
+    "name": "dap_eval",
+    "module": "dap_tools",
+    "tier": "exec",
+    "description": "Evaluate an expression in a paused DAP frame or the REPL context."
+  },
+  {
+    "name": "dap_inspect_vars",
+    "module": "dap_tools",
+    "tier": "read",
+    "description": "Inspect stack frames, scopes and bounded local/global variable values."
+  },
+  {
+    "name": "dap_launch",
+    "module": "dap_tools",
+    "tier": "exec",
+    "description": "Launch a workspace program under a managed DAP debug adapter session."
+  },
+  {
+    "name": "dap_set_breakpoint",
+    "module": "dap_tools",
+    "tier": "exec",
+    "description": "Set line and optional conditional breakpoints in a workspace file."
+  },
+  {
+    "name": "dap_step",
+    "module": "dap_tools",
+    "tier": "exec",
+    "description": "Run continue, next, stepIn, stepOut or pause and return the stopped frame."
+  },
+  {
+    "name": "dap_terminate",
+    "module": "dap_tools",
+    "tier": "exec",
+    "description": "Disconnect and terminate a managed DAP debug session and its debuggee."
+  },
+  {
+    "name": "dependency_cve_scan",
+    "module": "security_scan_tools",
+    "tier": "read",
+    "description": "Run available local dependency vulnerability scanners and normalize CVE findings."
+  },
+  {
+    "name": "docs_fetch_versioned",
+    "module": "versioned_docs_tools",
+    "tier": "read",
+    "description": "Fetch and cache version-pinned library documentation excerpts."
+  },
+  {
+    "name": "docs_resolve_library",
+    "module": "versioned_docs_tools",
+    "tier": "read",
+    "description": "Resolve a library's pinned version and documentation URL from workspace manifests."
+  },
+  {
+    "name": "graph_add_entity",
+    "module": "knowledge_graph_tools",
+    "tier": "write",
+    "description": "Create or merge a knowledge-graph entity and append deduplicated observations."
+  },
+  {
+    "name": "graph_find_path",
+    "module": "knowledge_graph_tools",
+    "tier": "read",
+    "description": "Find the shortest directed relation path between two entities."
+  },
+  {
+    "name": "graph_link",
+    "module": "knowledge_graph_tools",
+    "tier": "write",
+    "description": "Create or update a directed relation between two knowledge-graph entities."
+  },
+  {
+    "name": "graph_query_neighbors",
+    "module": "knowledge_graph_tools",
+    "tier": "read",
+    "description": "Search entities and return a bounded multi-hop neighborhood subgraph."
+  },
+  {
+    "name": "gui_click",
+    "module": "wayland_gui_tools",
+    "tier": "exec",
+    "description": "Click inside an isolated virtual Wayland session."
+  },
+  {
+    "name": "gui_close",
+    "module": "wayland_gui_tools",
+    "tier": "exec",
+    "description": "Terminate a GUI session, its app, compositor and private D-Bus."
+  },
+  {
+    "name": "gui_launch",
+    "module": "wayland_gui_tools",
+    "tier": "exec",
+    "description": "Launch a GUI app in a private headless Wayland + D-Bus session."
+  },
+  {
+    "name": "gui_screenshot",
+    "module": "wayland_gui_tools",
+    "tier": "read",
+    "description": "Capture an isolated virtual Wayland framebuffer to a workspace PNG."
+  },
+  {
+    "name": "gui_type",
+    "module": "wayland_gui_tools",
+    "tier": "exec",
+    "description": "Inject keystrokes into an isolated virtual Wayland session."
+  },
+  {
+    "name": "json_repair",
+    "module": "resilience_tools",
+    "tier": "read",
+    "description": "Repair malformed or truncated JSON, markdown-fenced JSON and mixed JSONL/log lines."
+  },
+  {
+    "name": "lsp_find_symbol",
+    "module": "lsp_tools",
+    "tier": "read",
+    "description": "Search workspace or document symbols with an LSP server."
+  },
+  {
+    "name": "lsp_references",
+    "module": "lsp_tools",
+    "tier": "read",
+    "description": "Find compiler-accurate references for a symbol at 1-based line and 0-based column."
+  },
+  {
+    "name": "lsp_rename_symbol",
+    "module": "lsp_tools",
+    "tier": "write",
+    "description": "Rename a symbol via LSP textDocument/rename with workspace containment."
+  },
+  {
+    "name": "lsp_replace_symbol_body",
+    "module": "lsp_tools",
+    "tier": "write",
+    "description": "Replace a symbol body using LSP document symbols with Python AST fallback."
+  },
+  {
+    "name": "run_code_mode",
+    "module": "dynamic_codemode",
+    "tier": "exec",
+    "description": "Run a short Python orchestration script in a hardened sandbox."
+  },
+  {
+    "name": "sast_scan",
+    "module": "security_scan_tools",
+    "tier": "read",
+    "description": "Run local semgrep/bandit SAST and return normalized SARIF 2.1.0 findings."
+  },
+  {
+    "name": "secret_scan",
+    "module": "security_scan_tools",
+    "tier": "read",
+    "description": "Scan for secrets with gitleaks and a pure-Python entropy detector; values are redacted."
+  },
+  {
+    "name": "skills_list",
+    "module": "protocol_tools",
+    "tier": "read",
+    "description": "List safe workspace Markdown skills from .mcp_skills/."
+  },
+  {
+    "name": "skills_read",
+    "module": "protocol_tools",
+    "tier": "read",
+    "description": "Read one workspace skill's metadata/instructions and optional safe assets."
+  },
+  {
+    "name": "task_cancel",
+    "module": "protocol_tools",
+    "tier": "exec",
+    "description": "Cancel a queued or running durable task and signal its worker."
+  },
+  {
+    "name": "task_result",
+    "module": "protocol_tools",
+    "tier": "read",
+    "description": "Return a completed task's result payload or error details with a size cap."
+  },
+  {
+    "name": "task_status",
+    "module": "protocol_tools",
+    "tier": "read",
+    "description": "Return one durable task's state/progress or list active tasks."
+  },
+  {
+    "name": "task_submit",
+    "module": "protocol_tools",
+    "tier": "exec",
+    "description": "Validate permission, queue an async tool call and return its durable task_id."
+  },
+  {
+    "name": "tool_describe",
+    "module": "dynamic_codemode",
+    "tier": "read",
+    "description": "Return full parameter JSON schemas and docstrings for up to 10 named tools."
+  },
+  {
+    "name": "tool_search",
+    "module": "dynamic_codemode",
+    "tier": "read",
+    "description": "Search registered bridge tools by lightweight BM25 plus regex matching."
+  },
+  {
+    "name": "ui_emit_widget",
+    "module": "protocol_tools",
+    "tier": "read",
+    "description": "Emit a sanitized io.modelcontextprotocol/ui descriptor for interactive panels."
   }
 ]

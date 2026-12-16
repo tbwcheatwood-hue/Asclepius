@@ -154,6 +154,7 @@ class MCPBridge:
                 tool=tool,
                 read_only=read_only,
                 kill_switch=kill_switch,
+                arguments=arguments,
             )
         except PolicyError as exc:
             if exc.code == "READ_ONLY" and tool in WRITE_TOOLS:

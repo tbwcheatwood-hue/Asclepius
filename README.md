@@ -13,3 +13,10 @@ full tool list.
 
 Browser tools load only local or mesh URLs. They block redirects and subresource
 requests to public, metadata, and file origins before those requests run.
+
+The bridge also ships dynamic tool discovery and sandboxed Code Mode, MCP
+Tasks/Apps/Skills extensions, LSP navigation, a SQLite code graph, DAP live
+debugging, local security scanners, isolated Wayland GUI automation, CDP/Blender
+scripting, a knowledge graph, version-pinned docs and zero-dependency JSON
+repair. Dynamic exposure is the default above 25 tools; set
+`MCP_TOOL_EXPOSURE_MODE=full` to register every schema directly.
