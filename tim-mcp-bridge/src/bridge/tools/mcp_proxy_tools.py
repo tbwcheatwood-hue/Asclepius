@@ -28,9 +28,9 @@ from ._common import (
     ok,
     relative_to_workspace,
     resolve_workspace_path,
+    tool,
     validate_args,
     validate_local_mesh_url,
-    workspace_root,
 )
 
 DEFAULT_CONFIG_PATH = "mcp_servers.json"
