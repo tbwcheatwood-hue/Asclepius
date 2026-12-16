@@ -17,10 +17,13 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import functools
+import inspect
 import ipaddress
 import json
 import os
 import socket
+import types
+import typing
 import subprocess
 import tempfile
 import time
@@ -111,6 +114,31 @@ _ACTIVE_POLICY: contextvars.ContextVar[ToolPolicy | None] = contextvars.ContextV
     "bridge_tool_policy", default=None
 )
 
+# Central metadata registry populated by @tool and consumed by tool_search,
+# tool_describe and run_code_mode. Values are plain dicts for JSON schemas.
+TOOL_REGISTRY: dict[str, dict[str, Any]] = {}
+
+# Persistent child processes (LSP, DAP, Wayland, tasks) register teardown here.
+SHUTDOWN_HOOKS: list[Callable[[], Any]] = []
+
+
+def register_shutdown_hook(hook: Callable[[], Any]) -> Callable[[], Any]:
+    """Register a best-effort teardown hook for managed child processes."""
+    if callable(hook) and hook not in SHUTDOWN_HOOKS:
+        SHUTDOWN_HOOKS.append(hook)
+    return hook
+
+
+def run_shutdown_hooks() -> None:
+    """Run every registered teardown hook in reverse order, ignoring failures."""
+    hooks = list(reversed(SHUTDOWN_HOOKS))
+    SHUTDOWN_HOOKS.clear()
+    for hook in hooks:
+        try:
+            hook()
+        except Exception:  # noqa: BLE001 - shutdown must continue
+            pass
+
 
 def _truthy(value: str | None, default: bool) -> bool:
     if value is None or not value.strip():
@@ -173,6 +201,24 @@ def tool_policy(
 
 
 # -- structured responses ----------------------------------------------------
+def make_result(
+    data: Any = None,
+    *,
+    ok: bool = True,
+    error: str | None = None,
+    truncated: bool = False,
+    duration_ms: int = 0,
+) -> dict[str, Any]:
+    """Build the shared structured response envelope from arbitrary values."""
+    return {
+        "ok": bool(ok),
+        "data": data,
+        "error": str(error)[:1000] if error is not None else None,
+        "truncated": bool(truncated),
+        "duration_ms": int(duration_ms),
+    }
+
+
 def ok(data: Any, *, truncated: bool = False, duration_ms: int = 0) -> dict[str, Any]:
     return {
         "ok": True,
@@ -260,8 +306,82 @@ def require_write_scope(path: Path, *, allow_artifacts: bool = False) -> None:
         )
 
 
-def tool(tier: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Tag a tool with its permission tier and always return the response envelope."""
+def _schema_type(annotation: Any) -> dict[str, Any]:
+    if annotation is inspect.Signature.empty or annotation is Any:
+        return {}
+    origin = typing.get_origin(annotation)
+    if origin in {typing.Union, types.UnionType}:
+        args = [arg for arg in typing.get_args(annotation) if arg is not type(None)]
+        if len(args) == 1:
+            return _schema_type(args[0])
+        return {}
+    if origin in {list, tuple, set}:
+        item = _schema_type(typing.get_args(annotation)[0]) if typing.get_args(annotation) else {}
+        return {"type": "array", "items": item} if item else {"type": "array"}
+    if origin is dict:
+        return {"type": "object"}
+    mapping = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
+    if annotation in mapping:
+        return {"type": mapping[annotation]}
+    return {}
+
+
+def _schema_for(fn: Callable[..., Any]) -> dict[str, Any]:
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    try:
+        signature = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return {"type": "object", "properties": {}}
+    for name, param in signature.parameters.items():
+        if param.kind in {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}:
+            continue
+        entry = _schema_type(param.annotation)
+        if param.default is not inspect.Parameter.empty:
+            entry["default"] = param.default
+        properties[name] = entry
+        if param.default is inspect.Parameter.empty:
+            required.append(name)
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    return schema
+
+
+def _register_tool_metadata(
+    wrapped: Callable[..., Any],
+    fn: Callable[..., Any],
+    *,
+    tier: str,
+    tags: tuple[str, ...] | list[str] = (),
+    summary: str | None = None,
+) -> None:
+    doc = inspect.getdoc(fn) or ""
+    first_line = summary or (doc.splitlines()[0].strip() if doc else fn.__name__)
+    module_name = fn.__module__.rsplit(".", 1)[-1]
+    inferred = [part for part in fn.__name__.split("_") if part]
+    clean_tags = sorted(
+        {str(tag).strip().lower() for tag in (*tags, module_name, *inferred) if str(tag).strip()}
+    )
+    TOOL_REGISTRY[fn.__name__] = {
+        "name": fn.__name__,
+        "func": wrapped,
+        "tier": tier,
+        "module": module_name,
+        "tags": clean_tags,
+        "summary": first_line,
+        "docstring": doc,
+        "input_schema": _schema_for(fn),
+    }
+
+
+def tool(
+    tier: str,
+    *,
+    tags: tuple[str, ...] | list[str] = (),
+    summary: str | None = None,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Tag a tool with its permission tier, register metadata and return an envelope."""
     if tier not in PERMISSION_TIERS:
         raise ValueError(f"unknown permission tier: {tier}")
 
@@ -309,6 +429,7 @@ def tool(tier: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
 
         wrapped.__bridge_tier__ = tier
         wrapped.__bridge_tool__ = True
+        _register_tool_metadata(wrapped, fn, tier=tier, tags=tags, summary=summary)
         return wrapped
 
     return decorate
@@ -633,6 +754,8 @@ __all__ = [
     "DEFAULT_TIMEOUT_SEC",
     "MAX_OUTPUT_CHARS",
     "PERMISSION_TIERS",
+    "SHUTDOWN_HOOKS",
+    "TOOL_REGISTRY",
     "ToolError",
     "ToolPolicy",
     "child_env",
@@ -643,12 +766,15 @@ __all__ = [
     "fail",
     "guard_tool",
     "is_allowed_local_mesh_ip",
+    "make_result",
     "open_url_no_redirect",
     "ok",
     "policy_from_env",
     "record_audit",
+    "register_shutdown_hook",
     "relative_to_workspace",
     "require_write_scope",
+    "run_shutdown_hooks",
     "resolve_host_addresses",
     "resolve_workspace_path",
     "run_command",
