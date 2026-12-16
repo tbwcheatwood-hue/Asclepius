@@ -17,11 +17,14 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import functools
+import ipaddress
 import json
 import os
+import socket
 import subprocess
 import tempfile
 import time
+import urllib.parse
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -407,6 +410,131 @@ def clamp_timeout(value: Any, default: int = 60, maximum: int = 600) -> float:
     return max(1.0, min(seconds, float(maximum)))
 
 
+# -- local/mesh SSRF validation ----------------------------------------------
+_LOCAL_MESH_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("127.0.0.0/8"),
+)
+_TAILSCALE_V6_NETWORK = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+
+
+def is_allowed_local_mesh_ip(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    """Allow loopback, RFC1918 private ranges and Tailscale CGNAT only."""
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if (
+        address.is_unspecified
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+    ):
+        return False
+    if address.is_loopback:
+        return True
+    if isinstance(address, ipaddress.IPv4Address):
+        return any(address in network for network in _LOCAL_MESH_NETWORKS)
+    return address in _TAILSCALE_V6_NETWORK
+
+
+def ssrf_allowlist() -> set[str]:
+    """Return explicitly allowlisted hostnames (MCP_ALLOWED_HOSTS)."""
+    raw = os.environ.get("MCP_ALLOWED_HOSTS", "")
+    return {part.strip().strip("[]").lower() for part in raw.split(",") if part.strip()}
+
+
+def resolve_host_addresses(host: str) -> list[str]:
+    """Resolve a hostname to IP strings; raise SSRF_REFUSED on failure."""
+    text = (host or "").strip().strip("[]").lower()
+    if not text or "/" in text or "@" in text or "\\" in text or "\x00" in text:
+        raise ToolError(f"SSRF refusal: invalid host {host!r}", "SSRF_REFUSED")
+    try:
+        literal = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return [str(literal)]
+    try:
+        infos = socket.getaddrinfo(text, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ToolError(
+            f"SSRF refusal: cannot resolve host {text!r}: {exc}", "SSRF_REFUSED"
+        ) from exc
+    addresses: list[str] = []
+    for info in infos:
+        raw = str(info[4][0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            continue
+        if str(address) not in addresses:
+            addresses.append(str(address))
+    if not addresses:
+        raise ToolError(f"SSRF refusal: host {text!r} did not resolve", "SSRF_REFUSED")
+    return addresses
+
+
+def validate_mesh_host(host: str) -> tuple[str, list[str]]:
+    """Validate that a host resolves only to loopback, RFC1918 or Tailscale IPs."""
+    text = (host or "").strip().strip("[]").lower()
+    if not text:
+        raise ToolError("host is required", "INVALID_HOST")
+    addresses = resolve_host_addresses(text)
+    for raw in addresses:
+        address = ipaddress.ip_address(raw)
+        if not is_allowed_local_mesh_ip(address):
+            raise ToolError(
+                f"SSRF refusal: host {text!r} resolves to a non-private/non-Tailscale address",
+                "SSRF_REFUSED",
+            )
+    return text, addresses
+
+
+def validate_mesh_url(url: str) -> str:
+    """Require an http(s) URL whose host is loopback, RFC1918 or Tailscale."""
+    if not isinstance(url, str) or not url.strip() or "\x00" in url:
+        raise ToolError("url must be a non-empty string", "INVALID_URL")
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in {"http", "https"}:
+        raise ToolError("url must use http or https", "INVALID_URL")
+    if parsed.username is not None or parsed.password is not None:
+        raise ToolError("url credentials are not allowed", "INVALID_URL")
+    if not parsed.hostname:
+        raise ToolError("url has no host", "INVALID_URL")
+    validate_mesh_host(parsed.hostname)
+    return url.strip()
+
+
+def validate_local_mesh_url(
+    url: str,
+    *,
+    allowed_hosts: tuple[str, ...] | list[str] | None = None,
+    use_env_allowlist: bool = True,
+) -> str:
+    """Validate an http(s) URL; explicit allowlist may permit public origins."""
+    if not isinstance(url, str) or not url.strip() or "\x00" in url:
+        raise ToolError("url must be a non-empty string", "INVALID_URL")
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in {"http", "https"}:
+        raise ToolError("url must use http or https", "INVALID_URL")
+    if parsed.username is not None or parsed.password is not None:
+        raise ToolError("url credentials are not allowed", "INVALID_URL")
+    if not parsed.hostname:
+        raise ToolError("url has no host", "INVALID_URL")
+    allowed = {str(item).strip().strip("[]").lower() for item in (allowed_hosts or ())}
+    if use_env_allowlist:
+        allowed |= ssrf_allowlist()
+    host = parsed.hostname.lower()
+    if host in allowed:
+        return url.strip()
+    validate_mesh_host(host)
+    return url.strip()
+
+
 # -- safe subprocess runner --------------------------------------------------
 def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {key: os.environ[key] for key in _CHILD_ENV_KEYS if key in os.environ}
@@ -508,18 +636,24 @@ __all__ = [
     "exec_allowlist",
     "fail",
     "guard_tool",
+    "is_allowed_local_mesh_ip",
     "ok",
     "policy_from_env",
     "record_audit",
     "relative_to_workspace",
     "require_write_scope",
+    "resolve_host_addresses",
     "resolve_workspace_path",
     "run_command",
+    "ssrf_allowlist",
     "tool",
     "tool_policy",
     "tool_tier",
     "truncate_output",
     "validate_allowlisted_binary",
     "validate_args",
+    "validate_local_mesh_url",
+    "validate_mesh_host",
+    "validate_mesh_url",
     "workspace_root",
 ]
