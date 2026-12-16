@@ -260,7 +260,7 @@
   {
     "name": "browser_screenshot",
     "module": "browser_tools",
-    "tier": "read",
+    "tier": "write",
     "description": "Render a local or allowlisted URL in headless Chromium and save a workspace PNG screenshot."
   },
   {

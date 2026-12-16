@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -238,7 +239,7 @@ def guard_tool(tier: str, tool: str) -> None:
         )
 
 
-def require_write_scope(path: Path) -> None:
+def require_write_scope(path: Path, *, allow_artifacts: bool = False) -> None:
     """Enforce BRIDGE_WRITE_ALLOW on a write target when a scope is configured."""
     policy = current_policy()
     if not policy.write_allow:
@@ -250,6 +251,8 @@ def require_write_scope(path: Path) -> None:
         raise ToolError("path escapes the workspace root", "PATH_DENIED") from exc
     if not rel.parts:
         raise ToolError("refusing to write the workspace root", "WRITE_SCOPE")
+    if allow_artifacts and rel.parts[0] == ".mcp_artifacts":
+        return
     if rel.parts[0] not in policy.write_allow:
         raise ToolError(
             "writes are limited to: " + ", ".join(policy.write_allow),
@@ -496,17 +499,7 @@ def validate_mesh_host(host: str) -> tuple[str, list[str]]:
 
 def validate_mesh_url(url: str) -> str:
     """Require an http(s) URL whose host is loopback, RFC1918 or Tailscale."""
-    if not isinstance(url, str) or not url.strip() or "\x00" in url:
-        raise ToolError("url must be a non-empty string", "INVALID_URL")
-    parsed = urllib.parse.urlparse(url.strip())
-    if parsed.scheme not in {"http", "https"}:
-        raise ToolError("url must use http or https", "INVALID_URL")
-    if parsed.username is not None or parsed.password is not None:
-        raise ToolError("url credentials are not allowed", "INVALID_URL")
-    if not parsed.hostname:
-        raise ToolError("url has no host", "INVALID_URL")
-    validate_mesh_host(parsed.hostname)
-    return url.strip()
+    return validate_local_mesh_url(url, allowed_hosts=(), use_env_allowlist=False)
 
 
 def validate_local_mesh_url(
@@ -533,6 +526,19 @@ def validate_local_mesh_url(
         return url.strip()
     validate_mesh_host(host)
     return url.strip()
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        raise ToolError("SSRF refusal: HTTP redirects are not followed", "SSRF_REFUSED")
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def open_url_no_redirect(request: urllib.request.Request, timeout: float) -> Any:
+    """Open a validated URL and refuse HTTP redirects to block SSRF pivots."""
+    return _NO_REDIRECT_OPENER.open(request, timeout=timeout)
 
 
 # -- safe subprocess runner --------------------------------------------------
@@ -637,6 +643,7 @@ __all__ = [
     "fail",
     "guard_tool",
     "is_allowed_local_mesh_ip",
+    "open_url_no_redirect",
     "ok",
     "policy_from_env",
     "record_audit",

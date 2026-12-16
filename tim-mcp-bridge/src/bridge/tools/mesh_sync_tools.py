@@ -18,6 +18,7 @@ from ._common import (
     ToolError,
     clamp_timeout,
     ok,
+    open_url_no_redirect,
     relative_to_workspace,
     require_write_scope,
     resolve_workspace_path,
@@ -58,7 +59,7 @@ def _fetch_json(url: str, timeout_sec: float) -> tuple[dict[str, Any] | None, st
             headers={"Accept": "application/json", "User-Agent": "tim-mcp-bridge"},
             method="GET",
         )
-        with urllib.request.urlopen(request, timeout=timeout_sec) as response:  # noqa: S310
+        with open_url_no_redirect(request, timeout_sec) as response:
             raw = response.read(MAX_HTTP_BYTES + 1)
         truncated = len(raw) > MAX_HTTP_BYTES
         if truncated:
@@ -161,7 +162,8 @@ def remote_peer_probe(
     host, addresses = validate_mesh_host(peer_host)
     port = _validate_port(health_port)
     timeout = clamp_timeout(timeout_sec, 10, 120)
-    url_host = _format_host_for_url(host)
+    # Pin the validated address so DNS cannot change between check and request.
+    url_host = _format_host_for_url(addresses[0])
     errors: list[str] = []
     any_truncated = False
 

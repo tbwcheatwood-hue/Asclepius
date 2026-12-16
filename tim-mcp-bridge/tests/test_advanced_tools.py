@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
-import stat
 import struct
 import sys
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +25,7 @@ from bridge.tools import (  # noqa: E402
     mesh_sync_tools,
     service_tools,
 )
+from bridge.tools._common import ToolError  # noqa: E402
 
 
 @pytest.fixture()
@@ -173,7 +171,10 @@ def test_browser_tools_happy_path_with_fake_playwright(
     monkeypatch.setattr(browser_tools, "_load_playwright", lambda: fake)
 
     shot = browser_tools.browser_screenshot(
-        "http://127.0.0.1:8765/page", viewport="800x600", wait_for_selector="#ready"
+        "http://127.0.0.1:8765/page",
+        viewport="800x600",
+        wait_for_selector="#ready",
+        approve=True,
     )
     assert shot["ok"] is True, shot
     assert shot["data"]["available"] is True
@@ -218,7 +219,7 @@ def test_browser_tools_degrade_and_enforce_security(
     unlocked: Path, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(browser_tools, "_load_playwright", lambda: None)
-    missing = browser_tools.browser_screenshot("http://127.0.0.1:8765/")
+    missing = browser_tools.browser_screenshot("http://127.0.0.1:8765/", approve=True)
     assert missing["ok"] is True and missing["data"]["available"] is False
     missing_dom = browser_tools.browser_dom_snapshot("http://127.0.0.1:8765/")
     assert missing_dom["ok"] is True and missing_dom["data"]["available"] is False
@@ -228,12 +229,15 @@ def test_browser_tools_degrade_and_enforce_security(
     assert missing_audit["ok"] is True and missing_audit["data"]["available"] is False
 
     for url in ("http://8.8.8.8/", "http://169.254.169.254/latest", "file:///etc/passwd"):
-        blocked = browser_tools.browser_screenshot(url)
+        blocked = browser_tools.browser_screenshot(url, approve=True)
         assert blocked["ok"] is False, url
     escape = browser_tools.browser_screenshot(
-        "http://127.0.0.1:8765/", out_path="../outside.png"
+        "http://127.0.0.1:8765/", out_path="../outside.png", approve=True
     )
     assert escape["ok"] is False
+    assert browser_tools.browser_screenshot(
+        "http://127.0.0.1:8765/"
+    )["ok"] is False
     assert browser_tools.browser_console_and_network_audit(
         "http://127.0.0.1:8765/", approve=False
     )["ok"] is False
@@ -281,7 +285,7 @@ def _write_mcp_config(root: Path) -> Path:
             "local": {
                 "transport": "stdio",
                 "command": sys.executable,
-                "args": [str(server)],
+                "args": [str(server), "--api-key", "supersecretargvalue"],
                 "enabled": True,
                 "env": {"API_TOKEN": "supersecretvalue"},
                 "allowed_tools": ["echo", "blocked"],
@@ -289,7 +293,7 @@ def _write_mcp_config(root: Path) -> Path:
             },
             "remote": {
                 "transport": "http",
-                "url": "http://127.0.0.1:9999/mcp",
+                "url": "http://127.0.0.1:9999/mcp?api_key=supersecreturlvalue",
                 "enabled": True,
             },
             "public": {
@@ -320,7 +324,11 @@ def test_mcp_proxy_list_and_stdio_federation(
     by_name = {item["name"]: item for item in listed["data"]["servers"]}
     assert by_name["local"]["transport"] == "stdio"
     assert by_name["local"]["env_keys"] == ["API_TOKEN"]
+    assert "args" not in by_name["local"]
+    assert by_name["local"]["args_count"] == 3
+    assert by_name["remote"]["url"] == "http://127.0.0.1:9999/mcp"
     assert "supersecretvalue" not in json.dumps(listed)
+    assert "supersecreturlvalue" not in json.dumps(listed)
     assert by_name["off"]["enabled"] is False
 
     missing = mcp_proxy_tools.mcp_list_upstream_servers("missing.json")
@@ -374,6 +382,24 @@ def test_mcp_proxy_list_and_stdio_federation(
 
     missing_server = mcp_proxy_tools.mcp_search_and_call("nope", approve=True)
     assert missing_server["ok"] is False
+    (unlocked / "missing_command.json").write_text(
+        json.dumps(
+            {
+                "servers": {
+                    "missing": {
+                        "command": "definitely-not-a-real-mcp-binary-xyz",
+                        "args": [],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    missing_command = mcp_proxy_tools.mcp_search_and_call(
+        "missing", config_path="missing_command.json", approve=True
+    )
+    assert missing_command["ok"] is True, missing_command
+    assert missing_command["data"]["available"] is False
     escape = mcp_proxy_tools.mcp_list_upstream_servers("../mcp_servers.json")
     assert escape["ok"] is False
     assert mcp_proxy_tools.mcp_search_and_call(
@@ -450,6 +476,104 @@ def _embedding_server():
     finally:
         server.shutdown()
         server.server_close()
+
+
+class _RedirectHandler(BaseHTTPRequestHandler):
+    def _redirect(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+        self.send_response(302)
+        self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._redirect()
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._redirect()
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+
+@contextlib.contextmanager
+def _redirect_server():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RedirectHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_http_redirects_are_not_followed(unlocked: Path):
+    with _redirect_server() as base:
+        payload, error, truncated = mesh_sync_tools._fetch_json(f"{base}/health", 2)
+        assert payload is None
+        assert truncated is False
+        assert error and (
+            "redirect" in error.lower() or "ssrf" in error.lower()
+        ), error
+
+        with pytest.raises(ToolError) as excinfo:
+            mcp_proxy_tools._http_rpc(
+                f"{base}/mcp",
+                {"Content-Type": "application/json"},
+                "tools/list",
+                {},
+                timeout=3,
+                secrets=[],
+            )
+        assert "redirect" in str(excinfo.value).lower() or "ssrf" in str(excinfo.value).lower()
+
+        built = doc_index_tools.doc_index_build(
+            "app",
+            collection="redirect",
+            embed_endpoint=f"{base}/v1",
+            approve=True,
+        )
+        assert built["ok"] is True, built
+        assert built["data"]["embeddings_indexed"] == 0
+        assert built["data"]["embedding_error"]
+        assert (
+            "redirect" in built["data"]["embedding_error"].lower()
+            or "ssrf" in built["data"]["embedding_error"].lower()
+        )
+
+
+def test_artifact_writes_allowed_under_write_scope(
+    unlocked: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("BRIDGE_WRITE_ALLOW", "other")
+    built = doc_index_tools.doc_index_build("app", approve=True)
+    assert built["ok"] is True, built
+    assert (unlocked / ".mcp_artifacts" / "doc_index.sqlite3").is_file()
+
+    fake, _ = _fake_playwright_factory()
+    monkeypatch.setattr(browser_tools, "_load_playwright", lambda: fake)
+    blocked = browser_tools.browser_screenshot(
+        "http://127.0.0.1:8765/", out_path="app/shot.png", approve=True
+    )
+    assert blocked["ok"] is False
+    assert "limited to" in (blocked["error"] or "").lower()
+
+
+def test_doc_index_skips_symlink_to_protected_file(unlocked: Path):
+    leak = unlocked / "app" / "leak.md"
+    leak.symlink_to(unlocked / ".env")
+    built = doc_index_tools.doc_index_build(
+        "app", collection="symlink", approve=True
+    )
+    assert built["ok"] is True, built
+    assert ".env" not in built["data"]["files"]
+    assert "supersecretvalue" not in json.dumps(built)
+    found = doc_index_tools.doc_search("API_TOKEN", collection="symlink")
+    assert found["ok"] is True, found
+    assert found["data"]["count"] == 0
 
 
 def test_doc_index_build_and_search_fts_and_hybrid(unlocked: Path):
@@ -712,7 +836,7 @@ def test_remote_peer_probe_http_ssh_and_ssrf(
     assert ssh_probe["data"]["reachable"] is True
     assert ssh_probe["data"]["source"] == "ssh"
     assert ssh_probe["data"]["load"] is not None
-    assert ssh_probe["data"]["disk"][0]["use_percent"] == "40%" or ssh_probe["data"]["disk"]
+    assert ssh_probe["data"]["disk"][0]["use_percent"] == "40%"
     assert ssh_probe["data"]["gpu"][0]["name"] == "Tesla K80"
 
     monkeypatch.setattr(mesh_sync_tools.shutil, "which", lambda name: None)
@@ -720,6 +844,25 @@ def test_remote_peer_probe_http_ssh_and_ssrf(
     assert unreachable["ok"] is True
     assert unreachable["data"]["reachable"] is False
     assert mesh_sync_tools.remote_peer_probe("127.0.0.1", health_port=0)["ok"] is False
+
+
+def test_remote_peer_probe_pins_resolved_address(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    seen: list[str] = []
+    monkeypatch.setattr(
+        mesh_sync_tools, "validate_mesh_host", lambda host: ("peer.test", ["127.0.0.1"])
+    )
+
+    def fake_fetch(url: str, timeout: float):
+        seen.append(url)
+        return {"load": 0.1}, None, False
+
+    monkeypatch.setattr(mesh_sync_tools, "_fetch_json", fake_fetch)
+    probe = mesh_sync_tools.remote_peer_probe("peer.test", health_port=9123)
+    assert probe["ok"] is True, probe
+    assert probe["data"]["peer_host"] == "peer.test"
+    assert seen == ["http://127.0.0.1:9123/health"]
 
 
 def test_remote_workspace_sync_security_and_fallback(

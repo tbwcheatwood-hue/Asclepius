@@ -56,26 +56,28 @@ def _resolve_env_config_path(raw: str) -> Path:
 
 
 def _read_env_keys(raw_path: str) -> tuple[set[str], bool]:
-    """Return only KEY NAMES from a dotenv file; values are never inspected."""
+    """Return only KEY NAMES from a dotenv file; values are discarded."""
     path = _resolve_env_config_path(raw_path)
     if not path.is_file():
         return set(), False
+    keys: set[str] = set()
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        if path.stat().st_size > 1_048_576:
+            return set(), False
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[len("export ") :].strip()
+                if "=" not in line:
+                    continue
+                key = line.split("=", 1)[0].strip()
+                if _ENV_KEY_RE.fullmatch(key):
+                    keys.add(key)
     except OSError:
         return set(), False
-    keys: set[str] = set()
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-        key = line.split("=", 1)[0].strip()
-        if _ENV_KEY_RE.fullmatch(key):
-            keys.add(key)
     return keys, True
 
 

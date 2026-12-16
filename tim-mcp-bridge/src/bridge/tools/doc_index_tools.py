@@ -22,7 +22,9 @@ from typing import Any
 from ._common import (
     ToolError,
     ok,
+    open_url_no_redirect,
     relative_to_workspace,
+    require_write_scope,
     resolve_workspace_path,
     tool,
     validate_local_mesh_url,
@@ -150,6 +152,15 @@ def _walk_documents(directory: Path, root: Path) -> list[Path]:
                 continue
             if not resolved.is_relative_to(root):
                 continue
+            # Re-check the resolved target so symlinks cannot expose protected files.
+            try:
+                resolve_workspace_path(
+                    relative_to_workspace(resolved), must_exist=True, allow_root=False
+                )
+            except ToolError:
+                continue
+            if any(part.startswith(".") for part in resolved.relative_to(root).parts):
+                continue
             if not resolved.is_file():
                 continue
             try:
@@ -237,7 +248,7 @@ def _embed_texts(
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=timeout_sec) as response:  # noqa: S310
+        with open_url_no_redirect(request, timeout_sec) as response:
             body = response.read(5 * 1024 * 1024 + 1)
         if len(body) > 5 * 1024 * 1024:
             raise ValueError("embedding response exceeded size cap")
@@ -383,6 +394,7 @@ def doc_index_build(
         chunks.extend(_chunk_file(path, root))
 
     db_path = _db_path()
+    require_write_scope(db_path, allow_artifacts=True)
     try:
         db_path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:

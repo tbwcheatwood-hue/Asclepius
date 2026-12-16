@@ -205,7 +205,7 @@ def test_manifest_covers_every_required_tool_and_tier():
         "apply_unified_diff": "write",
         "create_or_overwrite_file": "write",
         "move_or_delete_file": "write",
-        "browser_screenshot": "read",
+        "browser_screenshot": "write",
         "browser_dom_snapshot": "read",
         "browser_console_and_network_audit": "exec",
         "mcp_list_upstream_servers": "read",

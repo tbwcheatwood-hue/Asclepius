@@ -12,7 +12,7 @@ child process and speak JSON-RPC over stdin/stdout.
 | Path | Purpose |
 | --- | --- |
 | `src/bridge/server.py` | MCP tool surface (core + modular suites) |
-| `src/bridge/tools/` | Modular tool suites (23 tools, tiered read/write/exec) |
+| `src/bridge/tools/` | Modular tool suites (58 tools, tiered read/write/exec) |
 | `src/bridge/workspace.py` | Path scoping, policy, audit, task execution |
 | `scripts/run_bridge.sh` (repo root) | Launcher every client is configured to spawn |
 | `tests/` | Contract tests: real files, real subprocesses |
@@ -162,7 +162,7 @@ surfaces.
 | `apply_unified_diff` | `file_edit_tools` | write | Apply a multi-file unified diff atomically with rollback. |
 | `create_or_overwrite_file` | `file_edit_tools` | write | Create or overwrite a workspace file. |
 | `move_or_delete_file` | `file_edit_tools` | write | Move, rename or delete one workspace file. |
-| `browser_screenshot` | `browser_tools` | read | Headless Chromium screenshot saved inside the workspace. |
+| `browser_screenshot` | `browser_tools` | write | Headless Chromium screenshot saved inside the workspace. |
 | `browser_dom_snapshot` | `browser_tools` | read | Truncated visible-text DOM snapshot for a selector. |
 | `browser_console_and_network_audit` | `browser_tools` | exec | Run bounded UI actions and report errors, warnings and failed requests. |
 | `mcp_list_upstream_servers` | `mcp_proxy_tools` | read | List configured child MCP servers and their tool filters. |

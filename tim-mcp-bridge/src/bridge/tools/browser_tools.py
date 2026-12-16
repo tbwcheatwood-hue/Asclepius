@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -29,6 +30,8 @@ _VIEWPORT_RE = re.compile(r"^\s*(\d{2,4})\s*[xX×]\s*(\d{2,4})\s*$")
 _SAFE_SELECTOR_MAX = 500
 _MAX_ACTIONS = 50
 _MAX_SNAPSHOT_CHARS = 200_000
+_MAX_AUDIT_EVENTS = 100
+_MAX_AUDIT_TEXT = 1000
 
 
 def _load_playwright() -> Any | None:
@@ -88,19 +91,21 @@ def _resolve_screenshot_target(url: str, out_path: str | None) -> Path:
         target = resolve_workspace_path(str(out_path), must_exist=False, allow_root=False)
         if target.suffix.lower() != ".png":
             raise ToolError("out_path must end with .png", "INVALID_PATH")
-    require_write_scope(target)
+    require_write_scope(target, allow_artifacts=True)
     if target.exists() and target.is_dir():
         raise ToolError("out_path is a directory", "NOT_A_FILE")
     return target
 
 
-@tool("read")
+@tool("write")
 def browser_screenshot(
     url: str,
     viewport: str = "1280x800",
     wait_for_selector: str | None = None,
     out_path: str | None = None,
     timeout_sec: int = 30,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Render a URL in headless Chromium and save a workspace-contained PNG screenshot."""
     clean_url = validate_local_mesh_url(url)
@@ -283,7 +288,9 @@ def browser_console_and_network_audit(
     """Load a page, run bounded UI actions and report page errors, console and failed requests."""
     clean_url = validate_local_mesh_url(url)
     clean_actions = _validate_actions(actions)
-    timeout = _timeout_ms(timeout_sec)
+    budget = clamp_timeout(timeout_sec, 30, 120)
+    timeout = int(budget * 1000)
+    deadline = time.monotonic() + budget
     sync_playwright = _load_playwright()
     if sync_playwright is None:
         return ok(
@@ -303,46 +310,65 @@ def browser_console_and_network_audit(
     console_errors: list[str] = []
     console_warnings: list[str] = []
     failed_requests: list[dict[str, Any]] = []
+    truncated_events = False
+
+    def add_text(bucket: list[str], value: Any) -> None:
+        nonlocal truncated_events
+        if len(bucket) >= _MAX_AUDIT_EVENTS:
+            truncated_events = True
+            return
+        bucket.append(str(value)[:_MAX_AUDIT_TEXT])
+
+    def add_failed_request(response: Any) -> None:
+        nonlocal truncated_events
+        if int(getattr(response, "status", 0) or 0) < 400:
+            return
+        if len(failed_requests) >= _MAX_AUDIT_EVENTS:
+            truncated_events = True
+            return
+        failed_requests.append(
+            {
+                "url": str(getattr(response, "url", ""))[:_MAX_AUDIT_TEXT],
+                "status": int(getattr(response, "status", 0) or 0),
+                "method": str(
+                    getattr(getattr(response, "request", None), "method", "") or ""
+                )[:_MAX_AUDIT_TEXT],
+            }
+        )
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
             page = browser.new_page()
-            page.on("pageerror", lambda error: exceptions.append(str(error)))
+            page.on("pageerror", lambda error: add_text(exceptions, error))
             page.on(
                 "console",
                 lambda message: (
-                    console_errors.append(str(message.text))
+                    add_text(console_errors, message.text)
                     if getattr(message, "type", "") == "error"
-                    else console_warnings.append(str(message.text))
+                    else add_text(console_warnings, message.text)
                     if getattr(message, "type", "") in {"warning", "warn"}
                     else None
                 ),
             )
-            page.on(
-                "response",
-                lambda response: failed_requests.append(
-                    {
-                        "url": getattr(response, "url", ""),
-                        "status": int(getattr(response, "status", 0) or 0),
-                        "method": str(
-                            getattr(getattr(response, "request", None), "method", "") or ""
-                        ),
-                    }
-                )
-                if int(getattr(response, "status", 0) or 0) >= 400
-                else None,
-            )
+            page.on("response", add_failed_request)
             page.goto(clean_url, wait_until="load", timeout=timeout)
             executed = 0
             for action in clean_actions:
+                remaining_ms = int((deadline - time.monotonic()) * 1000)
+                if remaining_ms <= 0:
+                    raise ToolError("browser audit timed out", "BROWSER_TIMEOUT")
                 kind = action["type"]
                 if kind == "click":
-                    page.click(action["selector"], timeout=timeout)
+                    page.click(action["selector"], timeout=min(timeout, remaining_ms))
                 elif kind == "fill":
-                    page.fill(action["selector"], action["value"], timeout=timeout)
+                    page.fill(
+                        action["selector"],
+                        action["value"],
+                        timeout=min(timeout, remaining_ms),
+                    )
                 else:
-                    page.wait_for_timeout(int(action["value"]))
+                    page.wait_for_timeout(min(int(action["value"]), remaining_ms))
                 executed += 1
             title = page.title()
         finally:
@@ -360,7 +386,9 @@ def browser_console_and_network_audit(
             "actions_executed": executed,
             "error_count": len(exceptions) + len(console_errors),
             "failed_request_count": len(failed_requests),
-        }
+            "truncated_events": truncated_events,
+        },
+        truncated=truncated_events,
     )
 
 

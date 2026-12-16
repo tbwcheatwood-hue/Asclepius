@@ -691,7 +691,7 @@ def inspect_asset_metadata(file_path: str) -> dict[str, Any]:
         data = _inspect_glb(target)
     elif head[:4] == b"RIFF" and head[8:12] == b"WAVE":
         data = _inspect_wav(target)
-    elif head[:4] == b"RIFF" and head[8:12] == b"WEBP" or suffix == ".webp":
+    elif (head[:4] == b"RIFF" and head[8:12] == b"WEBP") or suffix == ".webp":
         data = _inspect_webp(target)
     elif head[:8] == b"\x89PNG\r\n\x1a\n" or suffix == ".png":
         data = _inspect_png(head)

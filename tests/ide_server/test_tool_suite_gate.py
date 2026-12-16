@@ -74,6 +74,7 @@ def test_ide_mcp_call_blocks_write_tool_when_read_only(client):
         "scratchpad_upsert",
         "run_tests",
         "git_stash_or_restore",
+        "browser_screenshot",
         "browser_console_and_network_audit",
         "mcp_search_and_call",
         "doc_index_build",

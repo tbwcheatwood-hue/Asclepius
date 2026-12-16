@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import queue
 import shutil
+import signal
 import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,7 @@ from ._common import (
     child_env,
     clamp_timeout,
     ok,
+    open_url_no_redirect,
     relative_to_workspace,
     resolve_workspace_path,
     tool,
@@ -35,7 +39,19 @@ from ._common import (
 
 DEFAULT_CONFIG_PATH = "mcp_servers.json"
 MAX_CONFIG_BYTES = 1_048_576
+MAX_STDOUT_LINE_CHARS = 2_000_000
+MAX_STDERR_LINE_CHARS = 2_000
 PROTOCOL_VERSION = "2024-11-05"
+_SECRET_ARG_MARKERS = (
+    "token",
+    "secret",
+    "key",
+    "password",
+    "passwd",
+    "auth",
+    "bearer",
+    "credential",
+)
 CLIENT_INFO = {"name": "tim-mcp-bridge", "version": "1.0.0"}
 
 
@@ -97,6 +113,21 @@ def _transport_for(entry: dict[str, Any]) -> str:
     return "stdio"
 
 
+def _safe_url(raw: Any) -> str | None:
+    """Strip credentials, query parameters and fragments from a configured URL."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(raw.strip())
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        netloc = f"{host}:{parsed.port}" if parsed.port else host
+        return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+    except ValueError:
+        return "[invalid URL]"
+
+
 def _server_summary(name: str, entry: dict[str, Any]) -> dict[str, Any]:
     transport = str(entry.get("transport") or "").strip().lower()
     if transport not in {"stdio", "http"}:
@@ -113,13 +144,13 @@ def _server_summary(name: str, entry: dict[str, Any]) -> dict[str, Any]:
         "header_names": sorted(str(key) for key in headers.keys()),
     }
     if transport == "http":
-        summary["url"] = str(entry.get("url") or "") or None
+        summary["url"] = _safe_url(entry.get("url"))
         summary["command"] = None
-        summary["args"] = []
+        summary["args_count"] = 0
     else:
         command = entry.get("command")
         summary["command"] = str(command) if isinstance(command, str) and command else None
-        summary["args"] = _string_list(entry.get("args"))
+        summary["args_count"] = len(_string_list(entry.get("args")))
         summary["url"] = None
     return summary
 
@@ -165,13 +196,38 @@ def _enforce_tool_policy(name: str, tool_name: str, entry: dict[str, Any]) -> No
 
 
 def _secret_values(entry: dict[str, Any]) -> list[str]:
-    """Collect configured env/header values so they never leak in error text."""
+    """Collect configured secret values so they never leak in output or error text."""
     values: list[str] = []
     for section in ("env", "headers"):
         mapping = entry.get(section)
         if isinstance(mapping, dict):
             for value in mapping.values():
                 if isinstance(value, str) and len(value) >= 4:
+                    values.append(value)
+    raw_args = entry.get("args")
+    if isinstance(raw_args, list):
+        args = _string_list(raw_args)
+        for index, item in enumerate(args):
+            lowered = item.lower()
+            if "=" in item:
+                name, value = item.split("=", 1)
+                if any(marker in name.lower() for marker in _SECRET_ARG_MARKERS) and len(value) >= 4:
+                    values.append(value)
+            elif item.startswith("-") and any(marker in lowered for marker in _SECRET_ARG_MARKERS):
+                if index + 1 < len(args) and len(args[index + 1]) >= 4:
+                    if not args[index + 1].startswith("-"):
+                        values.append(args[index + 1])
+    raw_url = entry.get("url")
+    if isinstance(raw_url, str) and raw_url:
+        try:
+            parsed = urllib.parse.urlsplit(raw_url)
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            if parsed.password and len(parsed.password) >= 4:
+                values.append(parsed.password)
+            for _, value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=False):
+                if len(value) >= 4:
                     values.append(value)
     return values
 
@@ -214,6 +270,39 @@ def _bounded_result(value: Any) -> tuple[Any, bool]:
     return {"truncated_json": encoded[: MAX_OUTPUT_CHARS * 2]}, True
 
 
+def _readline_capped(stream: Any, limit: int) -> tuple[str | None, bool]:
+    """Read one line up to ``limit`` chars, draining any overflow."""
+    line = stream.readline(limit)
+    if line == "":
+        return None, False
+    overflow = False
+    if len(line) >= limit and not line.endswith("\n"):
+        overflow = True
+        while True:
+            chunk = stream.readline(65_536)
+            if not chunk or chunk.endswith("\n"):
+                break
+    return line, overflow
+
+
+def _signal_process_group(process: subprocess.Popen[str], *, force: bool) -> None:
+    """Signal the child's process group, falling back to the direct child."""
+    sig = signal.SIGKILL if force else signal.SIGTERM
+    if hasattr(os, "killpg") and hasattr(os, "getpgid"):
+        try:
+            os.killpg(os.getpgid(process.pid), sig)
+            return
+        except (OSError, ProcessLookupError):
+            pass
+    try:
+        if force:
+            process.kill()
+        else:
+            process.terminate()
+    except OSError:
+        pass
+
+
 class _StdioSession:
     """Newline-delimited JSON-RPC client over a child process's stdio."""
 
@@ -254,7 +343,14 @@ class _StdioSession:
     def _read_stdout(self) -> None:
         assert self.process is not None and self.process.stdout is not None
         try:
-            for raw in iter(self.process.stdout.readline, ""):
+            while True:
+                raw, overflow = _readline_capped(
+                    self.process.stdout, MAX_STDOUT_LINE_CHARS
+                )
+                if raw is None:
+                    break
+                if overflow:
+                    continue
                 line = raw.strip()
                 if not line:
                     continue
@@ -272,10 +368,18 @@ class _StdioSession:
     def _read_stderr(self) -> None:
         assert self.process is not None and self.process.stderr is not None
         try:
-            for raw in iter(self.process.stderr.readline, ""):
+            while True:
+                raw, overflow = _readline_capped(
+                    self.process.stderr, MAX_STDERR_LINE_CHARS
+                )
+                if raw is None:
+                    break
+                line = raw.rstrip("\r\n")
+                if overflow:
+                    line = line[: MAX_STDERR_LINE_CHARS - 3] + "..."
                 with self._stderr_lock:
                     if len(self.stderr_lines) < 200:
-                        self.stderr_lines.append(raw.rstrip("\r\n"))
+                        self.stderr_lines.append(line)
         except (OSError, ValueError):
             pass
 
@@ -345,17 +449,11 @@ class _StdioSession:
             except OSError:
                 pass
         if process.poll() is None:
-            try:
-                process.terminate()
-            except OSError:
-                pass
+            _signal_process_group(process, force=False)
             try:
                 process.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
-                try:
-                    process.kill()
-                except OSError:
-                    pass
+                _signal_process_group(process, force=True)
                 try:
                     process.wait(timeout=2.0)
                 except subprocess.TimeoutExpired:
@@ -414,7 +512,7 @@ def _http_rpc(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - URL validated
+        with open_url_no_redirect(request, timeout) as response:
             raw = response.read(2_000_000).decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         try:
@@ -504,7 +602,14 @@ def mcp_search_and_call(
         if not cwd.is_dir():
             raise ToolError("server cwd must be a directory", "INVALID_CONFIG")
         env, secrets = _child_env_for(entry)
-        if not shutil.which(command) and not Path(command).is_file():
+        if "/" in command or "\\" in command:
+            candidate = Path(command)
+            if not candidate.is_absolute():
+                candidate = cwd / candidate
+            command_available = candidate.is_file()
+        else:
+            command_available = shutil.which(command, path=env.get("PATH")) is not None
+        if not command_available:
             return ok(
                 {
                     "available": False,
