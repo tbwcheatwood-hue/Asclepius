@@ -25,6 +25,68 @@ ALLOWED_ACTIONS: dict[str, str] = {
 }
 MAX_CANONICAL_ARGS = 4096
 
+# Permission tiers for the modular bridge tool suites. Write and exec tools are
+# blocked while Read-Only Mode is on (or the Kill Switch is engaged).
+TOOL_TIERS: dict[str, str] = {
+    "git_status": "read",
+    "git_diff": "read",
+    "git_log": "read",
+    "git_blame": "read",
+    "git_branch_create": "write",
+    "git_worktree_add": "write",
+    "git_worktree_remove": "write",
+    "git_stage_and_commit": "write",
+    "run_pytest": "exec",
+    "run_linter": "exec",
+    "run_allowlisted_cmd": "exec",
+    "ripgrep_search": "read",
+    "ast_outline": "read",
+    "patch_file": "write",
+    "gpu_telemetry": "read",
+    "tailscale_status": "read",
+    "port_and_process_check": "read",
+    "list_local_models": "read",
+    "delegate_to_worker": "exec",
+    "memory_search": "read",
+    "sqlite_query": "read",
+    "fetch_url_markdown": "read",
+    "memory_upsert": "write",
+}
+WRITE_TIERS = frozenset({"write", "exec"})
+LEGACY_WRITE_TOOLS = frozenset(
+    {"ide_write_file", "ide_run_task", "ide_start_server", "ide_stop_server"}
+)
+READ_ONLY_MODULAR_TOOLS = frozenset(
+    name for name, tier in TOOL_TIERS.items() if tier == "read"
+)
+WRITE_MODULAR_TOOLS = frozenset(
+    name for name, tier in TOOL_TIERS.items() if tier in WRITE_TIERS
+)
+
+
+def tool_tier(tool: str) -> str | None:
+    """Return the permission tier for a modular tool (None for legacy tools)."""
+    return TOOL_TIERS.get(tool)
+
+
+def authorize_tool_call(*, tool: str, read_only: bool, kill_switch: bool) -> str:
+    """Enforce the tool-tier gate before a bridge call is spawned.
+
+    Returns the tool tier (``read`` for legacy read/write tools that enforce
+    their own approval argument). Raises :class:`PolicyError` with 423 for a
+    blocked write/exec call and for any call while the Kill Switch is engaged.
+    """
+    if kill_switch:
+        raise PolicyError("Kill Switch is engaged; MCP calls are halted", "KILL_SWITCH", 423)
+    tier = TOOL_TIERS.get(tool, "write" if tool in LEGACY_WRITE_TOOLS else "read")
+    if tier in WRITE_TIERS and read_only:
+        raise PolicyError(
+            "Read-Only Mode is on; write and execute tools are blocked",
+            "READ_ONLY",
+            423,
+        )
+    return tier
+
 
 def _iso(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, UTC).isoformat(timespec="seconds")

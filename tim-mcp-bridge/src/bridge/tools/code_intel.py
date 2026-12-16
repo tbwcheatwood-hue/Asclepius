@@ -367,6 +367,9 @@ def ast_outline(file_path: str) -> dict[str, Any]:
         "path": rel,
         "language": language,
         "symbols": symbols,
+        "classes": [item for item in symbols if item.get("type") == "class"],
+        "functions": [item for item in symbols if item.get("type") == "function"],
+        "methods": [item for item in symbols if item.get("type") == "method"],
         "count": len(symbols),
     }
     return ok(data)

@@ -20,9 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
-from .actions import ALLOWED_ACTIONS, ActionGate
+from .actions import ALLOWED_ACTIONS, TOOL_TIERS, WRITE_TIERS, ActionGate, authorize_tool_call
 from .audit import ALLOWED_VERDICTS, AuditLog, utc_now_iso
-from .bridge import ALLOWED_TOOLS, MCPBridge
+from .bridge import ALLOWED_TOOLS, WRITE_TOOLS, MCPBridge
 from .chat import ChatProxy
 from .config import LOOPBACK_HOSTS, Settings, load_settings
 from .db import Database
@@ -473,13 +473,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/mcp/call")
     async def mcp_call(payload: ToolCallRequest) -> dict[str, Any]:
         if payload.tool not in ALLOWED_TOOLS:
+            audit.record_tool_call(
+                tool=payload.tool,
+                tier=TOOL_TIERS.get(payload.tool, "unknown"),
+                verdict="DENY",
+                details={"code": "TOOL_NOT_ALLOWED"},
+            )
             raise PolicyError(
                 "tool is not in the local MCP allowlist: " + ", ".join(sorted(ALLOWED_TOOLS)),
                 "TOOL_NOT_ALLOWED",
             )
         snap = runtime.snapshot()
-        if snap["kill_switch"]:
-            raise PolicyError("Kill Switch is engaged; MCP calls are halted", "KILL_SWITCH", 423)
+        tier = TOOL_TIERS.get(payload.tool, "write" if payload.tool in WRITE_TOOLS else "read")
+        try:
+            authorize_tool_call(
+                tool=payload.tool,
+                read_only=snap["read_only"],
+                kill_switch=snap["kill_switch"],
+            )
+        except PolicyError as exc:
+            audit.record_tool_call(
+                tool=payload.tool,
+                tier=tier,
+                verdict="DENY",
+                details={"code": exc.code, "arguments": payload.arguments},
+            )
+            raise
         try:
             result = await bridge.call(
                 payload.tool,
@@ -489,16 +508,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except IdeError as exc:
             record_failure(f"mcp.{payload.tool}", exc)
+            audit.record_tool_call(
+                tool=payload.tool,
+                tier=tier,
+                verdict="DENY" if exc.status < 500 else "ERROR",
+                details={"code": exc.code, "arguments": payload.arguments},
+            )
             raise
         runtime.observe(result["latency_ms"], result["observed_at"])
-        audit.record(
-            actor="operator",
-            action=f"mcp.{payload.tool}",
+        audit.record_tool_call(
+            tool=payload.tool,
+            tier=tier,
             verdict="ALLOW",
             details={
                 "latency_ms": result["latency_ms"],
                 "arguments": payload.arguments,
                 "tool_error": result["tool_error"],
+                "write_tier": tier in WRITE_TIERS,
             },
         )
         return result

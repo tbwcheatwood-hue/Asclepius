@@ -247,9 +247,9 @@ def _validate_readonly_sql(sql: str) -> str:
         raise ToolError(
             "only SELECT, PRAGMA and EXPLAIN statements are allowed", "SQL_DENIED"
         )
-    if keyword == "pragma" and "=" in text:
+    if keyword == "pragma" and ("=" in text or "writable_schema" in text.lower()):
         raise ToolError("PRAGMA assignments are not allowed", "SQL_DENIED")
-    if _DANGEROUS_SQL_RE.search(text):
+    if _DANGEROUS_SQL_RE.search(text) or "writable_schema" in text.lower():
         raise ToolError("SQL contains a forbidden write statement", "SQL_DENIED")
     if keyword == "explain":
         inner = text[len(match.group(0)) :].lstrip()

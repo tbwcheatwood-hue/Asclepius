@@ -303,6 +303,10 @@ def relative_to_workspace(path: Path) -> str:
 # -- safe subprocess runner --------------------------------------------------
 def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {key: os.environ[key] for key in _CHILD_ENV_KEYS if key in os.environ}
+    # Git identity/config and XDG paths are commonly set per-command or in tests.
+    for key, value in os.environ.items():
+        if key.startswith("GIT_") or key in {"XDG_CONFIG_HOME", "XDG_CACHE_HOME"}:
+            env[key] = value
     env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
     if extra:
         env.update(extra)

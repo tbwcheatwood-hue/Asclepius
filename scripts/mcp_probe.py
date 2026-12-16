@@ -116,6 +116,16 @@ async def main(argv: list[str]) -> int:
                         "ide_run_task",
                         "ide_start_server",
                         "ide_stop_server",
+                        "git_branch_create",
+                        "git_worktree_add",
+                        "git_worktree_remove",
+                        "git_stage_and_commit",
+                        "run_pytest",
+                        "run_linter",
+                        "run_allowlisted_cmd",
+                        "patch_file",
+                        "delegate_to_worker",
+                        "memory_upsert",
                     } else "read"
                     print(f"         {tool.name:<22} [{flag}] args={props or '-'}")
 

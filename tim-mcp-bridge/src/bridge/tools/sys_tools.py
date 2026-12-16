@@ -80,15 +80,23 @@ def gpu_telemetry() -> dict[str, Any]:
         parts = [part.strip() for part in line.split(",")]
         if len(parts) < 5:
             continue
+        used = _opt_int(parts[1])
+        total = _opt_int(parts[2])
         gpus.append(
             {
                 "index": len(gpus),
                 "name": parts[0],
-                "vram_used_mb": _opt_int(parts[1]),
-                "vram_total_mb": _opt_int(parts[2]),
+                "gpu_name": parts[0],
+                "vram_used_mb": used,
+                "memory_used_mb": used,
+                "vram_total_mb": total,
+                "memory_total_mb": total,
                 "utilization_percent": _opt_float(parts[3]),
+                "utilization": _opt_float(parts[3]),
                 "temperature_c": _opt_float(parts[4]),
+                "temperature": _opt_float(parts[4]),
                 "compute_processes": [],
+                "pids": [],
             }
         )
     if not gpus:
@@ -122,12 +130,16 @@ def gpu_telemetry() -> dict[str, Any]:
     # The compute-apps query is not tied to GPU index on older drivers; attach
     # all reported processes to the first GPU so callers see active workers.
     gpus[0]["compute_processes"] = processes
+    gpus[0]["processes"] = processes
+    gpus[0]["pids"] = [item["pid"] for item in processes]
     base.update(
         {
             "available": True,
             "gpus": gpus,
             "count": len(gpus),
             "compute_pids": processes,
+            "processes": processes,
+            "pids": [item["pid"] for item in processes],
         }
     )
     base.pop("reason", None)
@@ -172,6 +184,7 @@ def tailscale_status() -> dict[str, Any]:
         return {
             "hostname": str(hostname).rstrip(".") if hostname else None,
             "tailscale_ip": ips[0] if ips else None,
+            "ip": ips[0] if ips else None,
             "tailscale_ips": ips,
             "os": raw.get("OS"),
             "online": bool(raw.get("Online")),
