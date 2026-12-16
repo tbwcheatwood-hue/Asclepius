@@ -30,6 +30,23 @@ from typing import Any, Callable, Iterator
 PERMISSION_TIERS = ("read", "write", "exec")
 MAX_OUTPUT_CHARS = 20_000
 DEFAULT_TIMEOUT_SEC = 60
+DEFAULT_EXEC_ALLOWLIST = frozenset(
+    {
+        "git",
+        "python",
+        "python3",
+        "pytest",
+        "ruff",
+        "mypy",
+        "npm",
+        "npx",
+        "node",
+        "cargo",
+        "rustc",
+        "make",
+        "cmake",
+    }
+)
 
 _PROTECTED_FILES = frozenset({".env", "bridge-http.env", "bridge_oauth.json"})
 _PROTECTED_DIRS = frozenset(
@@ -347,6 +364,49 @@ def relative_to_workspace(path: Path) -> str:
     return "." if str(rel) == "." else rel.as_posix()
 
 
+# -- command validation ------------------------------------------------------
+def exec_allowlist() -> set[str]:
+    """Return the active executable allowlist (BRIDGE_EXEC_ALLOWLIST overrides)."""
+    raw = os.environ.get("BRIDGE_EXEC_ALLOWLIST")
+    if raw is None or not raw.strip():
+        return set(DEFAULT_EXEC_ALLOWLIST)
+    parsed = {part.strip() for part in raw.split(",") if part.strip()}
+    return parsed or set(DEFAULT_EXEC_ALLOWLIST)
+
+
+def validate_allowlisted_binary(cmd: Any) -> str:
+    """Accept only a bare executable name present in the allowlist."""
+    if not isinstance(cmd, str) or not cmd.strip():
+        raise ToolError("cmd must be a non-empty string", "INVALID_COMMAND")
+    if any(ch in cmd for ch in ("/", "\\", "\x00")) or cmd in {".", ".."}:
+        raise ToolError("cmd must be a bare executable name, not a path", "INVALID_COMMAND")
+    allowed = exec_allowlist()
+    if cmd not in allowed:
+        raise ToolError(
+            f"command {cmd!r} is not in the allowlist: " + ", ".join(sorted(allowed)),
+            "COMMAND_NOT_ALLOWED",
+        )
+    return cmd
+
+
+def validate_args(args: Any, *, label: str = "args") -> list[str]:
+    if args is None:
+        return []
+    if not isinstance(args, list) or not all(isinstance(item, str) for item in args):
+        raise ToolError(f"{label} must be a list of strings", "INVALID_ARGUMENTS")
+    if any("\x00" in item for item in args):
+        raise ToolError(f"{label} must not contain NUL bytes", "INVALID_ARGUMENTS")
+    return list(args)
+
+
+def clamp_timeout(value: Any, default: int = 60, maximum: int = 600) -> float:
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        seconds = float(default)
+    return max(1.0, min(seconds, float(maximum)))
+
+
 # -- safe subprocess runner --------------------------------------------------
 def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {key: os.environ[key] for key in _CHILD_ENV_KEYS if key in os.environ}
@@ -435,14 +495,17 @@ def run_command(
 
 
 __all__ = [
+    "DEFAULT_EXEC_ALLOWLIST",
     "DEFAULT_TIMEOUT_SEC",
     "MAX_OUTPUT_CHARS",
     "PERMISSION_TIERS",
     "ToolError",
     "ToolPolicy",
     "child_env",
+    "clamp_timeout",
     "current_policy",
     "elapsed_ms",
+    "exec_allowlist",
     "fail",
     "guard_tool",
     "ok",
@@ -456,5 +519,7 @@ __all__ = [
     "tool_policy",
     "tool_tier",
     "truncate_output",
+    "validate_allowlisted_binary",
+    "validate_args",
     "workspace_root",
 ]
