@@ -371,6 +371,8 @@ def git_branch_create(
     repo_path: str = ".",
     branch_name: str = "",
     checkout: bool = True,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Create a git branch, optionally checking it out immediately."""
     repo = _resolve_repo(repo_path)
@@ -397,6 +399,8 @@ def git_worktree_add(
     worktree_path: str = "",
     branch_name: str = "",
     create_branch: bool = True,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Add a git worktree at a path inside the workspace, optionally on a new branch."""
     repo = _resolve_repo(repo_path)
@@ -428,6 +432,8 @@ def git_worktree_remove(
     repo_path: str = ".",
     worktree_path: str = "",
     force: bool = False,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Remove a registered git worktree whose path stays inside the workspace."""
     repo = _resolve_repo(repo_path)
@@ -455,6 +461,8 @@ def git_stage_and_commit(
     repo_path: str = ".",
     paths: list[str] | None = None,
     message: str = "",
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Stage explicit paths only (never ``add -A``) and create a commit."""
     repo = _resolve_repo(repo_path)

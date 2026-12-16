@@ -1984,19 +1984,19 @@ Only emit an mcp-tool block when inspecting live sandbox state or proposing a me
           el.innerHTML = `
             <div class="flex items-center justify-between text-[11px] font-mono mb-1">
               <div class="flex items-center gap-2">
-                <span class="text-lavender font-semibold">${rec.id}</span>
-                <span class="px-1.5 rounded bg-elevated text-gray-300">${rec.namespace}</span>
+                <span class="text-lavender font-semibold">${escapeHtml(rec.id)}</span>
+                <span class="px-1.5 rounded bg-elevated text-gray-300">${escapeHtml(rec.namespace)}</span>
                 <span class="text-olive">${escapeHtml(rec.key || 'fact')}</span>
                 <span class="text-gray-500">v${rec.version}</span>
               </div>
-              <span class="text-gray-500">${rec.source}</span>
+              <span class="text-gray-500">${escapeHtml(rec.source)}</span>
             </div>
             <div class="text-xs text-gray-200">${escapeHtml(rec.content)}</div>`;
           list.appendChild(el);
         });
       }
 
-      document.getElementById('propTargetId').innerHTML = state.memory.map(m => `<option value="${m.id}">${m.id} (${m.namespace})</option>`).join('');
+      document.getElementById('propTargetId').innerHTML = state.memory.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)} (${escapeHtml(m.namespace)})</option>`).join('');
 
       const qList = document.getElementById('approvalQueueList');
       document.getElementById('queueCountLabel').textContent = `${state.queue.length} pending`;
@@ -2009,17 +2009,22 @@ Only emit an mcp-tool block when inspecting live sandbox state or proposing a me
           card.className = 'p-3 rounded bg-obsidian border border-copper/40 space-y-2';
           card.innerHTML = `
             <div class="flex items-center justify-between text-[11px] font-mono">
-              <span class="text-copper font-semibold uppercase">${item.op} ${item.targetId ? '→ ' + item.targetId : ''}</span>
-              <span class="text-lavender">${item.namespace}</span>
+              <span class="text-copper font-semibold uppercase">${escapeHtml(item.op)} ${item.targetId ? '→ ' + escapeHtml(item.targetId) : ''}</span>
+              <span class="text-lavender">${escapeHtml(item.namespace)}</span>
             </div>
             <div class="text-xs text-gray-200">${escapeHtml(item.content || '(Delete target record)')}</div>
             <div class="flex items-center justify-between pt-1">
-              <span class="text-[10px] font-mono text-gray-500">${item.id} • ${item.source}</span>
+              <span class="text-[10px] font-mono text-gray-500">${escapeHtml(item.id)} • ${escapeHtml(item.source)}</span>
               <div class="flex gap-1.5">
-                <button onclick="resolveProposal('${item.id}', true)" class="px-2 py-1 rounded bg-olive/20 border border-olive/50 text-olive font-mono text-[11px]">Approve & Commit</button>
-                <button onclick="resolveProposal('${item.id}', false)" class="px-2 py-1 rounded bg-crimson/15 border border-crimson/40 text-crimson font-mono text-[11px]">Reject</button>
+                <button data-proposal="${escapeHtml(item.id)}" data-approve="1" class="px-2 py-1 rounded bg-olive/20 border border-olive/50 text-olive font-mono text-[11px]">Approve & Commit</button>
+                <button data-proposal="${escapeHtml(item.id)}" data-approve="0" class="px-2 py-1 rounded bg-crimson/15 border border-crimson/40 text-crimson font-mono text-[11px]">Reject</button>
               </div>
             </div>`;
+          card.querySelectorAll('[data-proposal]').forEach(btn =>
+            btn.addEventListener('click', () =>
+              resolveProposal(btn.dataset.proposal, btn.dataset.approve === '1')
+            )
+          );
           qList.appendChild(card);
         });
       }

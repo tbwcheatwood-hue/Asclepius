@@ -14,16 +14,21 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GEMINI="$HOME/.gemini/settings.json"
 AGENTS="$HOME/.agents/mcp.json"
+ANTIGRAVITY="$HOME/.gemini/config/mcp_config.json"
 SCOPE="${BRIDGE_WRITE_ALLOW:-mcp-integration-test}"
 ACTION="${1:-status}"
 
 stamp() { date +%Y%m%d-%H%M%S; }
 
 show() {
-  python3 - "$GEMINI" "$AGENTS" "$SCOPE" <<'PY'
+  python3 - "$GEMINI" "$AGENTS" "$ANTIGRAVITY" "$SCOPE" <<'PY'
 import json, sys
-gem, agents, scope = sys.argv[1:4]
-for label, path in (("Gemini  (~/.gemini/settings.json)", gem), ("Freebuff (~/.agents/mcp.json)", agents)):
+gem, agents, antigravity, scope = sys.argv[1:5]
+for label, path in (
+    ("Gemini  (~/.gemini/settings.json)", gem),
+    ("Freebuff (~/.agents/mcp.json)", agents),
+    ("Antigravity (~/.gemini/config/mcp_config.json)", antigravity),
+):
     try:
         cfg = json.load(open(path))
     except Exception as exc:
@@ -48,11 +53,11 @@ PY
 
 set_read_only() {
   local value="$1"
-  python3 - "$GEMINI" "$AGENTS" "$SCOPE" "$value" <<'PY'
+  python3 - "$GEMINI" "$AGENTS" "$ANTIGRAVITY" "$SCOPE" "$value" <<'PY'
 import json, os, shutil, sys, time
-gem, agents, scope, value = sys.argv[1:5]
+gem, agents, antigravity, scope, value = sys.argv[1:6]
 stamp = time.strftime("%Y%m%d-%H%M%S")
-for path in (gem, agents):
+for path in (gem, agents, antigravity):
     try:
         cfg = json.load(open(path))
     except Exception as exc:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import sys
 import threading
@@ -24,8 +25,13 @@ from bridge.tools import (  # noqa: E402
     register_all_tools,
 )
 from bridge.tools import code_intel, data_web_tools, exec_tools, git_tools, swarm_tools, sys_tools  # noqa: E402
-from bridge.tools._common import tool_policy  # noqa: E402
-from bridge.workspace import Workspace  # noqa: E402
+from bridge.tools._common import (  # noqa: E402
+    ToolError,
+    resolve_workspace_path,
+    run_command,
+    tool_policy,
+)
+from bridge.workspace import BridgeError, Workspace  # noqa: E402
 
 GIT = shutil.which("git")
 
@@ -247,6 +253,33 @@ def test_kill_switch_blocks_every_tool(root: Path, monkeypatch: pytest.MonkeyPat
         assert "kill switch" in (result["error"] or "").lower(), spec.name
 
 
+@pytest.mark.parametrize(
+    "name,tier",
+    [(spec.name, spec.tier) for spec in TOOL_SPECS if spec.tier in {"write", "exec"}],
+)
+def test_modular_write_and_exec_tools_require_approval(unlocked: Path, name: str, tier: str):
+    fn = next(spec.fn for spec in TOOL_SPECS if spec.name == name)
+    result = fn()
+    assert result["ok"] is False, result
+    assert "approve=true" in (result["error"] or "").lower(), result
+
+
+def test_secret_directories_and_private_key_files_are_denied(unlocked: Path):
+    secrets_dir = unlocked / ".secrets"
+    secrets_dir.mkdir()
+    (secrets_dir / "bridge-http.env").write_text("BRIDGE_HTTP_OWNER_SECRET=x\n", encoding="utf-8")
+    (unlocked / "data").mkdir(exist_ok=True)
+    (unlocked / "data" / "bridge_oauth.json").write_text("{}", encoding="utf-8")
+    ws = Workspace(root=unlocked, read_only=True, kill_switch=False, write_allow=("app",))
+    for path in (".secrets/bridge-http.env", "data/bridge_oauth.json"):
+        with pytest.raises(BridgeError) as excinfo:
+            ws.read_file(path)
+        assert excinfo.value.code == "PATH_DENIED"
+    with tool_policy(root=unlocked, read_only=True, kill_switch=False):
+        with pytest.raises(ToolError):
+            resolve_workspace_path(".secrets/bridge-http.env", must_exist=True)
+
+
 # -- git tools ---------------------------------------------------------------
 
 
@@ -274,18 +307,18 @@ def test_git_read_tools(unlocked: Path, repo: Path):
 
 
 def test_git_write_tools(unlocked: Path, repo: Path):
-    created = git_tools.git_branch_create("repo", "feature-a", checkout=False)
+    created = git_tools.git_branch_create("repo", "feature-a", checkout=False, approve=True)
     assert created["ok"] is True, created
 
-    wt = git_tools.git_worktree_add("repo", "wt-one", "feature-b", create_branch=True)
+    wt = git_tools.git_worktree_add("repo", "wt-one", "feature-b", create_branch=True, approve=True)
     assert wt["ok"] is True, wt
     assert (unlocked / "wt-one").is_dir()
 
-    removed = git_tools.git_worktree_remove("repo", "wt-one", force=True)
+    removed = git_tools.git_worktree_remove("repo", "wt-one", force=True, approve=True)
     assert removed["ok"] is True, removed
 
     (repo / "b.txt").write_text("new\n", encoding="utf-8")
-    committed = git_tools.git_stage_and_commit("repo", ["b.txt"], "add b")
+    committed = git_tools.git_stage_and_commit("repo", ["b.txt"], "add b", approve=True)
     assert committed["ok"] is True, committed
     assert committed["data"]["paths"] == ["b.txt"]
     assert len(committed["data"]["commit"]) == 40
@@ -293,10 +326,10 @@ def test_git_write_tools(unlocked: Path, repo: Path):
 
 
 def test_git_stage_and_commit_rejects_empty_or_escaping_paths(unlocked: Path, repo: Path):
-    assert git_tools.git_stage_and_commit("repo", [], "msg")["ok"] is False
-    assert git_tools.git_stage_and_commit("repo", ["a.txt"], "")["ok"] is False
-    assert git_tools.git_stage_and_commit("repo", ["../outside.txt"], "msg")["ok"] is False
-    assert git_tools.git_stage_and_commit("repo", ["missing.txt"], "msg")["ok"] is False
+    assert git_tools.git_stage_and_commit("repo", [], "msg", approve=True)["ok"] is False
+    assert git_tools.git_stage_and_commit("repo", ["a.txt"], "", approve=True)["ok"] is False
+    assert git_tools.git_stage_and_commit("repo", ["../outside.txt"], "msg", approve=True)["ok"] is False
+    assert git_tools.git_stage_and_commit("repo", ["missing.txt"], "msg", approve=True)["ok"] is False
 
 
 def test_git_path_traversal_is_rejected(unlocked: Path, repo: Path):
@@ -326,6 +359,30 @@ def test_ripgrep_search_invalid_regex_and_empty_pattern(unlocked: Path, monkeypa
     assert "regular expression" in (bad["error"] or "").lower()
 
 
+def test_ripgrep_search_rg_filters_protected_paths(unlocked: Path, monkeypatch: pytest.MonkeyPatch):
+    events = [
+        {"type": "match", "data": {"path": {"text": ".env"}, "line_number": 1, "lines": {"text": "SECRET=1\n"}}},
+        {"type": "match", "data": {"path": {"text": ".secrets/bridge-http.env"}, "line_number": 1, "lines": {"text": "SECRET=2\n"}}},
+        {"type": "match", "data": {"path": {"text": "app/main.py"}, "line_number": 1, "lines": {"text": "print(1)\n"}}},
+    ]
+    monkeypatch.setattr(code_intel.shutil, "which", lambda name: "/usr/bin/rg")
+    monkeypatch.setattr(
+        code_intel,
+        "run_command",
+        lambda *a, **k: {
+            "exit_code": 0,
+            "stdout": "\n".join(json.dumps(event) for event in events),
+            "stderr": "",
+            "truncated": False,
+            "timed_out": False,
+            "missing": False,
+        },
+    )
+    result = code_intel.ripgrep_search("SECRET")
+    assert result["ok"] is True, result
+    assert [match["path"] for match in result["data"]["matches"]] == ["app/main.py"]
+
+
 def test_ast_outline_python_js_html(unlocked: Path):
     py = code_intel.ast_outline("app/main.py")
     assert py["ok"] is True, py
@@ -351,7 +408,7 @@ def test_ast_outline_python_js_html(unlocked: Path):
 
 
 def test_patch_file_atomic_and_bounds(unlocked: Path):
-    result = code_intel.patch_file("app/main.py", 2, 2, "    def greet(self, who: str) -> str:\n")
+    result = code_intel.patch_file("app/main.py", 2, 2, "    def greet(self, who: str) -> str:\n", approve=True)
     assert result["ok"] is True, result
     text = (unlocked / "app/main.py").read_text(encoding="utf-8")
     assert "def greet(self, who: str)" in text
@@ -359,9 +416,9 @@ def test_patch_file_atomic_and_bounds(unlocked: Path):
     assert "-" in result["data"]["diff"] and "+" in result["data"]["diff"]
     assert len(result["data"]["sha256"]) == 64
 
-    assert code_intel.patch_file("app/main.py", 0, 1, "x")["ok"] is False
-    assert code_intel.patch_file("app/main.py", 2, 999, "x")["ok"] is False
-    assert code_intel.patch_file("../outside.txt", 1, 1, "x")["ok"] is False
+    assert code_intel.patch_file("app/main.py", 0, 1, "x", approve=True)["ok"] is False
+    assert code_intel.patch_file("app/main.py", 2, 999, "x", approve=True)["ok"] is False
+    assert code_intel.patch_file("../outside.txt", 1, 1, "x", approve=True)["ok"] is False
 
 
 def test_write_allow_scope_and_protected_dirs(unlocked: Path, monkeypatch: pytest.MonkeyPatch):
@@ -369,9 +426,9 @@ def test_write_allow_scope_and_protected_dirs(unlocked: Path, monkeypatch: pytes
     other.mkdir()
     (other / "b.txt").write_text("b\n", encoding="utf-8")
     monkeypatch.setenv("BRIDGE_WRITE_ALLOW", "app")
-    allowed = code_intel.patch_file("app/main.py", 1, 1, "# changed\n")
+    allowed = code_intel.patch_file("app/main.py", 1, 1, "# changed\n", approve=True)
     assert allowed["ok"] is True, allowed
-    blocked = code_intel.patch_file("other/b.txt", 1, 1, "changed\n")
+    blocked = code_intel.patch_file("other/b.txt", 1, 1, "changed\n", approve=True)
     assert blocked["ok"] is False
     assert "limited to" in (blocked["error"] or "")
     assert (other / "b.txt").read_text(encoding="utf-8") == "b\n"
@@ -380,7 +437,7 @@ def test_write_allow_scope_and_protected_dirs(unlocked: Path, monkeypatch: pytes
     git_dir = unlocked / ".git"
     git_dir.mkdir()
     (git_dir / "config").write_text("[core]\n", encoding="utf-8")
-    protected = code_intel.patch_file(".git/config", 1, 1, "bad\n")
+    protected = code_intel.patch_file(".git/config", 1, 1, "bad\n", approve=True)
     assert protected["ok"] is False
     assert "protected" in (protected["error"] or "")
     assert (git_dir / "config").read_text(encoding="utf-8") == "[core]\n"
@@ -389,7 +446,7 @@ def test_write_allow_scope_and_protected_dirs(unlocked: Path, monkeypatch: pytes
 def test_patch_file_deletes_line_range(unlocked: Path):
     before = (unlocked / "app/main.py").read_text(encoding="utf-8")
     lines = before.splitlines()
-    result = code_intel.patch_file("app/main.py", 1, 1, "")
+    result = code_intel.patch_file("app/main.py", 1, 1, "", approve=True)
     assert result["ok"] is True, result
     after = (unlocked / "app/main.py").read_text(encoding="utf-8")
     assert after.splitlines() == lines[1:]
@@ -399,7 +456,7 @@ def test_patch_file_deletes_line_range(unlocked: Path):
 
 
 def test_run_pytest_parses_counts(unlocked: Path):
-    result = exec_tools.run_pytest("app", args=["-q"], timeout_sec=60)
+    result = exec_tools.run_pytest("app", args=["-q"], timeout_sec=60, approve=True)
     assert result["ok"] is True, result
     assert result["data"]["exit_code"] == 0
     assert result["data"]["passed"] >= 1
@@ -408,7 +465,7 @@ def test_run_pytest_parses_counts(unlocked: Path):
 
 def test_run_linter_missing_degrades(unlocked: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(exec_tools.shutil, "which", lambda name: None)
-    result = exec_tools.run_linter("app", "auto")
+    result = exec_tools.run_linter("app", "auto", approve=True)
     assert result["ok"] is True
     assert result["data"]["available"] is False
     assert result["data"]["diagnostics"] == []
@@ -444,7 +501,7 @@ def test_run_linter_ruff_parses_json(unlocked: Path, monkeypatch: pytest.MonkeyP
         }
 
     monkeypatch.setattr(exec_tools, "run_command", fake_run)
-    result = exec_tools.run_linter("app", "ruff")
+    result = exec_tools.run_linter("app", "ruff", approve=True)
     assert result["ok"] is True, result
     assert result["data"]["available"] is True
     assert result["data"]["count"] == 1
@@ -452,19 +509,19 @@ def test_run_linter_ruff_parses_json(unlocked: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_run_allowlisted_cmd_runs_and_blocks(unlocked: Path):
-    ok_result = exec_tools.run_allowlisted_cmd("python3", ["-c", "print('hello')"], timeout_sec=20)
+    ok_result = exec_tools.run_allowlisted_cmd("python3", ["-c", "print('hello')"], timeout_sec=20, approve=True)
     assert ok_result["ok"] is True, ok_result
     assert ok_result["data"]["exit_code"] == 0
     assert "hello" in ok_result["data"]["stdout"]
 
-    blocked = exec_tools.run_allowlisted_cmd("rm", ["-rf", "/tmp/nope"])
+    blocked = exec_tools.run_allowlisted_cmd("rm", ["-rf", "/tmp/nope"], approve=True)
     assert blocked["ok"] is False
     assert "allowlist" in (blocked["error"] or "").lower()
 
-    path_cmd = exec_tools.run_allowlisted_cmd("/bin/sh", ["-c", "id"])
+    path_cmd = exec_tools.run_allowlisted_cmd("/bin/sh", ["-c", "id"], approve=True)
     assert path_cmd["ok"] is False
 
-    bad_cwd = exec_tools.run_allowlisted_cmd("python3", ["-c", "print(1)"], cwd="../")
+    bad_cwd = exec_tools.run_allowlisted_cmd("python3", ["-c", "print(1)"], cwd="../", approve=True)
     assert bad_cwd["ok"] is False
 
 
@@ -472,8 +529,8 @@ def test_run_allowlisted_cmd_honours_configured_allowlist(
     unlocked: Path, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("BRIDGE_EXEC_ALLOWLIST", "python3")
-    assert exec_tools.run_allowlisted_cmd("git", ["--version"])["ok"] is False
-    assert exec_tools.run_allowlisted_cmd("python3", ["--version"])["ok"] is True
+    assert exec_tools.run_allowlisted_cmd("git", ["--version"], approve=True)["ok"] is False
+    assert exec_tools.run_allowlisted_cmd("python3", ["--version"], approve=True)["ok"] is True
 
 
 # -- system tools ------------------------------------------------------------
@@ -629,7 +686,7 @@ def test_swarm_tools_happy_path(unlocked: Path, http_server: HTTPServer):
     assert listed["data"]["models"] == ["local-a", "local-b"]
 
     delegated = swarm_tools.delegate_to_worker(
-        f"http://127.0.0.1:{port}", "hello", "local-a", system_prompt="be brief"
+        f"http://127.0.0.1:{port}", "hello", "local-a", system_prompt="be brief", approve=True
     )
     assert delegated["ok"] is True, delegated
     assert delegated["data"]["content"] == "done"
@@ -663,7 +720,7 @@ def test_swarm_tools_graceful_degradation(unlocked: Path):
     ],
 )
 def test_delegate_to_worker_ssrf_rejections(unlocked: Path, url: str):
-    result = swarm_tools.delegate_to_worker(url, "prompt", "model")
+    result = swarm_tools.delegate_to_worker(url, "prompt", "model", approve=True)
     assert result["ok"] is False
     assert "ssrf" in (result["error"] or "").lower() or "allowed" in (result["error"] or "").lower()
 
@@ -672,6 +729,25 @@ def test_allowed_cgnat_range_is_accepted():
     assert swarm_tools._ip_allowed(swarm_tools.ipaddress.ip_address("100.64.0.1"))
     assert swarm_tools._ip_allowed(swarm_tools.ipaddress.ip_address("100.127.255.254"))
     assert not swarm_tools._ip_allowed(swarm_tools.ipaddress.ip_address("100.128.0.1"))
+
+
+def test_swarm_pins_the_validated_ip_against_dns_rebinding(unlocked, http_server, monkeypatch):
+    _Handler.routes = {"/v1/models": (200, "application/json", b'{"data":[{"id":"pinned"}]}')}
+    calls = {"count": 0}
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "pinned.test":
+            calls["count"] += 1
+            address = "127.0.0.1" if calls["count"] == 1 else "169.254.169.254"
+        else:
+            address = "127.0.0.1"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
+
+    monkeypatch.setattr(swarm_tools.socket, "getaddrinfo", fake_getaddrinfo)
+    result = swarm_tools.list_local_models(f"http://pinned.test:{http_server.server_port}/v1")
+    assert result["ok"] is True, result
+    assert result["data"]["models"] == ["pinned"]
+    assert calls["count"] == 1
 
 
 # -- data/web tools ----------------------------------------------------------
@@ -684,11 +760,11 @@ def test_memory_upsert_and_search(unlocked: Path, monkeypatch: pytest.MonkeyPatc
     assert empty["ok"] is True
     assert empty["data"]["available"] is False
 
-    created = data_web_tools.memory_upsert("project.note", "first", tags=["one"])
+    created = data_web_tools.memory_upsert("project.note", "first", tags=["one"], approve=True)
     assert created["ok"] is True, created
     assert created["data"]["created"] is True
 
-    updated = data_web_tools.memory_upsert("project.note", "second")
+    updated = data_web_tools.memory_upsert("project.note", "second", approve=True)
     assert updated["ok"] is True, updated
     assert updated["data"]["updated"] is True
 
@@ -699,7 +775,7 @@ def test_memory_upsert_and_search(unlocked: Path, monkeypatch: pytest.MonkeyPatc
     assert match["value"] == "second"
     assert match.get("tags") == []
 
-    tagged = data_web_tools.memory_upsert("project.note", "third", tags=["alpha", "beta"])
+    tagged = data_web_tools.memory_upsert("project.note", "third", tags=["alpha", "beta"], approve=True)
     assert tagged["ok"] is True, tagged
     found_tags = data_web_tools.memory_search("project", limit=5)
     match = next(
@@ -767,7 +843,10 @@ def test_sqlite_query_truncates_rows(unlocked: Path):
     assert result["data"]["truncated"] is True
 
 
-def test_fetch_url_markdown_cleans_html(unlocked: Path, http_server: HTTPServer):
+def test_fetch_url_markdown_cleans_html(
+    unlocked: Path, http_server: HTTPServer, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(data_web_tools, "_validate_fetch_host", lambda host: None)
     html = (
         "<html><head><title>Hidden</title><style>.x{color:red}</style></head>"
         "<body><nav>menu</nav><h1>Heading</h1><script>alert('bad')</script>"
@@ -792,6 +871,33 @@ def test_fetch_url_markdown_cleans_html(unlocked: Path, http_server: HTTPServer)
 
     assert data_web_tools.fetch_url_markdown("file:///etc/passwd")["ok"] is False
     assert data_web_tools.fetch_url_markdown("http://169.254.169.254/latest/meta-data")["ok"] is False
+
+
+def test_fetch_url_markdown_refuses_private_hosts_and_redirects(unlocked: Path):
+    for url in (
+        "http://127.0.0.1/",
+        "http://localhost/",
+        "http://10.0.0.1/",
+        "http://169.254.169.254/",
+    ):
+        result = data_web_tools.fetch_url_markdown(url)
+        assert result["ok"] is False, url
+        assert "SSRF" in (result["error"] or ""), result
+    handler = data_web_tools._NoRedirect()
+    with pytest.raises(ToolError) as excinfo:
+        handler.redirect_request(None, None, 302, "Found", {}, "http://169.254.169.254/")
+    assert "redirect" in str(excinfo.value).lower()
+
+
+def test_run_command_caps_large_output(unlocked: Path):
+    result = run_command(
+        [sys.executable, "-c", "print('x' * 100000)"],
+        timeout_sec=30,
+        max_output_chars=50,
+    )
+    assert result["exit_code"] == 0
+    assert result["truncated"] is True
+    assert len(result["stdout"]) == 50
 
 
 def test_audit_trail_records_allow_and_deny_once(unlocked: Path):

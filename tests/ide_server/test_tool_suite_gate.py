@@ -123,13 +123,28 @@ def test_audit_record_tool_call_redacts_and_includes_tier(tmp_path):
         tool="delegate_to_worker",
         tier="exec",
         verdict="DENY",
-        details={"arguments": {"prompt": "leak AIza" + "X" * 30}},
+        details={
+            "arguments": {
+                "prompt": "leak AIza" + "X" * 30,
+                "content": "full file content",
+                "value": "persistent memory value",
+                "replacement": "patched lines",
+                "text": "raw prompt text",
+            }
+        },
     )
     events = audit.recent(limit=5)
     assert events[0]["action"] == "mcp.delegate_to_worker"
     assert events[0]["verdict"] == "DENY"
     assert '"tier":"exec"' in events[0]["details"].replace(" ", "")
-    assert "AIza" not in events[0]["details"]
+    for leaked in (
+        "AIza",
+        "full file content",
+        "persistent memory value",
+        "patched lines",
+        "raw prompt text",
+    ):
+        assert leaked not in events[0]["details"]
 
 
 def test_security_ssrf_range_helper():

@@ -24,9 +24,9 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 VERSION = "1.0.0"
 BRIDGE_NAME = "tim-mcp-bridge"
@@ -34,6 +34,7 @@ BRIDGE_NAME = "tim-mcp-bridge"
 SKIP_DIRS = frozenset(
     {
         ".git",
+        ".secrets",
         ".venv",
         "venv",
         "node_modules",
@@ -47,7 +48,7 @@ SKIP_DIRS = frozenset(
         "dist",
     }
 )
-PROTECTED_FILES = frozenset({".env"})
+PROTECTED_FILES = frozenset({".env", "bridge-http.env", "bridge_oauth.json"})
 ENV_TEMPLATE_SUFFIXES = frozenset({"example", "sample", "template"})
 PROTECTED_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
 PROJECT_MARKERS = (
@@ -106,6 +107,28 @@ CHILD_ENV_KEYS = (
     "SSL_CERT_FILE",
     "REQUESTS_CA_BUNDLE",
 )
+
+
+class _LoopbackOnlyRedirects(HTTPRedirectHandler):
+    """Keep HTTP probes on loopback: a local service may not bounce us outward.
+
+    ``service_status`` only accepts a loopback URL, but urllib follows redirects
+    by default, so a local HTTP server could answer 302 pointing at a cloud
+    metadata endpoint and the bridge would fetch that instead. Refuse the
+    redirect instead of quietly widening the policy.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001 - stdlib signature
+        host = (urlsplit(newurl).hostname or "").lower()
+        if host not in LOOPBACK_HOSTS:
+            raise URLError(
+                f"refused redirect to non-loopback host: {host or newurl!r}"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# One opener, so every probe shares the loopback-only redirect policy.
+_LOOPBACK_OPENER = build_opener(_LoopbackOnlyRedirects())
 
 
 class BridgeError(Exception):
@@ -273,10 +296,18 @@ class Workspace:
         if not target.is_file():
             raise BridgeError(f"not a file: {self.relative(target)}", "NOT_A_FILE")
         size = target.stat().st_size
+        # Hash the whole file in one streamed pass, but hand the client only the
+        # capped prefix. Hashing just the prefix made sha256 wrong for any file
+        # larger than MAX_READ_BYTES while still reporting the full byte count.
+        digest = hashlib.sha256()
+        prefix = b""
         with target.open("rb") as handle:
-            blob = handle.read(MAX_READ_BYTES + 1)
-        truncated = len(blob) > MAX_READ_BYTES
-        blob = blob[:MAX_READ_BYTES]
+            for chunk in iter(lambda: handle.read(MAX_READ_BYTES), b""):
+                digest.update(chunk)
+                if len(prefix) < MAX_READ_BYTES:
+                    prefix += chunk
+        blob = prefix[:MAX_READ_BYTES]
+        truncated = size > MAX_READ_BYTES
         try:
             text = blob.decode("utf-8")
         except UnicodeDecodeError:
@@ -289,7 +320,7 @@ class Workspace:
             "absolute_path": str(target),
             "bytes": size,
             "lines": text.count("\n") + (0 if text.endswith("\n") else 1 if text else 0),
-            "sha256": hashlib.sha256(blob).hexdigest(),
+            "sha256": digest.hexdigest(),
             "truncated": truncated,
             "content": text,
             "read_at": utc_now(),
@@ -313,6 +344,9 @@ class Workspace:
                 entries.append({"path": self.relative(current), "error": str(exc)[:200]})
                 continue
             for child in children:
+                if child.is_symlink():
+                    entries.append({"path": self.relative(child), "type": "link", "skipped": True})
+                    continue
                 rel_parts = child.relative_to(self.root).parts
                 if child.is_dir() and child.name.lower() in SKIP_DIRS:
                     entries.append({"path": self.relative(child), "type": "dir", "skipped": True})
@@ -418,6 +452,14 @@ class Workspace:
                 path = Path(current) / name
                 if is_protected(path.relative_to(self.root).parts):
                     continue
+                # os.walk does not follow directory symlinks, but a file symlink
+                # is read: resolve it so search cannot read outside the root.
+                if path.is_symlink():
+                    try:
+                        if not path.resolve().is_relative_to(self.root):
+                            continue
+                    except OSError:
+                        continue
                 scanned += 1
                 try:
                     if path.stat().st_size > MAX_READ_BYTES:
@@ -563,7 +605,12 @@ class Workspace:
             raise BridgeError(f"{self.relative(cwd)} is not a git repository", "NOT_A_REPO")
         args = ["diff", "--no-color", "--stat", "--patch"]
         if path:
-            args += ["--", self.relative(self.resolve(Path(project or ".") / path))]
+            # git runs inside the project directory, so the pathspec has to be
+            # relative to that directory, not to the workspace root.
+            target = self.resolve(Path(project or ".") / path)
+            if not target.is_relative_to(cwd):
+                raise BridgeError("diff path must stay inside the project", "PATH_DENIED")
+            args += ["--", target.relative_to(cwd).as_posix()]
         diff = self._git(args, cwd)
         truncated = len(diff) > MAX_OUTPUT_CHARS
         return {
@@ -942,7 +989,7 @@ class Workspace:
             method="GET",
         )
         try:
-            with urlopen(request, timeout=timeout) as response:  # noqa: S310 - loopback only
+            with _LOOPBACK_OPENER.open(request, timeout=timeout) as response:  # noqa: S310 - loopback only
                 body = response.read(MAX_READ_BYTES)
                 code = int(getattr(response, "status", 200))
                 content_type = (response.headers.get("content-type") or "").split(";")[0].strip()
@@ -983,7 +1030,7 @@ class Workspace:
             return None, "refused: only loopback hosts are probed"
         try:
             request = Request(url, headers={"Accept": "application/json"}, method="GET")
-            with urlopen(request, timeout=timeout) as response:  # noqa: S310 - loopback only
+            with _LOOPBACK_OPENER.open(request, timeout=timeout) as response:  # noqa: S310 - loopback only
                 body = response.read(MAX_READ_BYTES)
             parsed = json.loads(body.decode("utf-8"))
         except Exception as exc:  # noqa: BLE001 - any failure is reported, not hidden

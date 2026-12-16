@@ -152,7 +152,13 @@ def memory_search(query: str = "", limit: int = 10) -> dict[str, Any]:
 
 
 @tool("write")
-def memory_upsert(key: str, value: str, tags: list[str] | None = None) -> dict[str, Any]:
+def memory_upsert(
+    key: str,
+    value: str,
+    tags: list[str] | None = None,
+    *,
+    approve: bool = False,
+) -> dict[str, Any]:
     """Create or update one persistent shared memory record by key."""
     Database, MemoryStore, validate_key, validate_value = _load_memory_api()
     try:
@@ -463,26 +469,41 @@ _FETCH_BLOCKED_HOSTS = frozenset(
 
 
 def _validate_fetch_host(host: str) -> None:
-    """Refuse cloud metadata/link-local targets without extra DNS lookups."""
+    """Refuse targets that resolve outside the public internet."""
     text = (host or "").strip().strip("[]").lower()
     if not text:
         raise ToolError("URL has no host", "INVALID_URL")
     if text in _FETCH_BLOCKED_HOSTS:
         raise ToolError(f"SSRF refusal: blocked host {text!r}", "SSRF_REFUSED")
     try:
-        address = ipaddress.ip_address(text)
-    except ValueError:
-        return
-    if (
-        address.is_unspecified
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_reserved
-    ):
+        infos = socket.getaddrinfo(text, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
         raise ToolError(
-            f"SSRF refusal: blocked address {address}",
+            f"cannot resolve URL host {text!r}: {exc}", "SSRF_REFUSED"
+        ) from exc
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for info in infos:
+        raw = str(info[4][0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            continue
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        addresses.append(address)
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ToolError(
+            f"SSRF refusal: host {text!r} resolves to a non-public address",
             "SSRF_REFUSED",
         )
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise ToolError("SSRF refusal: redirects are not followed", "SSRF_REFUSED")
+
+
+_FETCH_OPENER = urllib.request.build_opener(_NoRedirect())
 
 
 class _MarkdownExtractor(HTMLParser):
@@ -628,7 +649,7 @@ def fetch_url_markdown(
         method="GET",
     )
     try:
-        with urllib.request.urlopen(request, timeout=budget) as response:  # noqa: S310 - explicit http(s)
+        with _FETCH_OPENER.open(request, timeout=budget) as response:  # noqa: S310 - SSRF validated
             body = response.read(_MAX_DOWNLOAD_BYTES + 1)
             download_truncated = len(body) > _MAX_DOWNLOAD_BYTES
             body = body[:_MAX_DOWNLOAD_BYTES]

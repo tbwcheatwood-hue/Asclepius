@@ -20,6 +20,7 @@ import functools
 import json
 import os
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -30,10 +31,11 @@ PERMISSION_TIERS = ("read", "write", "exec")
 MAX_OUTPUT_CHARS = 20_000
 DEFAULT_TIMEOUT_SEC = 60
 
-_PROTECTED_FILES = frozenset({".env", "bridge_oauth.json"})
+_PROTECTED_FILES = frozenset({".env", "bridge-http.env", "bridge_oauth.json"})
 _PROTECTED_DIRS = frozenset(
     {
         ".git",
+        ".secrets",
         ".venv",
         "venv",
         "node_modules",
@@ -246,6 +248,11 @@ def tool(tier: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
             started = time.perf_counter()
             try:
                 guard_tool(tier, fn.__name__)
+                if tier in {"write", "exec"} and kwargs.get("approve") is not True:
+                    raise ToolError(
+                        f"{fn.__name__} changes state; repeat with approve=true",
+                        "APPROVAL_REQUIRED",
+                    )
                 result = fn(*args, **kwargs)
                 if not isinstance(result, dict):
                     result = ok(result)
@@ -387,20 +394,27 @@ def run_command(
         "missing": False,
     }
     try:
-        completed = subprocess.run(  # noqa: S603 - shell=False and validated argv
-            list(argv),
-            cwd=str(cwd) if cwd is not None else None,
-            env=child_env(extra_env),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-            check=False,
-            shell=False,
-        )
+        with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+            completed = subprocess.run(  # noqa: S603 - shell=False and validated argv
+                list(argv),
+                cwd=str(cwd) if cwd is not None else None,
+                env=child_env(extra_env),
+                stdout=out_f,
+                stderr=err_f,
+                timeout=timeout,
+                check=False,
+                shell=False,
+            )
+            limit = max_output_chars * 4 + 1
+            out_f.seek(0)
+            err_f.seek(0)
+            stdout, cut_out = truncate_output(
+                out_f.read(limit).decode("utf-8", "replace"), max_output_chars
+            )
+            stderr, cut_err = truncate_output(
+                err_f.read(limit).decode("utf-8", "replace"), max_output_chars
+            )
         result["exit_code"] = completed.returncode
-        stdout, cut_out = truncate_output(completed.stdout, max_output_chars)
-        stderr, cut_err = truncate_output(completed.stderr, max_output_chars)
         result["stdout"] = stdout
         result["stderr"] = stderr
         result["truncated"] = bool(cut_out or cut_err)

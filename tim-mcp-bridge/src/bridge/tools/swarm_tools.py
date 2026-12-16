@@ -3,18 +3,18 @@
 Network targets are restricted to loopback, RFC1918 private networks and the
 Tailscale CGNAT range (100.64.0.0/10) by default. Public and link-local
 addresses, including cloud metadata endpoints, are refused before any socket is
-opened. Redirects are re-validated with the same policy.
+opened. Redirects are not followed, and connections use the validated IP to
+prevent DNS rebinding.
 """
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import socket
 from typing import Any
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from ._common import ToolError, ok, tool
 
@@ -45,8 +45,8 @@ def _ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return ip in _ULA_V6
 
 
-def _validate_endpoint(url: str) -> str:
-    """Validate and normalize an http(s) worker endpoint; refuse SSRF targets."""
+def _normalize_endpoint(url: str) -> str:
+    """Validate URL shape and normalize it without network access."""
     if not isinstance(url, str) or not url.strip():
         raise ToolError("endpoint must be a non-empty URL", "INVALID_URL")
     text = url.strip()
@@ -64,7 +64,15 @@ def _validate_endpoint(url: str) -> str:
         raise ToolError(f"invalid port in endpoint: {exc}", "INVALID_URL") from exc
     if port is not None and not 1 <= port <= 65535:
         raise ToolError("endpoint port is out of range", "INVALID_URL")
+    return text
 
+
+def _resolve_endpoint(url: str) -> tuple[str, str]:
+    """Validate an endpoint and return it with one validated IP for pinning."""
+    text = _normalize_endpoint(url)
+    parsed = urlsplit(text)
+    host = (parsed.hostname or "").strip().lower()
+    port = parsed.port
     addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     try:
         addresses.append(ipaddress.ip_address(host))
@@ -72,7 +80,9 @@ def _validate_endpoint(url: str) -> str:
         try:
             infos = socket.getaddrinfo(host, port or 80, type=socket.SOCK_STREAM)
         except OSError as exc:
-            raise ToolError(f"cannot resolve endpoint host {host!r}: {exc}", "SSRF_REFUSED") from exc
+            raise ToolError(
+                f"cannot resolve endpoint host {host!r}: {exc}", "SSRF_REFUSED"
+            ) from exc
         for info in infos:
             raw = str(info[4][0]).split("%", 1)[0]
             try:
@@ -81,36 +91,89 @@ def _validate_endpoint(url: str) -> str:
                 continue
     unique = list(dict.fromkeys(addresses))
     if not unique:
-        raise ToolError(f"endpoint host {host!r} did not resolve to an IP address", "SSRF_REFUSED")
+        raise ToolError(
+            f"endpoint host {host!r} did not resolve to an IP address", "SSRF_REFUSED"
+        )
     for address in unique:
         if not _ip_allowed(address):
             raise ToolError(
                 f"SSRF refusal: host {host!r} resolves to disallowed address {address}",
                 "SSRF_REFUSED",
             )
-    return text
+    return text, str(unique[0])
 
 
-class _SSRFRedirectHandler(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
-        _validate_endpoint(str(newurl))
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+def _validate_endpoint(url: str) -> str:
+    """Validate and normalize an http(s) worker endpoint; refuse SSRF targets."""
+    return _resolve_endpoint(url)[0]
 
 
-_OPENER = build_opener(_SSRFRedirectHandler())
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(
+        self, host: str, connect_ip: str, port: int | None = None, *, timeout: float
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._connect_ip = connect_ip
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection((self._connect_ip, self.port), self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(
+        self, host: str, connect_ip: str, port: int | None = None, *, timeout: float
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._connect_ip = connect_ip
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self._connect_ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _open_pinned(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    body: bytes | None = None,
+    timeout: float = 3.0,
+) -> tuple[int, bytes, str]:
+    """Open one request to the validated IP; never follow redirects."""
+    clean, ip = _resolve_endpoint(url)
+    parsed = urlsplit(clean)
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    host = (parsed.hostname or "").strip().lower()
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    connection_type = (
+        _PinnedHTTPSConnection if parsed.scheme == "https" else _PinnedHTTPConnection
+    )
+    connection = connection_type(host, ip, port, timeout=timeout)
+    try:
+        connection.request(method, path, body=body, headers=headers or {})
+        response = connection.getresponse()
+        raw = response.read(_MAX_BODY_BYTES)
+        status = int(response.status)
+    finally:
+        connection.close()
+    return status, raw, clean
 
 
 @tool("read")
 def list_local_models(endpoint: str = "http://127.0.0.1:1234/v1") -> dict[str, Any]:
     """List loaded model IDs from an OpenAI-compatible local/LAN/Tailscale server."""
-    clean = _validate_endpoint(endpoint)
+    clean = _normalize_endpoint(endpoint)
     base = clean.rstrip("/")
     models_url = f"{base}/models"
-    request = Request(models_url, headers={"Accept": "application/json"}, method="GET")
     try:
-        with _OPENER.open(request, timeout=3.0) as response:  # noqa: S310 - SSRF validated
-            status = int(getattr(response, "status", 200))
-            body = response.read(_MAX_BODY_BYTES)
+        status, body, _ = _open_pinned(
+            models_url,
+            method="GET",
+            headers={"Accept": "application/json"},
+            timeout=3.0,
+        )
         if status < 200 or status >= 300:
             return ok(
                 {
@@ -124,17 +187,7 @@ def list_local_models(endpoint: str = "http://127.0.0.1:1234/v1") -> dict[str, A
         payload = json.loads(body.decode("utf-8", "replace"))
     except ToolError:
         raise
-    except HTTPError as exc:
-        return ok(
-            {
-                "endpoint": clean,
-                "available": False,
-                "models": [],
-                "count": 0,
-                "reason": f"HTTP {exc.code}",
-            }
-        )
-    except (URLError, OSError, TimeoutError, ValueError) as exc:
+    except (OSError, TimeoutError, ValueError, http.client.HTTPException) as exc:
         return ok(
             {
                 "endpoint": clean,
@@ -177,11 +230,12 @@ def delegate_to_worker(
     system_prompt: str | None = None,
     max_tokens: int = 1024,
     timeout_sec: int = 60,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Send a bounded chat completion request to a local/LAN/Tailscale worker."""
-    clean_url = _validate_endpoint(node_url)
+    clean_url = _normalize_endpoint(node_url)
     request_url = _completions_url(clean_url)
-    _validate_endpoint(request_url)
 
     clean_prompt = str(prompt or "").strip()
     clean_model = str(model or "").strip()
@@ -204,32 +258,17 @@ def delegate_to_worker(
             "stream": False,
         }
     ).encode("utf-8")
-    request = Request(
-        request_url,
-        data=body,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        method="POST",
-    )
     try:
-        with _OPENER.open(request, timeout=float(timeout)) as response:  # noqa: S310 - SSRF validated
-            status = int(getattr(response, "status", 200))
-            raw = response.read(_MAX_BODY_BYTES)
+        status, raw, _ = _open_pinned(
+            request_url,
+            method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            body=body,
+            timeout=float(timeout),
+        )
     except ToolError:
         raise
-    except HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read(1000).decode("utf-8", "replace")
-        except Exception:  # noqa: BLE001 - error body is best effort
-            detail = ""
-        return {
-            "ok": False,
-            "data": None,
-            "error": f"worker returned HTTP {exc.code}: {detail[:300]}".strip(),
-            "truncated": False,
-            "duration_ms": 0,
-        }
-    except (URLError, OSError, TimeoutError) as exc:
+    except (OSError, TimeoutError, http.client.HTTPException) as exc:
         return {
             "ok": False,
             "data": None,

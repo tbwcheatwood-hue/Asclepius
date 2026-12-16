@@ -14,8 +14,8 @@ import socket
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-PROTECTED_DIRS = frozenset({".git"})
-PROTECTED_FILE_NAMES = frozenset({".env"})
+PROTECTED_DIRS = frozenset({".git", ".secrets"})
+PROTECTED_FILE_NAMES = frozenset({".env", "bridge_oauth.json", "bridge-http.env"})
 ENV_TEMPLATE_SUFFIXES = frozenset({"example", "sample", "template"})
 PATH_TRAVERSAL_RE = re.compile(r"(^|[\\/])\.\.([\\/]|$)")
 
@@ -30,7 +30,8 @@ class PathPolicyError(ValueError):
 
 SECRET_KEY_RE = re.compile(
     r"(api[_-]?key|apikey|authorization|bearer|token|secret|password|passwd|"
-    r"credential|session[_-]?cookie|x-goog-api-key|x-gemini-api-key)",
+    r"credential|session[_-]?cookie|x-goog-api-key|x-gemini-api-key|"
+    r"prompt|content|value|replacement|text)",
     re.IGNORECASE,
 )
 SECRET_VALUE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (

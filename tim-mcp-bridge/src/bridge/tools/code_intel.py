@@ -11,7 +11,7 @@ import os
 import re
 import shutil
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ._common import (
@@ -28,6 +28,7 @@ from ._common import (
 _SKIP_DIRS = frozenset(
     {
         ".git",
+        ".secrets",
         ".venv",
         "venv",
         "node_modules",
@@ -41,7 +42,7 @@ _SKIP_DIRS = frozenset(
         "dist",
     }
 )
-_PROTECTED_NAMES = frozenset({".env", "bridge_oauth.json"})
+_PROTECTED_NAMES = frozenset({".env", "bridge-http.env", "bridge_oauth.json"})
 _PROTECTED_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
 _MAX_SCAN_BYTES = 262_144
 _DIFF_CAP = 4000
@@ -65,6 +66,15 @@ def _normalize_rg_path(raw: str) -> str:
     while text.startswith("./"):
         text = text[2:]
     return text
+
+
+def _is_protected_rel(rel: str) -> bool:
+    parts = PurePosixPath(_normalize_rg_path(rel)).parts
+    if not parts:
+        return True
+    if any(part.lower() in _SKIP_DIRS for part in parts[:-1]):
+        return True
+    return _is_protected(parts[-1])
 
 
 def _rg_search(
@@ -115,6 +125,8 @@ def _rg_search(
         line_no = data.get("line_number")
         text = (data.get("lines") or {}).get("text")
         if not isinstance(line_no, int) or not isinstance(text, str):
+            continue
+        if _is_protected_rel(path_text):
             continue
         events.append(
             {
@@ -616,6 +628,8 @@ def patch_file(
     start_line: int,
     end_line: int,
     replacement: str,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Atomically replace an inclusive line range in a workspace file."""
     if not isinstance(replacement, str):

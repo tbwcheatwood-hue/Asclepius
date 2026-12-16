@@ -92,6 +92,8 @@ def run_pytest(
     target: str = ".",
     args: list[str] | None = None,
     timeout_sec: int = 120,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Run pytest on a workspace target and return parsed counts and compact tracebacks."""
     root = workspace_root()
@@ -227,7 +229,9 @@ def _parse_eslint(payload: str) -> list[dict[str, Any]]:
 
 
 @tool("exec")
-def run_linter(path: str = ".", tool: str = "auto") -> dict[str, Any]:
+def run_linter(
+    path: str = ".", tool: str = "auto", *, approve: bool = False
+) -> dict[str, Any]:
     """Run ruff, flake8 or eslint on a workspace path and return structured diagnostics."""
     resolved = resolve_workspace_path(path, must_exist=True)
     rel_path = relative_to_workspace(resolved)
@@ -330,6 +334,8 @@ def run_allowlisted_cmd(
     args: list[str] | None = None,
     cwd: str = ".",
     timeout_sec: int = 60,
+    *,
+    approve: bool = False,
 ) -> dict[str, Any]:
     """Run an allowlisted binary with shell=False, a timeout and capped output."""
     if not isinstance(cmd, str) or not cmd.strip():
