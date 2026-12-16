@@ -256,5 +256,95 @@
     "module": "file_edit_tools",
     "tier": "write",
     "description": "Move, rename or delete a single workspace file inside allowed roots."
+  },
+  {
+    "name": "browser_screenshot",
+    "module": "browser_tools",
+    "tier": "read",
+    "description": "Render a local or allowlisted URL in headless Chromium and save a workspace PNG screenshot."
+  },
+  {
+    "name": "browser_dom_snapshot",
+    "module": "browser_tools",
+    "tier": "read",
+    "description": "Render a page and return a truncated visible-text DOM snapshot for a selector."
+  },
+  {
+    "name": "browser_console_and_network_audit",
+    "module": "browser_tools",
+    "tier": "exec",
+    "description": "Run bounded browser actions and report page errors, console warnings and failed requests."
+  },
+  {
+    "name": "mcp_list_upstream_servers",
+    "module": "mcp_proxy_tools",
+    "tier": "read",
+    "description": "List configured child MCP servers, transports, filters and environment key names."
+  },
+  {
+    "name": "mcp_search_and_call",
+    "module": "mcp_proxy_tools",
+    "tier": "exec",
+    "description": "List or call a tool on a configured child MCP server with allowlist and SSRF checks."
+  },
+  {
+    "name": "doc_index_build",
+    "module": "doc_index_tools",
+    "tier": "write",
+    "description": "Build a local SQLite FTS5 documentation index with optional vector embeddings."
+  },
+  {
+    "name": "doc_search",
+    "module": "doc_index_tools",
+    "tier": "read",
+    "description": "Search indexed documentation with hybrid vector and BM25 ranking."
+  },
+  {
+    "name": "service_status_and_logs",
+    "module": "service_tools",
+    "tier": "read",
+    "description": "Inspect a systemd, Windows or Docker service and return recent logs."
+  },
+  {
+    "name": "service_restart_allowlisted",
+    "module": "service_tools",
+    "tier": "exec",
+    "description": "Restart a service only when it is explicitly allowlisted."
+  },
+  {
+    "name": "remote_peer_probe",
+    "module": "mesh_sync_tools",
+    "tier": "read",
+    "description": "Probe a private or Tailscale peer for health, load, disk and GPU stats."
+  },
+  {
+    "name": "remote_workspace_sync",
+    "module": "mesh_sync_tools",
+    "tier": "write",
+    "description": "Sync workspace artifacts with a private or Tailscale peer using rsync or scp."
+  },
+  {
+    "name": "env_and_toolchain_audit",
+    "module": "env_diag_tools",
+    "tier": "read",
+    "description": "Audit toolchain versions and compare .env key names without exposing secret values."
+  },
+  {
+    "name": "dependency_tree_and_outdated",
+    "module": "env_diag_tools",
+    "tier": "read",
+    "description": "Report outdated packages or dependency trees for Python, Node or Rust projects."
+  },
+  {
+    "name": "inspect_asset_metadata",
+    "module": "hardware_asset_tools",
+    "tier": "read",
+    "description": "Inspect GLB/glTF, OBJ, WAV, PNG, JPEG or WEBP headers without raw binary dumps."
+  },
+  {
+    "name": "serial_and_usb_devices",
+    "module": "hardware_asset_tools",
+    "tier": "read",
+    "description": "Enumerate serial interfaces and USB devices with VID, PID and product details."
   }
 ]

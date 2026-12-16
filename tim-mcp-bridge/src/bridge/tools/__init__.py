@@ -15,14 +15,21 @@ from typing import Any, Callable
 
 from ..workspace import Workspace
 from . import (
+    browser_tools,
     build_test_tools,
     code_intel,
     context_tools,
     data_web_tools,
+    doc_index_tools,
+    env_diag_tools,
     exec_tools,
     file_edit_tools,
     git_tools,
+    hardware_asset_tools,
+    mcp_proxy_tools,
+    mesh_sync_tools,
     runtime_tools,
+    service_tools,
     swarm_tools,
     sys_tools,
 )
@@ -56,6 +63,13 @@ _TOOL_MODULES: dict[str, Any] = {
     "sys_tools": sys_tools,
     "swarm_tools": swarm_tools,
     "data_web_tools": data_web_tools,
+    "browser_tools": browser_tools,
+    "mcp_proxy_tools": mcp_proxy_tools,
+    "doc_index_tools": doc_index_tools,
+    "service_tools": service_tools,
+    "mesh_sync_tools": mesh_sync_tools,
+    "env_diag_tools": env_diag_tools,
+    "hardware_asset_tools": hardware_asset_tools,
 }
 
 

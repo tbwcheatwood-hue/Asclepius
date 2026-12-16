@@ -205,12 +205,27 @@ def test_manifest_covers_every_required_tool_and_tier():
         "apply_unified_diff": "write",
         "create_or_overwrite_file": "write",
         "move_or_delete_file": "write",
+        "browser_screenshot": "read",
+        "browser_dom_snapshot": "read",
+        "browser_console_and_network_audit": "exec",
+        "mcp_list_upstream_servers": "read",
+        "mcp_search_and_call": "exec",
+        "doc_index_build": "write",
+        "doc_search": "read",
+        "service_status_and_logs": "read",
+        "service_restart_allowlisted": "exec",
+        "remote_peer_probe": "read",
+        "remote_workspace_sync": "write",
+        "env_and_toolchain_audit": "read",
+        "dependency_tree_and_outdated": "read",
+        "inspect_asset_metadata": "read",
+        "serial_and_usb_devices": "read",
     }
     assert TOOL_TIERS == expected
     manifest_path = Path(__file__).resolve().parents[1] / "src" / "bridge" / "tools" / "manifest.json"
     manifest = get_tool_manifest()
     assert manifest == json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(manifest) == 43
+    assert len(manifest) == 58
     assert {item["name"] for item in manifest} == set(expected)
     for item in manifest:
         assert item["module"] and item["description"]

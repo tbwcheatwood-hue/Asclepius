@@ -162,6 +162,21 @@ surfaces.
 | `apply_unified_diff` | `file_edit_tools` | write | Apply a multi-file unified diff atomically with rollback. |
 | `create_or_overwrite_file` | `file_edit_tools` | write | Create or overwrite a workspace file. |
 | `move_or_delete_file` | `file_edit_tools` | write | Move, rename or delete one workspace file. |
+| `browser_screenshot` | `browser_tools` | read | Headless Chromium screenshot saved inside the workspace. |
+| `browser_dom_snapshot` | `browser_tools` | read | Truncated visible-text DOM snapshot for a selector. |
+| `browser_console_and_network_audit` | `browser_tools` | exec | Run bounded UI actions and report errors, warnings and failed requests. |
+| `mcp_list_upstream_servers` | `mcp_proxy_tools` | read | List configured child MCP servers and their tool filters. |
+| `mcp_search_and_call` | `mcp_proxy_tools` | exec | List or call a tool on an allowlisted child MCP server. |
+| `doc_index_build` | `doc_index_tools` | write | Build a SQLite FTS5 documentation index with optional embeddings. |
+| `doc_search` | `doc_index_tools` | read | Search indexed documentation with hybrid vector and BM25 ranking. |
+| `service_status_and_logs` | `service_tools` | read | Inspect a systemd, Windows or Docker service and tail its logs. |
+| `service_restart_allowlisted` | `service_tools` | exec | Restart a service only when explicitly allowlisted. |
+| `remote_peer_probe` | `mesh_sync_tools` | read | Probe a private or Tailscale peer for health, load, disk and GPU stats. |
+| `remote_workspace_sync` | `mesh_sync_tools` | write | Sync workspace artifacts with a private or Tailscale peer. |
+| `env_and_toolchain_audit` | `env_diag_tools` | read | Audit toolchain versions and compare .env key names only. |
+| `dependency_tree_and_outdated` | `env_diag_tools` | read | Report outdated packages or dependency trees for Python, Node or Rust. |
+| `inspect_asset_metadata` | `hardware_asset_tools` | read | Inspect 3D, audio and image asset headers without raw dumps. |
+| `serial_and_usb_devices` | `hardware_asset_tools` | read | Enumerate serial interfaces and USB devices with VID/PID details. |
 
 ## Policy
 

@@ -74,6 +74,11 @@ def test_ide_mcp_call_blocks_write_tool_when_read_only(client):
         "scratchpad_upsert",
         "run_tests",
         "git_stash_or_restore",
+        "browser_console_and_network_audit",
+        "mcp_search_and_call",
+        "doc_index_build",
+        "service_restart_allowlisted",
+        "remote_workspace_sync",
     ):
         blocked = client.post("/api/mcp/call", json={"tool": tool_name, "arguments": {}})
         assert blocked.status_code == 423, blocked.text
