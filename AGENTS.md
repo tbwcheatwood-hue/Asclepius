@@ -13,7 +13,6 @@ The maintained sub-projects:
 | `k80-investig/` | Tesla K80 / Linux GPU driver investigation: recorded diagnostic baselines and system-state logs | shell, gcc, markdown |
 | `k80-investig-tools/` | Diagnostic tools that produce those baselines: CUDA/Vulkan/driver probes in C | gcc, CUDA, Vulkan |
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
-| `tim-mcp-bridge/` | Local stdio MCP bridge exposing the workspace and IDE backend to Antigravity CLI, Freebuff and other stdio MCP clients | Python 3, `mcp` SDK, pytest |
 | `living-atlas/` | Living Atlas: native desktop world atlas, museum gallery and cultural-evolution lab (one Pacific exhibit) | Godot 4.7.2, typed GDScript |
 | `afterbeat/` | AFTERBEAT Studio: native GPU lyric-video editor with real H.264/AAC export and a YouTube Watch companion | Rust 2021, egui/eframe + wgpu, FFmpeg CLI, GTK/WebKitGTK (watch player) |
 | `Home-Support-Desk/` | Home Support Desk: local-first manual and diagnostic assistant (FastAPI web app, hybrid search, local GGUF/Ollama AI); renamed copy of Kayock Support Desk | Python 3.10+, FastAPI, pytest |
@@ -69,33 +68,6 @@ smoke mode is `./.venv/bin/python -m engine.renderer <scene.json> --smoke`.
 `pyproject.toml` and `requirements.txt` pin `pyglet>=2.1,<3`; Pyglet is no
 longer vendored. The atlas must keep working without pyglet, and the renderer
 must degrade to direct rendering when the HDR float framebuffer is missing.
-
-### `tim-mcp-bridge/`
-
-```bash
-cd tim-mcp-bridge
-./.venv/bin/python -m pytest tests -q        # contract tests, real files/subprocesses
-../scripts/run_bridge.sh --selftest         # print the tool surface and policy
-../scripts/run_bridge_http.sh --selftest    # read-only Streamable HTTP surface (Gemini)
-../scripts/mcp_probe.py                     # real MCP handshake + real tool calls
-../scripts/mcp_doctor.sh                    # bridge, protocol, policy, IDE, clients
-../scripts/start_stack.sh                   # start IDE backend if needed, then check
-../scripts/chatgpt_mcp_probe.py             # real OAuth + MCP over the read-only HTTP surface
-../scripts/antigravity-bridge -p "..."      # agy + tim-bridge, read-only tools pre-approved
-```
-
-`scripts/run_bridge_http.sh` is a separate, deliberately read-only process that
-serves the same tools over Streamable HTTP behind OAuth 2.1, for Google Gemini
-Connected Apps. It never registers the write/execute tools, refuses to start
-without `BRIDGE_HTTP_OWNER_SECRET`, and binds to loopback. The stdio launcher
-and `~/.agents/mcp.json` are untouched by it. See
-`tim-mcp-bridge/docs/GEMINI_CONNECTED_APPS.md`.
-
-Clients spawn `scripts/run_bridge.sh`, which sets `PYTHONPATH` and the
-`BRIDGE_*` policy variables; never hard-code those in a client's MCP config.
-The IDE backend in
-`src/ide_server/` is served by the user unit `tim-mcp-ide.service` on
-`127.0.0.1:8787`, and its suite runs with `.venv/bin/python -m pytest tests/ide_server`.
 
 ### `living-atlas/`
 
