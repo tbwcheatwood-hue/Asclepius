@@ -5,7 +5,7 @@
 #   scripts/start_stack.sh status   # health-check only (same as mcp_doctor.sh)
 #   scripts/start_stack.sh stop     # stop the IDE backend (the only daemon)
 #
-# The bridge is an MCP stdio server: Gemini and Freebuff spawn it per session and
+# The bridge is an MCP stdio server: Antigravity and Freebuff spawn it per session and
 # it exits with the client. There is no bridge daemon to start or stop here, and
 # starting one would only confuse the clients.
 #
@@ -89,7 +89,7 @@ case "$ACTION" in
       fail "something still answers on 127.0.0.1:8787 (not started by us?)"
       exit 1
     fi
-    say "IDE backend is down. Gemini and Freebuff sessions are unaffected;"
+    say "IDE backend is down. Antigravity and Freebuff sessions are unaffected;"
     say "they will report ide_status reachable=false until you run this script again."
     ;;
   *)

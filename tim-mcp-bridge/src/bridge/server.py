@@ -1,6 +1,6 @@
 """Tim MCP bridge: a stdio MCP server over the local JAWBS workspace.
 
-Clients (Gemini CLI, Freebuff, any MCP client) spawn this process and talk MCP
+Clients (Freebuff, any MCP client) spawn this process and talk MCP
 over stdio. Every tool is a thin wrapper over :class:`bridge.workspace.Workspace`,
 which owns path scoping, policy and the audit ledger.
 

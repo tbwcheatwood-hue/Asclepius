@@ -12,7 +12,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GEMINI="$HOME/.gemini/settings.json"
 AGENTS="$HOME/.agents/mcp.json"
 ANTIGRAVITY="$HOME/.gemini/config/mcp_config.json"
 SCOPE="${BRIDGE_WRITE_ALLOW:-mcp-integration-test}"
@@ -21,11 +20,10 @@ ACTION="${1:-status}"
 stamp() { date +%Y%m%d-%H%M%S; }
 
 show() {
-  python3 - "$GEMINI" "$AGENTS" "$ANTIGRAVITY" "$SCOPE" <<'PY'
+  python3 - "$AGENTS" "$ANTIGRAVITY" "$SCOPE" <<'PY'
 import json, sys
-gem, agents, antigravity, scope = sys.argv[1:5]
+agents, antigravity, scope = sys.argv[1:4]
 for label, path in (
-    ("Gemini  (~/.gemini/settings.json)", gem),
     ("Freebuff (~/.agents/mcp.json)", agents),
     ("Antigravity (~/.gemini/config/mcp_config.json)", antigravity),
 ):
@@ -53,11 +51,11 @@ PY
 
 set_read_only() {
   local value="$1"
-  python3 - "$GEMINI" "$AGENTS" "$ANTIGRAVITY" "$SCOPE" "$value" <<'PY'
+  python3 - "$AGENTS" "$ANTIGRAVITY" "$SCOPE" "$value" <<'PY'
 import json, os, shutil, sys, time
-gem, agents, antigravity, scope, value = sys.argv[1:6]
+agents, antigravity, scope, value = sys.argv[1:5]
 stamp = time.strftime("%Y%m%d-%H%M%S")
-for path in (gem, agents, antigravity):
+for path in (agents, antigravity):
     try:
         cfg = json.load(open(path))
     except Exception as exc:
@@ -96,7 +94,7 @@ case "$ACTION" in
       cat >&2 <<EOF
 Refusing to enable writes without explicit authorization.
 
-This lets Gemini and Freebuff create and modify files inside:
+This lets Antigravity and Freebuff create and modify files inside:
   $ROOT/$SCOPE
 
 Re-run with the authorization flag if that is what you want:
@@ -108,14 +106,14 @@ EOF
     echo
     echo "Writes ENABLED, still limited to project: $SCOPE"
     echo "Every write/execute call also needs approve=true."
-    echo "Restart Gemini and Freebuff (quit and reopen) so they re-spawn the bridge."
+    echo "Restart Antigravity and Freebuff (quit and reopen) so they re-spawn the bridge."
     echo "Undo with: ./scripts/mcp_write_toggle.sh disable"
     ;;
   disable)
     set_read_only true
     echo
     echo "Writes DISABLED. The bridge is read-only again."
-    echo "Restart Gemini and Freebuff so they re-spawn the bridge."
+    echo "Restart Antigravity and Freebuff so they re-spawn the bridge."
     ;;
   *)
     echo "usage: $0 {status|prepare|enable --i-authorize|disable}" >&2

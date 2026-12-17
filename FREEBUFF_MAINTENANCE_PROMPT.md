@@ -11,32 +11,25 @@ Maintain the local MCP setup in `/home/livingroom/JAWBS`. Repair it in place —
 do not rebuild it, and do not add a dashboard, a framework or a cloud service.
 
 **What exists**
-- `tim-mcp-bridge/` — Python stdio MCP server (17 tools) using the official
-  `mcp` SDK **2.3.0** (the `MCPServer` API; the code also has a 1.x `FastMCP`
-  fallback). Verified protocol version: `2025-11-25`. Entry:
-  `src/bridge/server.py`; policy and file access in `src/bridge/workspace.py`;
-  tests in `tests/`.
-- `scripts/run_bridge.sh` — the launcher both clients spawn. It sets
-  `PYTHONPATH`, `BRIDGE_WORKSPACE`, `BRIDGE_READ_ONLY`, `BRIDGE_WRITE_ALLOW`.
+- `tim-mcp-bridge/` — Python stdio MCP server using the official `mcp` SDK
+  **2.3.0** (the `MCPServer` API; the code also has a 1.x `FastMCP` fallback).
+  Verified protocol version: `2025-11-25`. Entry: `src/bridge/server.py`;
+  policy and file access in `src/bridge/workspace.py`; tests in `tests/`.
+- `scripts/run_bridge.sh` — the launcher clients spawn. It sets `PYTHONPATH`,
+  `BRIDGE_WORKSPACE`, `BRIDGE_READ_ONLY`, `BRIDGE_WRITE_ALLOW`.
 - `scripts/mcp_probe.py` — real MCP handshake + real tool calls over stdio. This
   is the authoritative "is it actually working" check.
 - `scripts/start_stack.sh` — `up` (start the IDE backend only if it is not
   already answering, wait for `/api/health`, then run the doctor), `status`
   (doctor only), `stop` (clean shutdown of `tim-mcp-ide.service`).
 - `scripts/mcp_write_toggle.sh` — `status` / `prepare` / `enable --i-authorize` /
-  `disable`. Currently `BRIDGE_READ_ONLY=true` in both client configs.
+  `disable`. Currently `BRIDGE_READ_ONLY=true` in the client configs.
 - `scripts/antigravity-bridge` — starts Antigravity CLI (`agy`) in this
   workspace and pre-approves only the 13 read-only bridge tools, so `-p` runs
   work headless. Write/run tools stay unapproved on purpose.
-- `scripts/gemini-bridge` — RETIRED. Google discontinued the individual Code
-  Assist login the `gemini` CLI uses; every run exits with "This client is no
-  longer supported…" before any model call. Antigravity is the replacement.
 - `scripts/run_ide.sh` + systemd user unit `tim-mcp-ide.service` — IDE backend on
   `127.0.0.1:8787`, serving `tim_lab_mcp_ide.html`.
-- `src/ide_server/` — the IDE backend (FastAPI) and its own MCP client, with 65
-  tests in `tests/ide_server/`.
-- `~/.gemini/settings.json` — Gemini CLI MCP entry `tim-bridge` (that CLI can
-  no longer sign in; the entry is still used by the doctor and the tests).
+- `src/ide_server/` — the IDE backend (FastAPI) and its own MCP client.
 - `~/.gemini/config/mcp_config.json` — Antigravity MCP entry `tim-bridge`
   (managed with `agy mcp add|list|enable|disable`).
 - `~/.agents/mcp.json` — Freebuff MCP entry `tim-bridge`.
@@ -54,7 +47,7 @@ files to fake an approval.
 ```bash
 cd /home/livingroom/JAWBS && ./scripts/mcp_doctor.sh
 ```
-It reports the bridge, the IDE service, Gemini's server list and Freebuff's
+It reports the bridge, the IDE service, Antigravity's server list and Freebuff's
 config. Only then investigate further.
 
 **Tests that must stay green**
@@ -81,20 +74,16 @@ tim-mcp-bridge/.venv/bin/python -m pytest tim-mcp-bridge/tests -q
    alone is not proof. `mcp_probe.py` does this for you.
 
 **Rules while maintaining**
-- Back up before editing client config: `cp ~/.gemini/settings.json
-  ~/.gemini/settings.json.bak-$(date +%Y%m%d-%H%M%S)`, same for
-  `~/.agents/mcp.json`.
+- Back up before editing client config: `cp ~/.agents/mcp.json
+  ~/.agents/mcp.json.bak-$(date +%Y%m%d-%H%M%S)`, same for
+  `~/.gemini/config/mcp_config.json`.
 - Keep the bridge read-only by default; write access stays limited to
   `mcp-integration-test` unless I explicitly widen `BRIDGE_WRITE_ALLOW`.
-- Gemini's CLI blocks dangerous env overrides such as `PYTHONPATH` in
-  `settings.json` — set those inside `run_bridge.sh` instead.
 - Never edit `tim_lab_mcp_ide.html` or the Electron app to "fix" the bridge. They
   are separate; the bridge is the contract.
 - Do not expose the bridge on anything but stdio, and do not widen the loopback
   guard in `app.py`.
 - Keep `AGENTS.md`'s sub-project table accurate when commands change.
-- Free-tier Gemini rate limits (429) and retired model names (404) are normal
-  operational issues, not bridge bugs — check the error `code` before editing.
 
 **When you change bridge tools**
 - Every new tool needs: a docstring, path/policy enforcement through

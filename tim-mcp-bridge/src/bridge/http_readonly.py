@@ -8,8 +8,8 @@ HTTPS endpoint speaking Streamable HTTP (MCP spec 2025-03-26 or later) and, for
 anything non-public, OAuth 2.1 with PKCE. This module exposes the *read-only*
 half of the same tools over HTTP behind such an authorization server.
 
-It is a separate process from the stdio bridge, so the Gemini CLI connection
-configured in ``~/.gemini/settings.json`` is untouched.
+It is a separate process from the stdio bridge, so the stdio bridge connection
+is untouched.
 
 Safety
 ------
@@ -191,9 +191,13 @@ class TokenStore:
             return None
         return record
 
-    def refresh_record(self, token: str) -> dict[str, Any] | None:
+    def refresh_record(self, token: str, client_id: str | None = None) -> dict[str, Any] | None:
         record = self._data["refresh_tokens"].get(token_digest(token))
         if not record or record.get("expires_at", 0) < time.time():
+            return None
+        # A refresh token belongs to the client it was issued to: never extend
+        # or redeem it for a different client_id.
+        if client_id is not None and record.get("client_id") != client_id:
             return None
         record["expires_at"] = time.time() + REFRESH_TOKEN_TTL
         self._save()
@@ -418,7 +422,9 @@ to this machine's workspace bridge. No write or execute tools exist on this serv
         )
         location = f"{params['redirect_uri']}?code={code}"
         if params.get("state"):
-            location += f"&state={params['state']}"
+            # The state comes from the client; encode it so an embedded & or #
+            # cannot add query parameters or swallow the iss/code in a fragment.
+            location += f"&state={quote(params['state'], safe='')}"
         # RFC 9207: identify the issuer on the authorization response so
         # ChatGPT can use its stable platform redirect URI.
         location += f"&iss={quote(issuer, safe='')}"
@@ -465,7 +471,7 @@ to this machine's workspace bridge. No write or execute tools exist on this serv
             )
 
         if grant == "refresh_token":
-            record = store.refresh_record(data.get("refresh_token", ""))
+            record = store.refresh_record(data.get("refresh_token", ""), client["client_id"])
             if record is None:
                 return _oauth_error("invalid_grant", "unknown or expired refresh token")
             access, refresh = store.issue(client["client_id"], record["scope"])

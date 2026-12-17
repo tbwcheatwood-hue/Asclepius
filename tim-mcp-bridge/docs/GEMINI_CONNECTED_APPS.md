@@ -11,7 +11,6 @@ in its current form and not through the desktop app.
 
 | Surface | Can it use this MCP server? |
 | --- | --- |
-| Gemini CLI | Yes — unchanged, over stdio (already working) |
 | Gemini Web / mobile, as a **Custom Connected App** | Yes, via a second, read-only HTTP surface plus OAuth 2.1 (built here) |
 | `gemini-desktop` (third-party Electron wrapper) | **Not natively.** It has no MCP support at all. It renders `gemini.google.com` in an iframe, so an account-level connection made on the web is the only way it could ever be used, and the OAuth consent redirect (`oauth-redirect.googleusercontent.com`) is not in the wrapper's allowed-navigation list, so consent must be completed in a real browser. |
 
@@ -30,7 +29,7 @@ in its current form and not through the desktop app.
 * Policy: `BRIDGE_READ_ONLY=true` by default, `BRIDGE_WRITE_ALLOW` limits writes,
   everything is scoped to `BRIDGE_WORKSPACE`, and every call is audited to
   `data/bridge_audit.jsonl`.
-* Client config: `~/.gemini/settings.json` spawns `scripts/run_bridge.sh`.
+* Client config: `~/.agents/mcp.json` spawns `scripts/run_bridge.sh`.
 
 Because there is no endpoint and no HTTP transport, **Google cannot connect to
 it as-is**. That is the first hard blocker, and it is what this change solves.
@@ -199,14 +198,13 @@ Revoke from Gemini's **Connected Apps** page (Google also POSTs to `/revoke`),
 or delete individual tokens by removing their entries from
 `data/bridge_oauth.json` and restarting the server.
 
-## 6. Preserving the Gemini CLI connection
+## 6. Preserving the stdio bridge connection
 
-* `~/.gemini/settings.json` was **not modified**. A timestamped backup was taken
-  before any work: `~/.gemini/settings.json.bak-*`.
-* The CLI still spawns `scripts/run_bridge.sh` (stdio) and still sees all 17
-  tools; `scripts/mcp_probe.py` re-verified the handshake after the change.
+* The stdio client config was **not modified** by the HTTP surface work.
+* Clients still spawn `scripts/run_bridge.sh` (stdio); `scripts/mcp_probe.py`
+  re-verifies the handshake.
 * The HTTP surface is a different process with a different launcher, so it
-  cannot affect the CLI's config, policy or transport.
+  cannot affect the stdio config, policy or transport.
 
 ## 7. What is not verified, and what still prevents a live Google connection
 

@@ -4,7 +4,7 @@
 #   BRIDGE_HTTP_OWNER_SECRET=... scripts/run_bridge_http.sh
 #   scripts/run_bridge_http.sh --selftest     # print the exposure summary
 #
-# This is a SEPARATE process from scripts/run_bridge.sh (stdio, Gemini CLI).
+# This is a SEPARATE process from scripts/run_bridge.sh (stdio, Freebuff).
 # It never registers write/execute tools and always requires a bearer token.
 set -euo pipefail
 

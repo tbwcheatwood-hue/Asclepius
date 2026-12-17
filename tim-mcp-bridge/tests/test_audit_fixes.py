@@ -94,7 +94,7 @@ def test_write_toggle_script_updates_antigravity_config():
     script = Path(__file__).resolve().parents[2] / "scripts" / "mcp_write_toggle.sh"
     text = script.read_text(encoding="utf-8")
     assert "ANTIGRAVITY=\"$HOME/.gemini/config/mcp_config.json\"" in text
-    assert "for path in (gem, agents, antigravity):" in text
+    assert "for path in (agents, antigravity):" in text
 
 
 # ---------------------------------------------------------------- read_file --

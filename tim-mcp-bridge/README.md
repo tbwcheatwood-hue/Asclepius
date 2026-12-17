@@ -1,7 +1,7 @@
 # tim-mcp-bridge
 
 A stdio [MCP](https://modelcontextprotocol.io) server that gives AI assistants
-(Gemini CLI, Freebuff) real access to the JAWBS workspace: project listing, file
+(Freebuff and other stdio MCP clients) real access to the JAWBS workspace: project listing, file
 reads, git status/diffs, task discovery and execution, and dev-server control.
 
 It does not have a UI, a database or a network listener. Clients spawn it as a
@@ -49,14 +49,13 @@ fetch-first MCP server framework. It was evaluated and not adopted, because
 replacing this server with it would lose working integration:
 
 - **Transport.** mcp-lite documents an HTTP + SSE transport built on the Fetch
-  API; it does not offer a stdio transport. Gemini CLI and Freebuff on this
+  API; it does not offer a stdio transport. Freebuff and other clients on this
   machine spawn `run_bridge.sh` and speak JSON-RPC over stdin/stdout. That is
   the integration that works today and is what `tests/` and `scripts/mcp_probe.py`
   exercise.
 - **Protocol version.** mcp-lite negotiates `2025-06-18` and `2025-03-26`. The
-  official Python SDK used here negotiates `2025-11-25`, the version the
-  installed Gemini CLI (0.72.1) actually speaks; `scripts/mcp_probe.py` prints it
-  on every run.
+  official Python SDK used here negotiates `2025-11-25`; `scripts/mcp_probe.py`
+  prints it on every run.
 - **Runtime.** The tools operate on a Python workspace layer, the Python IDE
   backend and Python task runner (`workspace.py`, 14 contract tests). A
   TypeScript core would add a second runtime and a rewrite of that policy code
