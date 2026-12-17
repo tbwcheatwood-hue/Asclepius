@@ -28,6 +28,7 @@ from ._common import (
     TOOL_REGISTRY,
     ToolError,
     clamp_timeout,
+    current_policy,
     elapsed_ms,
     ok,
     tool,
@@ -173,8 +174,11 @@ def tool_search(
     module = str(module_filter).strip().lower() if module_filter is not None else None
 
     registry = _ensure_registry()
+    read_only = current_policy().read_only
     entries: list[tuple[str, dict[str, Any]]] = []
     for name, entry in sorted(registry.items()):
+        if read_only and entry.get("tier") in {"write", "exec"}:
+            continue
         if tier is not None and entry.get("tier") != tier:
             continue
         if module and str(entry.get("module") or "").lower() != module:
@@ -262,11 +266,12 @@ def tool_describe(tool_names: list[str] | str) -> dict[str, Any]:
     """Return full parameter JSON schemas and docstrings for up to 10 named tools."""
     names = _normalize_tool_names(tool_names)
     registry = _ensure_registry()
+    read_only = current_policy().read_only
     found: list[dict[str, Any]] = []
     missing: list[str] = []
     for name in names:
         entry = registry.get(name)
-        if entry is None:
+        if entry is None or (read_only and entry.get("tier") in {"write", "exec"}):
             missing.append(name)
             continue
         found.append(

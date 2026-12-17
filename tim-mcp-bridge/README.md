@@ -78,7 +78,9 @@ BRIDGE_HTTP_OWNER_SECRET="…" ../scripts/run_bridge_http.sh   # 127.0.0.1:8790/
 
 It registers only the read-only tools (the four write/execute tools do not
 exist on that server), requires a bearer token on every request, and needs the
-owner secret to approve consent. Setup, tunnel options and what is still blocked are in [docs/GEMINI_CONNECTED_APPS.md](docs/GEMINI_CONNECTED_APPS.md).
+owner secret to approve consent. Dynamic discovery on that surface also hides
+write/exec tools from `tool_search` and `tool_describe`. Setup, tunnel options
+and what is still blocked are in [docs/GEMINI_CONNECTED_APPS.md](docs/GEMINI_CONNECTED_APPS.md).
 
 ChatGPT custom MCP servers use the same read-only surface: the OAuth server also
 accepts ChatGPT's connector callbacks, advertises RFC 9207 issuer identification
@@ -220,8 +222,9 @@ page URL is checked again after navigation and after each audit action.
 | --- | --- | --- |
 | `BRIDGE_READ_ONLY` | `true` | blocks every write/execute tool |
 | `BRIDGE_KILL_SWITCH` | `false` | refuses every tool except `bridge_health` |
-| `BRIDGE_WRITE_ALLOW` | `mcp-integration-test` | comma-separated top-level projects writes may touch |
-| `BRIDGE_WORKSPACE` | repo root | the only tree the bridge can see |
+| `BRIDGE_WRITE_ALLOW` | `mcp-integration-test` | comma-separated top-level projects writes may touch; ignored when `BRIDGE_PROJECT_CONFIG` is set |
+| `BRIDGE_WORKSPACE` | repo root | the only tree the bridge can see; in project-config mode it must contain `project_root` |
+| `BRIDGE_PROJECT_CONFIG` | unset | operator JSON selecting one project root and approved named tasks |
 | `BRIDGE_IDE_URL` | `http://127.0.0.1:8787` | IDE backend probed by `ide_status` |
 | `MCP_TOOL_EXPOSURE_MODE` | `dynamic` (>25 tools) | `dynamic` discovery surface or `full` direct registration |
 | `MCP_ALLOWED_HOSTS` | empty | comma-separated public hosts explicitly allowed for external fetches |
@@ -232,6 +235,73 @@ page URL is checked again after navigation and after each audit action.
 Every allow and deny is appended to `data/bridge_audit.jsonl`; task results are
 kept in `data/bridge_runs.jsonl`. `.env`, `.git`, `.venv`, `node_modules` and key
 material are never readable, and `service_status` only probes loopback.
+
+## Project-scoped chess workflow
+
+For an authorized local client, set `BRIDGE_PROJECT_CONFIG` to an operator-owned
+JSON file. The client still spawns `/home/livingroom/JAWBS/scripts/run_bridge.sh`;
+the launcher keeps ownership of `PYTHONPATH`, the read-only default and the other
+bridge variables. The operator supplies the project root, the approved tasks and
+the write switch.
+
+Example config at `/path/to/chess-parent/bridge-config.json`:
+
+```json
+{
+  "project_root": "chess",
+  "tasks": {
+    "build": {
+      "argv": ["/home/livingroom/JAWBS/tim-mcp-bridge/.venv/bin/python", "-m", "compileall", "-q", "src"],
+      "cwd": ".",
+      "timeout_seconds": 60
+    },
+    "typecheck": {
+      "argv": ["/home/livingroom/JAWBS/tim-mcp-bridge/.venv/bin/python", "-m", "compileall", "-q", "src", "tests"],
+      "cwd": ".",
+      "timeout_seconds": 60
+    },
+    "test": {
+      "argv": ["/home/livingroom/JAWBS/tim-mcp-bridge/.venv/bin/python", "-m", "pytest", "-q"],
+      "cwd": ".",
+      "timeout_seconds": 120
+    }
+  }
+}
+```
+
+`project_root` is absolute, or relative to the config file. It must resolve
+inside `BRIDGE_WORKSPACE` and is the only tree file and task operations can
+touch. The config file itself is protected from writes. `BRIDGE_WRITE_ALLOW` is
+not used in this mode: the selected project root is the write scope. Keep the
+config file outside the project root when possible, and use `BRIDGE_DATA_DIR` to
+put audit and run records outside the project.
+
+```bash
+BRIDGE_WORKSPACE=/path/to/chess-parent \
+BRIDGE_PROJECT_CONFIG=/path/to/chess-parent/bridge-config.json \
+BRIDGE_READ_ONLY=false \
+BRIDGE_DATA_DIR=/path/to/chess-parent/data \
+/home/livingroom/JAWBS/scripts/run_bridge.sh
+```
+
+The tool contract for tasks is fixed by the operator config: each task has an
+`argv` list, a `cwd` inside `project_root`, and a finite timeout. Command
+strings, shell fragments, executable overrides and environment maps are
+rejected. The bridge returns the task name, exit status, captured stdout/stderr,
+`timed_out` and `truncated` fields, and a failed task returns `ok: false` while
+keeping the nonzero exit status and output. Approval of a task approves executing
+the current project code that the task runs, such as tests. Use absolute trusted
+executables in `argv`; package installation must be a separate approved task.
+
+First calls from the local MCP client:
+
+1. Read-only: `bridge_health` and `ide_list_tasks` with `{"project": "."}`.
+2. Write-enabled: `ide_write_file` with `{"path": "src/chess_engine.py", "content": "...", "approve": true}`.
+3. Approved task: `ide_run_task` with `{"project": ".", "task": "test", "approve": true, "timeout_seconds": 120}`.
+
+This project config does not declare a preview server; the chess fixture is
+exercised offline by its build and test tasks. The existing preview tools keep
+their current behavior.
 
 A refusal is a normal result, never an exception the model has to guess at:
 

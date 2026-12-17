@@ -18,8 +18,10 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -93,6 +95,7 @@ MAX_TREE_ENTRIES = 300
 MAX_TREE_DEPTH = 4
 MAX_TASK_SECONDS = 300
 MAX_OUTPUT_CHARS = 20_000
+MAX_CONFIG_BYTES = 262_144
 
 CHILD_ENV_KEYS = (
     "PATH",
@@ -188,6 +191,13 @@ class Workspace:
         self.root = Path(root or _default_root()).expanduser().resolve()
         if not self.root.is_dir():
             raise BridgeError(f"workspace root is not a directory: {self.root}", "WORKSPACE_MISSING")
+        self.scope_root = self.root
+        self.project_root: Path | None = None
+        self.config_path: Path | None = None
+        self.configured_tasks: dict[str, dict[str, Any]] | None = None
+        project_config = (os.environ.get("BRIDGE_PROJECT_CONFIG") or "").strip()
+        if project_config:
+            self._load_project_config(Path(project_config))
         self.read_only = (
             _truthy(os.environ.get("BRIDGE_READ_ONLY"), True) if read_only is None else read_only
         )
@@ -197,8 +207,12 @@ class Workspace:
             else kill_switch
         )
         if write_allow is None:
-            raw = os.environ.get("BRIDGE_WRITE_ALLOW", "mcp-integration-test")
-            write_allow = tuple(part.strip() for part in raw.split(",") if part.strip())
+            if self.configured_tasks is not None:
+                # An explicit project config authorizes the selected project root.
+                write_allow = ()
+            else:
+                raw = os.environ.get("BRIDGE_WRITE_ALLOW", "mcp-integration-test")
+                write_allow = tuple(part.strip() for part in raw.split(",") if part.strip())
         self.write_allow = tuple(write_allow)
         self.ide_url = (ide_url or os.environ.get("BRIDGE_IDE_URL") or "http://127.0.0.1:8787").rstrip("/")
         data_dir = os.environ.get("BRIDGE_DATA_DIR")
@@ -217,8 +231,143 @@ class Workspace:
             "kill_switch": self.kill_switch,
             "write_allow": list(self.write_allow),
             "workspace_root": str(self.root),
+            "project_root": str(self.scope_root),
+            "project_config": str(self.config_path) if self.config_path else None,
             "ide_url": self.ide_url,
         }
+
+    def _load_project_config(self, path: Path) -> None:
+        """Load the operator-owned project root and approved task list."""
+        config_path = path.expanduser().resolve()
+        if not config_path.is_file():
+            raise BridgeError(
+                f"project config is not a file: {config_path}", "PROJECT_CONFIG_MISSING"
+            )
+        try:
+            if config_path.stat().st_size > MAX_CONFIG_BYTES:
+                raise BridgeError(
+                    f"project config exceeds {MAX_CONFIG_BYTES} bytes",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+        except BridgeError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise BridgeError(
+                f"cannot read project config: {exc}", "PROJECT_CONFIG_INVALID"
+            ) from exc
+        if not isinstance(data, dict):
+            raise BridgeError("project config must be a JSON object", "PROJECT_CONFIG_INVALID")
+        unknown = set(data) - {"project_root", "tasks"}
+        if unknown:
+            raise BridgeError(
+                "unsupported project config keys: " + ", ".join(sorted(unknown)),
+                "PROJECT_CONFIG_INVALID",
+            )
+        raw_root = data.get("project_root")
+        if not isinstance(raw_root, str) or not raw_root.strip():
+            raise BridgeError(
+                "project config needs a non-empty project_root string",
+                "PROJECT_CONFIG_INVALID",
+            )
+        root_path = Path(raw_root).expanduser()
+        if not root_path.is_absolute():
+            root_path = config_path.parent / root_path
+        project_root = root_path.resolve()
+        if not project_root.is_dir():
+            raise BridgeError(
+                f"project_root is not a directory: {project_root}", "PROJECT_CONFIG_INVALID"
+            )
+        if not project_root.is_relative_to(self.root):
+            raise BridgeError(
+                "project_root must resolve inside BRIDGE_WORKSPACE",
+                "PROJECT_CONFIG_INVALID",
+            )
+
+        tasks_raw = data.get("tasks", {})
+        if not isinstance(tasks_raw, dict):
+            raise BridgeError("project config tasks must be an object", "PROJECT_CONFIG_INVALID")
+        configured: dict[str, dict[str, Any]] = {}
+        allowed_task_keys = {"argv", "cwd", "timeout_seconds", "kind", "description"}
+        for name, spec in tasks_raw.items():
+            if not isinstance(name, str) or not name.strip() or name != name.strip():
+                raise BridgeError(
+                    "task names must be non-empty strings without outer whitespace",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            if not isinstance(spec, dict):
+                raise BridgeError(
+                    f"task {name!r} must be an object", "PROJECT_CONFIG_INVALID"
+                )
+            bad_keys = set(spec) - allowed_task_keys
+            if bad_keys:
+                raise BridgeError(
+                    f"task {name!r} has unsupported keys: " + ", ".join(sorted(bad_keys)),
+                    "PROJECT_CONFIG_INVALID",
+                )
+            argv = spec.get("argv")
+            if (
+                not isinstance(argv, list)
+                or not argv
+                or not all(isinstance(arg, str) and arg for arg in argv)
+            ):
+                raise BridgeError(
+                    f"task {name!r} needs a non-empty argv list of strings",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            raw_cwd = spec.get("cwd", ".")
+            if not isinstance(raw_cwd, str) or not raw_cwd.strip():
+                raise BridgeError(
+                    f"task {name!r} cwd must be a non-empty string",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            cwd_path = Path(raw_cwd).expanduser()
+            if not cwd_path.is_absolute():
+                cwd_path = project_root / cwd_path
+            cwd = cwd_path.resolve()
+            if not cwd.is_relative_to(project_root):
+                raise BridgeError(
+                    f"task {name!r} cwd escapes project_root", "PROJECT_CONFIG_INVALID"
+                )
+            if not cwd.is_dir():
+                raise BridgeError(
+                    f"task {name!r} cwd is not a directory: {cwd}",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            timeout = spec.get("timeout_seconds", 120)
+            if (
+                isinstance(timeout, bool)
+                or not isinstance(timeout, (int, float))
+                or timeout <= 0
+            ):
+                raise BridgeError(
+                    f"task {name!r} timeout_seconds must be a positive number",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            timeout = max(1, min(int(timeout), MAX_TASK_SECONDS))
+            kind = spec.get("kind", "configured")
+            if not isinstance(kind, str) or not kind.strip():
+                raise BridgeError(
+                    f"task {name!r} kind must be a non-empty string",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            description = spec.get("description", "")
+            if not isinstance(description, str):
+                raise BridgeError(
+                    f"task {name!r} description must be a string",
+                    "PROJECT_CONFIG_INVALID",
+                )
+            configured[name] = {
+                "kind": kind,
+                "argv": list(argv),
+                "cwd": cwd,
+                "timeout_seconds": timeout,
+                "description": description,
+            }
+        self.project_root = project_root
+        self.scope_root = project_root
+        self.config_path = config_path
+        self.configured_tasks = configured
 
     def _audit(self, tool: str, verdict: str, details: dict[str, Any] | None = None) -> None:
         record = {
@@ -258,27 +407,29 @@ class Workspace:
     def resolve(self, raw: str | None) -> Path:
         """Resolve ``raw`` inside the workspace root, or refuse."""
         if raw is None or not str(raw).strip():
-            return self.root
+            return self.scope_root
         text = str(raw)
         if "\x00" in text:
             raise BridgeError("path contains a NUL byte", "PATH_DENIED")
         candidate = Path(text).expanduser()
-        target = candidate if candidate.is_absolute() else self.root / candidate
+        target = candidate if candidate.is_absolute() else self.scope_root / candidate
         resolved = target.resolve()
-        if not resolved.is_relative_to(self.root):
-            raise BridgeError("path escapes the workspace root", "PATH_DENIED")
-        rel = resolved.relative_to(self.root).parts
+        if not resolved.is_relative_to(self.scope_root):
+            raise BridgeError("path escapes the authorized project root", "PATH_DENIED")
+        if self.config_path is not None and resolved == self.config_path:
+            raise BridgeError("path is protected (operator project config)", "PATH_DENIED")
+        rel = resolved.relative_to(self.scope_root).parts
         if is_protected(rel):
             raise BridgeError("path is protected (secret or VCS/build directory)", "PATH_DENIED")
         return resolved
 
     def relative(self, path: Path) -> str:
-        rel = path.relative_to(self.root)
+        rel = path.relative_to(self.scope_root)
         return "." if str(rel) == "." else rel.as_posix()
 
     def _require_write_scope(self, tool: str, path: Path, approve: bool) -> None:
         self._require_live(tool, write=True)
-        rel = path.relative_to(self.root).parts
+        rel = path.relative_to(self.scope_root).parts
         if not rel:
             raise BridgeError("refusing to write the workspace root", "PATH_DENIED")
         if self.write_allow and rel[0] not in self.write_allow:
@@ -347,7 +498,7 @@ class Workspace:
                 if child.is_symlink():
                     entries.append({"path": self.relative(child), "type": "link", "skipped": True})
                     continue
-                rel_parts = child.relative_to(self.root).parts
+                rel_parts = child.relative_to(self.scope_root).parts
                 if child.is_dir() and child.name.lower() in SKIP_DIRS:
                     entries.append({"path": self.relative(child), "type": "dir", "skipped": True})
                     continue
@@ -375,7 +526,7 @@ class Workspace:
     def list_projects(self) -> dict[str, Any]:
         self._require_live("ide_list_projects", write=False)
         projects: list[dict[str, Any]] = []
-        for child in sorted(self.root.iterdir(), key=lambda p: p.name.lower()):
+        for child in sorted(self.scope_root.iterdir(), key=lambda p: p.name.lower()):
             if not child.is_dir() or child.name.startswith(".") or child.name.lower() in SKIP_DIRS:
                 continue
             markers = [marker for marker in PROJECT_MARKERS if (child / marker).exists()]
@@ -409,6 +560,7 @@ class Workspace:
             )
         return {
             "workspace": str(self.root),
+            "project_root": str(self.scope_root),
             "count": len(projects),
             "projects": projects,
         }
@@ -424,7 +576,7 @@ class Workspace:
             dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".")]
             for name in files:
                 path = Path(current) / name
-                if is_protected(path.relative_to(self.root).parts):
+                if is_protected(path.relative_to(self.scope_root).parts):
                     continue
                 seen += 1
                 language = LANGUAGE_SUFFIXES.get(path.suffix.lower())
@@ -450,13 +602,13 @@ class Workspace:
             dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".")]
             for name in sorted(files):
                 path = Path(current) / name
-                if is_protected(path.relative_to(self.root).parts):
+                if is_protected(path.relative_to(self.scope_root).parts):
                     continue
                 # os.walk does not follow directory symlinks, but a file symlink
                 # is read: resolve it so search cannot read outside the root.
                 if path.is_symlink():
                     try:
-                        if not path.resolve().is_relative_to(self.root):
+                        if not path.resolve().is_relative_to(self.scope_root):
                             continue
                     except OSError:
                         continue
@@ -477,7 +629,7 @@ class Workspace:
     def system_status(self) -> dict[str, Any]:
         self._require_live("system_status", write=False)
         load = os.getloadavg() if hasattr(os, "getloadavg") else (None, None, None)
-        usage = shutil.disk_usage(self.root)
+        usage = shutil.disk_usage(self.scope_root)
         memory: dict[str, Any] = {}
         try:
             info: dict[str, int] = {}
@@ -507,6 +659,7 @@ class Workspace:
             "node": _first_line(["node", "--version"]),
             "git": _first_line(["git", "--version"]),
             "workspace_root": str(self.root),
+            "project_root": str(self.scope_root),
             "disk": {
                 "total_gb": round(usage.total / 1024**3, 1),
                 "free_gb": round(usage.free / 1024**3, 1),
@@ -630,7 +783,13 @@ class Workspace:
             "project": self.relative(base),
             "count": len(tasks),
             "tasks": [
-                {"name": name, "kind": spec["kind"], "command": " ".join(shlex.quote(a) for a in spec["argv"])}
+                {
+                    "name": name,
+                    "kind": spec["kind"],
+                    "command": " ".join(shlex.quote(a) for a in spec["argv"]),
+                    "cwd": self.relative(Path(spec.get("cwd", base))),
+                    "timeout_seconds": spec.get("timeout_seconds"),
+                }
                 for name, spec in sorted(tasks.items())
             ],
         }
@@ -659,23 +818,95 @@ class Workspace:
         raise BridgeError(f"unknown run_id: {wanted}", "RUN_NOT_FOUND")
 
     # -- write / execute tools ----------------------------------------------
+    def _ensure_parent_dirs(self, target: Path) -> None:
+        """Create missing parents one at a time and re-check every created path."""
+        missing: list[Path] = []
+        current = target.parent
+        while not current.exists():
+            if current.is_symlink():
+                raise BridgeError("parent path contains a broken symlink", "PATH_DENIED")
+            missing.append(current)
+            if current == self.scope_root or current.parent == current:
+                break
+            current = current.parent
+        if not current.is_dir():
+            raise BridgeError(
+                f"parent is not a directory: {self.relative(current)}", "NOT_A_DIRECTORY"
+            )
+        resolved_current = current.resolve()
+        if not resolved_current.is_relative_to(self.scope_root):
+            raise BridgeError(
+                "parent directory escapes the authorized project root", "PATH_DENIED"
+            )
+        for directory in reversed(missing):
+            try:
+                directory.mkdir()
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                raise BridgeError(f"cannot create parent directory: {exc}", "WRITE_FAILED") from exc
+            resolved = directory.resolve()
+            if not resolved.is_relative_to(self.scope_root):
+                raise BridgeError(
+                    "parent directory escapes the authorized project root", "PATH_DENIED"
+                )
+            if not resolved.is_dir():
+                raise BridgeError(
+                    f"parent is not a directory: {self.relative(resolved)}", "NOT_A_DIRECTORY"
+                )
+            if is_protected(resolved.relative_to(self.scope_root).parts):
+                raise BridgeError(
+                    "path is protected (secret or VCS/build directory)", "PATH_DENIED"
+                )
+
     def write_file(self, path: str, content: str, *, approve: bool) -> dict[str, Any]:
         target = self.resolve(path)
         self._require_write_scope("ide_write_file", target, approve)
         blob = str(content).encode("utf-8")
         if len(blob) > MAX_WRITE_BYTES:
             raise BridgeError(f"content exceeds {MAX_WRITE_BYTES} bytes", "TOO_LARGE")
+        if target.exists() and target.is_dir():
+            raise BridgeError(f"{self.relative(target)} is a directory", "IS_A_DIRECTORY")
+        self._ensure_parent_dirs(target)
+        target = self.resolve(self.relative(target))
+        if target.exists() and target.is_dir():
+            raise BridgeError(f"{self.relative(target)} is a directory", "IS_A_DIRECTORY")
         created = not target.exists()
         before = target.read_text(encoding="utf-8", errors="replace") if not created else ""
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(blob)
+        tmp_name: str | None = None
+        try:
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(target.parent), prefix=".bridge-", suffix=".tmp"
+            )
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(blob)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if not created:
+                try:
+                    os.chmod(tmp_name, stat.S_IMODE(target.stat().st_mode))
+                except OSError:
+                    pass
+            os.replace(tmp_name, target)
+            tmp_name = None
+        except OSError as exc:
+            raise BridgeError(f"write failed: {exc}", "WRITE_FAILED") from exc
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
         self._audit(
             "ide_write_file",
             "ALLOW",
             {"path": self.relative(target), "bytes": len(blob), "created": created},
         )
         return {
+            "status": "written",
+            "success": True,
             "path": self.relative(target),
+            "project_root": str(self.scope_root),
             "absolute_path": str(target),
             "bytes": len(blob),
             "created": created,
@@ -697,7 +928,6 @@ class Workspace:
         if not cwd.is_dir():
             raise BridgeError(f"not a directory: {self.relative(cwd)}", "NOT_A_DIRECTORY")
         self._require_live("ide_run_task", write=True)
-        self._require_write_scope("ide_run_task", cwd / "placeholder", approve)
         tasks = self._discover(cwd)
         if task not in tasks:
             raise BridgeError(
@@ -705,15 +935,32 @@ class Workspace:
                 "TASK_NOT_FOUND",
             )
         spec = tasks[task]
+        task_cwd = Path(spec.get("cwd", cwd)).resolve()
+        if not task_cwd.is_relative_to(self.scope_root):
+            raise BridgeError(
+                "task working directory escapes the authorized project root", "PATH_DENIED"
+            )
+        if not task_cwd.is_dir():
+            raise BridgeError(
+                f"task working directory is not a directory: {self.relative(task_cwd)}",
+                "NOT_A_DIRECTORY",
+            )
+        self._require_write_scope("ide_run_task", task_cwd / "placeholder", approve)
         budget = max(1, min(int(timeout_seconds or 120), self.max_task_seconds))
-        return self._execute(
+        configured_timeout = spec.get("timeout_seconds")
+        if configured_timeout:
+            budget = min(budget, int(configured_timeout))
+        record = self._execute(
             spec["argv"],
-            cwd=cwd,
+            cwd=task_cwd,
             timeout=budget,
-            label=f"{self.relative(cwd)}:{task}",
+            label=f"{self.relative(task_cwd)}:{task}",
             tool="ide_run_task",
             kind="task",
+            task=task,
         )
+        record["ok"] = record["status"] == "completed" and record["exit_code"] == 0
+        return record
 
     def start_server(
         self,
@@ -735,15 +982,20 @@ class Workspace:
                 "TASK_NOT_FOUND",
             )
         spec = tasks[task]
+        task_cwd = Path(spec.get("cwd", cwd)).resolve()
+        if not task_cwd.is_relative_to(self.scope_root) or not task_cwd.is_dir():
+            raise BridgeError(
+                "task working directory escapes the authorized project root", "PATH_DENIED"
+            )
         run_id = f"run-{int(time.time())}-{os.urandom(3).hex()}"
         logs = self.data / "servers"
         logs.mkdir(parents=True, exist_ok=True)
         log_path = logs / f"{run_id}.log"
         handle = log_path.open("wb")
         try:
-            process = subprocess.Popen(  # noqa: S603 - argv comes from task discovery
+            process = subprocess.Popen(  # noqa: S603 - argv comes from operator config or task discovery
                 spec["argv"],
-                cwd=str(cwd),
+                cwd=str(task_cwd),
                 env=self._child_env(),
                 stdin=subprocess.DEVNULL,
                 stdout=handle,
@@ -755,9 +1007,10 @@ class Workspace:
         record = {
             "run_id": run_id,
             "kind": "server",
-            "label": f"{self.relative(cwd)}:{task}",
+            "task": task,
+            "label": f"{self.relative(task_cwd)}:{task}",
             "command": spec["argv"],
-            "cwd": self.relative(cwd),
+            "cwd": self.relative(task_cwd),
             "pid": process.pid,
             "port": int(port) if port else None,
             "log_path": str(log_path),
@@ -815,6 +1068,8 @@ class Workspace:
         return env
 
     def _discover(self, base: Path) -> dict[str, dict[str, Any]]:
+        if self.configured_tasks is not None:
+            return {name: dict(spec) for name, spec in self.configured_tasks.items()}
         tasks: dict[str, dict[str, Any]] = {}
         package = base / "package.json"
         if package.is_file():
@@ -887,7 +1142,11 @@ class Workspace:
         return tasks
 
     def _python(self, base: Path) -> list[str]:
-        for candidate in (base / ".venv" / "bin" / "python", self.root / ".venv" / "bin" / "python"):
+        for candidate in (
+            base / ".venv" / "bin" / "python",
+            self.scope_root / ".venv" / "bin" / "python",
+            self.root / ".venv" / "bin" / "python",
+        ):
             if candidate.is_file() and os.access(candidate, os.X_OK):
                 return [str(candidate)]
         return [sys.executable or "python3"]
@@ -901,47 +1160,85 @@ class Workspace:
         label: str,
         tool: str,
         kind: str,
+        task: str | None = None,
     ) -> dict[str, Any]:
         run_id = f"run-{int(time.time())}-{os.urandom(3).hex()}"
         started = time.perf_counter()
         status = "completed"
         exit_code: int | None = None
-        stdout = ""
-        stderr = ""
-        try:
-            completed = subprocess.run(  # noqa: S603 - argv comes from task discovery
-                argv,
-                cwd=str(cwd),
-                env=self._child_env(),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                start_new_session=True,
-                check=False,
-            )
-            exit_code = completed.returncode
-            stdout, stderr = completed.stdout or "", completed.stderr or ""
-        except subprocess.TimeoutExpired as exc:
-            status = "timed_out"
-            stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-            stderr = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        except FileNotFoundError as exc:
-            status = "command_missing"
-            stderr = str(exc)
+        stdout_text = ""
+        stderr_text = ""
+        stdout_size = 0
+        stderr_size = 0
+        stdout_truncated = False
+        stderr_truncated = False
+        with tempfile.TemporaryFile() as out_file, tempfile.TemporaryFile() as err_file:
+            try:
+                process = subprocess.Popen(  # noqa: S603 - argv comes from operator config or fixed discovery
+                    argv,
+                    cwd=str(cwd),
+                    env=self._child_env(),
+                    stdin=subprocess.DEVNULL,
+                    stdout=out_file,
+                    stderr=err_file,
+                    start_new_session=True,
+                )
+            except FileNotFoundError as exc:
+                status = "command_missing"
+                stderr_text = str(exc)
+                process = None
+            except OSError as exc:
+                status = "command_failed"
+                stderr_text = str(exc)
+                process = None
+            if process is not None:
+                try:
+                    exit_code = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    status = "timed_out"
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    exit_code = None
+                out_file.seek(0, os.SEEK_END)
+                stdout_size = out_file.tell()
+                out_file.seek(max(0, stdout_size - MAX_OUTPUT_CHARS * 4))
+                decoded = out_file.read().decode("utf-8", "replace")
+                stdout_truncated = stdout_size > MAX_OUTPUT_CHARS or len(decoded) > MAX_OUTPUT_CHARS
+                stdout_text = decoded[-MAX_OUTPUT_CHARS:]
+                err_file.seek(0, os.SEEK_END)
+                stderr_size = err_file.tell()
+                err_file.seek(max(0, stderr_size - MAX_OUTPUT_CHARS * 4))
+                decoded_err = err_file.read().decode("utf-8", "replace")
+                stderr_truncated = stderr_size > MAX_OUTPUT_CHARS or len(decoded_err) > MAX_OUTPUT_CHARS
+                stderr_text = decoded_err[-MAX_OUTPUT_CHARS:]
+            else:
+                stdout_size = 0
+                stderr_size = len(stderr_text.encode("utf-8"))
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
         record = {
             "run_id": run_id,
             "kind": kind,
             "label": label,
+            "task": task,
             "command": argv,
             "cwd": self.relative(cwd),
             "status": status,
             "exit_code": exit_code,
+            "timed_out": status == "timed_out",
+            "truncated": bool(stdout_truncated or stderr_truncated),
+            "stdout_truncated": stdout_truncated,
+            "stderr_truncated": stderr_truncated,
             "duration_ms": duration_ms,
-            "stdout": stdout[-MAX_OUTPUT_CHARS:],
-            "stderr": stderr[-MAX_OUTPUT_CHARS:],
-            "stdout_bytes": len(stdout),
-            "stderr_bytes": len(stderr),
+            "stdout": stdout_text,
+            "stderr": stderr_text,
+            "stdout_bytes": stdout_size,
+            "stderr_bytes": stderr_size,
             "finished_at": utc_now(),
         }
         self._append(self.runs_path, record)

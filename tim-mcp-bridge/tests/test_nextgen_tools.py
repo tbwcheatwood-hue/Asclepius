@@ -178,6 +178,9 @@ def test_dynamic_and_full_exposure_modes(ws: Path, monkeypatch: pytest.MonkeyPat
     for name in ("tool_search", "run_code_mode", "task_submit", "task_cancel", "call_discovered_tool"):
         assert name in rw_names
     assert "patch_file" not in rw_names
+    for name in ("ide_write_file", "ide_run_task", "ide_start_server", "ide_stop_server"):
+        assert name not in default_names
+        assert name not in full_names
 
     with pytest.raises(ValueError):
         resolve_exposure_mode("broken")
@@ -219,6 +222,11 @@ def test_tool_search_describe_and_discovered_dispatch(ws: Path):
         data_dir=ws / "data",
         write_allow=(),
     ):
+        read_only_search = dynamic_codemode.tool_search("write file", top_k=25)
+        assert read_only_search["ok"] is True
+        assert all(item["tier"] == "read" for item in read_only_search["data"]["matches"])
+        read_only_described = dynamic_codemode.tool_describe("create_or_overwrite_file")
+        assert read_only_described["data"]["missing"] == ["create_or_overwrite_file"]
         read_only_blocked = dynamic_codemode.call_discovered_tool(
             "create_or_overwrite_file",
             {"file_path": "app/nested.txt", "content": "x", "approve": True},

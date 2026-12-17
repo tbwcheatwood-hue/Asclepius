@@ -206,7 +206,7 @@ def get_tool_manifest() -> list[dict[str, str]]:
 
 def _policy_from_workspace(workspace: Workspace) -> ToolPolicy:
     return ToolPolicy(
-        root=workspace.root,
+        root=workspace.scope_root,
         read_only=workspace.read_only,
         kill_switch=workspace.kill_switch,
         data_dir=workspace.data,

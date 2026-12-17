@@ -13,6 +13,7 @@ Policy comes from the environment:
     BRIDGE_KILL_SWITCH "true" refuses every tool except bridge_health
     BRIDGE_WRITE_ALLOW comma-separated project names writes are limited to
     BRIDGE_WORKSPACE   workspace root (default: the repo this file lives in)
+    BRIDGE_PROJECT_CONFIG optional JSON file selecting one project root and approved tasks
 """
 
 from __future__ import annotations
@@ -177,6 +178,7 @@ def build_server(
                 "version": VERSION,
                 "transport": transport_label,
                 "workspace_root": str(ws.root),
+                "project_root": str(ws.scope_root),
                 "policy": ws.policy(),
                 "ide": {"url": ide.get("url"), "reachable": ide.get("reachable")},
                 "supported_tools": list(SUPPORTED_TOOLS),
@@ -208,6 +210,7 @@ def build_server(
                 "exposed_tool_count": len(exposed_tool_names),
                 "protocol_extensions": protocol_extensions.protocol_capabilities(),
                 "workspace_root": str(ws.root),
+                "project_root": str(ws.scope_root),
                 "tools_detail": [
                     {
                         "name": name,
