@@ -24,6 +24,7 @@ Channel modes
 * ``stereo``     one mono graph, PipeWire duplicates it for both channels
 * ``left_right`` two explicit chains, ``inputs``/``outputs`` give the stereo graph
 * ``mid_side``   matrix in (M = .5L+.5R, S = .5L-.5R), two chains, matrix out
+  (the ``-`` taps are ``invert`` stages, because a mixer gain cannot go below 0)
 
 Live control
 ------------
@@ -504,14 +505,20 @@ def build_graph(
     if state.channel_mode is ChannelMode.MID_SIDE:
         nodes.append(NodeSpec("cL", "copy", {}))
         nodes.append(NodeSpec("cR", "copy", {}))
+        # PipeWire clamps a mixer gain to [0, 1]: a negative gain mutes the tap
+        # instead of inverting it (and config validation rejects it).  Each
+        # difference tap therefore takes an inverted copy of the right input /
+        # side output at plain positive gains.
+        nodes.append(NodeSpec("invR", "invert", {}))
         nodes.append(NodeSpec("mxs", "mixer", {"Gain 1": 0.5, "Gain 2": 0.5}))
-        nodes.append(NodeSpec("mxd", "mixer", {"Gain 1": 0.5, "Gain 2": -0.5}))
+        nodes.append(NodeSpec("mxd", "mixer", {"Gain 1": 0.5, "Gain 2": 0.5}))
         links.extend(
             [
                 ("cL:Out", "mxs:In 1"),
                 ("cR:Out", "mxs:In 2"),
                 ("cL:Out", "mxd:In 1"),
-                ("cR:Out", "mxd:In 2"),
+                ("cR:Out", "invR:In"),
+                ("invR:Out", "mxd:In 2"),
             ]
         )
         out_mid = _add_chain(
@@ -521,13 +528,15 @@ def build_graph(
             nodes, links, role=ROLE_SIDE, source="mxd:Out", state=state, rate=rate, graph=graph
         )
         nodes.append(NodeSpec("rxs", "mixer", {"Gain 1": 1.0, "Gain 2": 1.0}))
-        nodes.append(NodeSpec("rxd", "mixer", {"Gain 1": 1.0, "Gain 2": -1.0}))
+        nodes.append(NodeSpec("rxd", "mixer", {"Gain 1": 1.0, "Gain 2": 1.0}))
+        nodes.append(NodeSpec("invS", "invert", {}))
         links.extend(
             [
                 (f"{out_mid}:Out", "rxs:In 1"),
                 (f"{out_side}:Out", "rxs:In 2"),
                 (f"{out_mid}:Out", "rxd:In 1"),
-                (f"{out_side}:Out", "rxd:In 2"),
+                (f"{out_side}:Out", "invS:In"),
+                ("invS:Out", "rxd:In 2"),
             ]
         )
         graph.inputs = ["cL:In", "cR:In"]

@@ -57,6 +57,8 @@ func load_all(dirs: Array = []) -> Dictionary:
 	pack_index.clear()
 	_pack_by_id.clear()
 	discover_paths.clear()
+	# A failed load must not leave the previous pack list reported as active.
+	active_pack_ids.clear()
 	report = {}
 	loaded = false
 
@@ -532,6 +534,10 @@ func import_pack(source_path: String) -> Dictionary:
 	var pack_id := str(pack.get("pack_id", ""))
 	if pack_id.is_empty():
 		return {"ok": false, "message": "the pack has no pack_id", "pack_id": ""}
+	# The id becomes a file name under user://packs, so refuse anything that is
+	# not a plain snake_case token before the path is built.
+	if not is_safe_pack_id(pack_id):
+		return {"ok": false, "message": "the pack id must use only lowercase letters, digits and underscores", "pack_id": pack_id}
 	if _pack_by_id.has(pack_id):
 		return {"ok": false, "message": "a pack with id '%s' is already loaded" % pack_id, "pack_id": pack_id}
 	var validation := ContentValidator.new().validate_packs([pack])
@@ -548,6 +554,16 @@ func import_pack(source_path: String) -> Dictionary:
 	file.store_string(text)
 	file.close()
 	return {"ok": true, "message": "imported %s to %s" % [pack_id, target], "pack_id": pack_id}
+
+
+## A pack id is used as a file name under user://packs. Only a plain snake_case
+## token is safe there.
+static func is_safe_pack_id(pack_id: String) -> bool:
+	if pack_id.is_empty():
+		return false
+	var pattern := RegEx.new()
+	pattern.compile("^[a-z0-9][a-z0-9_]*$")
+	return pattern.search(pack_id) != null
 
 
 func remove_user_pack(pack_id: String) -> Dictionary:

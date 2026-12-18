@@ -485,6 +485,14 @@ func _collect_pack_ids(packs: Array) -> Dictionary:
 ## dependencies. Only schema_version and dependency targets are required; the
 ## rest are warnings, so an older pack still loads.
 func _validate_pack_meta(pack_name: String, pack: Dictionary, pack_ids: Dictionary) -> void:
+	# The pack id names a file under user://packs when a pack is imported, so it
+	# gets the same id rule as every other id. A traversal id must not load.
+	var pack_id := str(pack.get("pack_id", ""))
+	if not pack_id.is_empty():
+		var id_pattern := RegEx.new()
+		id_pattern.compile(ID_PATTERN)
+		if id_pattern.search(pack_id) == null:
+			errors.append("%s: pack_id '%s' is not lowercase snake_case" % [pack_name, pack_id])
 	if not pack.has("schema_version"):
 		warnings.append("%s: no schema_version; assuming 1" % pack_name)
 	elif int(pack.get("schema_version", 0)) < 1:

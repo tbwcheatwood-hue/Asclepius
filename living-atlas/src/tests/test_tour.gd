@@ -49,6 +49,25 @@ func run(t: AtlasTestContext) -> void:
 	tour.speed = 2.0
 	t.equal(tour.speed, 2.0, "the speed is adjustable")
 
+	# --- branch buttons use the schema's goto_step_id ------------------------
+	var choice_panel := GuidePanel.new()
+	choice_panel._build()
+	var picked: Array = []
+	choice_panel.tour_action.connect(func(action: String) -> void: picked.append(action))
+	choice_panel.show_choices([
+		{"label": "Follow the sea", "goto_step_id": "sea"},
+		{"label": "Older spelling", "goto": "land"},
+	])
+	var buttons := choice_panel._choices.get_children()
+	t.equal(buttons.size(), 2, "every branch gets a button")
+	t.falsy((buttons[0] as Button).disabled, "a goto_step_id branch is clickable")
+	(buttons[0] as Button).emit_signal("pressed")
+	t.equal(picked, ["goto:sea"], "a branch jumps to the step its pack names")
+	t.falsy((buttons[1] as Button).disabled, "a legacy goto branch still works")
+	(buttons[1] as Button).emit_signal("pressed")
+	t.equal(picked, ["goto:sea", "goto:land"], "the fallback branch jumps too")
+	choice_panel.free()
+
 	t.falsy(Speech.speak(""), "speaking empty text is refused without an error")
 	t.check(Speech.available() == false or Speech.available() == true, "the speech availability check returns a boolean")
 

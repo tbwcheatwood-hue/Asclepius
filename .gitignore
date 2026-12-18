@@ -26,6 +26,8 @@ k80-investig/llamacpp-vulkan-test/
 k80-investig/repo-*/
 k80-investig/kernel-return-thunk-source/linux-v7.0/
 k80-investig-tools/vulkan_enum
+k80-investig-tools/k80_driver_test
+k80-investig-tools/vulkan_test
 *.so
 *.ko
 
@@ -36,10 +38,13 @@ Packages.xz
 # separate repositories that live in this checkout and have their own remote
 /Autonomous/
 /Black-Arena/
+/Black-Mirror-Ubuntu/
+/Home-Fleet-Monitor/
+/Home-Support-Desk/
 /Hue/
+/Kayock-Comic-Reader/
 /Kayock-Voice/
 /Kayocks-Local-Forge/
-/Lingua-Lab/
 /Orbitarium/
 /Samwise-Companion/
 /Saturday-Multiverse/
@@ -47,7 +52,18 @@ Packages.xz
 /agenic_orchestrator/
 /anomaly-atlas-spiral/
 /copper-launcher/
+/comfy-desktop-linux/
+/docs/
 /evolutionary-tree-spiral/
+/fleet-replay/
+/frame-atelier/
 /gemini-freebuff-studio/
 /mind_toolkit/
+/mental-health-check/
+/mock.pid
 /phantom-network-git/
+/.scons-cache-terrain3d/
+/terrain3d-feat-graphics-pbr-upgrade.bundle
+/Terrain3D/
+/terrain3d-linux/
+/universe-workbench/

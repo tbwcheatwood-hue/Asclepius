@@ -257,6 +257,8 @@ class MainWindow(QMainWindow):
         self.state: EQState = self._load_initial_state()
         # the saved layout wins over the preset's own layout on a fresh start
         self._layout = ChannelLayout.parse(getattr(self.settings, "layout", "2.0"))
+        #: The layout the user chose; it survives a run that had to fall back.
+        self._layout_preference = self._layout
         self.state.channel_layout = self._layout
         if getattr(self.settings, "upmix", "off") != "off":
             self.state.upmix = UpmixMode.parse(self.settings.upmix)
@@ -842,8 +844,16 @@ class MainWindow(QMainWindow):
             preset = self._bound_preset(self._target)
             if preset is not None and preset.name != self.state.name:
                 self._load_preset(preset.name, apply=False)
+        fell_back = False
+        if self._layout is ChannelLayout.SURROUND and not self._sink_has_surround():
+            # Keep the 5.1 choice saved, run 2.0 here and say why.
+            self.state.channel_layout = ChannelLayout.STEREO
+            self._layout = ChannelLayout.STEREO
+            fell_back = True
         self._follow_sink_layout()
         self._enable_system("startup")
+        if fell_back:
+            self._warn_two_channel_output("Saved 5.1 layout")
 
     # ------------------------------------------------------------------ #
     # state plumbing
@@ -911,7 +921,7 @@ class MainWindow(QMainWindow):
         """Collect the values the widgets own and write settings.json."""
         self.settings.window_geometry = self.geometry_string()
         self.settings.snap_frequency = self.canvas.snap_enabled()
-        self.settings.layout = self._layout.value
+        self.settings.layout = self._layout_preference.value
         self.settings.upmix = self.state.upmix.value
         save_settings(self.paths.settings_file, self.settings)
 
@@ -1688,6 +1698,7 @@ class MainWindow(QMainWindow):
             return
         self._record_history()
         self.state = preset.state.copy()
+        self._match_preset_layout(name)
         self._slots[self._slot] = self.state.copy()
         self.settings.preset = name
         self._schedule_settings_save()
@@ -1697,6 +1708,20 @@ class MainWindow(QMainWindow):
         if apply:
             self._on_state_changed(structural=True)
         self._set_status(f"Loaded preset '{name}'")
+
+    def _match_preset_layout(self, name: str) -> None:
+        """Keep the user's layout choice while honouring a 5.1 preset.
+
+        A 2.0 preset must not drop a 5.1 chain the user chose, and a 5.1 preset
+        must not build six channels into a two-channel output: that case warns
+        and keeps the layout that is running.
+        """
+        if self.state.surround_active() and not self._sink_has_surround():
+            self.state.channel_layout = self._layout
+            self._warn_two_channel_output(f"Preset '{name}'")
+            return
+        if not self.state.surround_active() and self._layout is ChannelLayout.SURROUND:
+            self.state.channel_layout = ChannelLayout.SURROUND
 
     def _save_preset_dialog(self) -> None:
         default = self.settings.preset or self.state.name or "My EQ"
@@ -1935,10 +1960,9 @@ class MainWindow(QMainWindow):
             if self._target_channel_count() >= 6
             else ChannelLayout.STEREO
         )
-        if wanted is self.state.channel_layout and wanted is not self._layout:
-            self._layout = wanted
-            self.settings.layout = ChannelLayout.AUTO.value
+        self._layout_preference = ChannelLayout.AUTO
         if wanted is self.state.channel_layout:
+            self._layout = wanted
             self._refresh_surround()
             return
         self._record_history()
@@ -2361,14 +2385,37 @@ class MainWindow(QMainWindow):
     def _layout_display(self) -> str:
         return self._layout.display_name
 
+    def _sink_has_surround(self) -> bool:
+        """True when the chosen hardware output reports six or more channels."""
+        return self._target_channel_count() >= 6
+
+    def _warn_two_channel_output(self, wanted: str = "5.1") -> str:
+        """Tell the user why the layout switch is refused; return the message."""
+        name = self._target or "the current output"
+        channels = self._target_channel_count()
+        count = f"{channels} channels" if channels else "two channels"
+        message = (
+            f"{wanted} needs a six-channel output: {name} reports {count}. "
+            "Switch the HDMI profile to surround first, or stay in 2.0."
+        )
+        self._set_status(message)
+        _LOG.info("layout switch refused: %s", message)
+        return message
+
     def _set_channel_layout(self, value: str) -> None:
         """Switch between 2.0, 5.1 and auto, reloading only a real change."""
         layout = ChannelLayout.parse(value)
-        if layout is self._layout:
+        if layout is ChannelLayout.SURROUND and not self._sink_has_surround():
+            # Warn instead of building a six-channel chain into a stereo output.
+            self._warn_two_channel_output(layout.display_name)
+            self._refresh_surround()
+            return
+        if layout is self._layout and layout is self._layout_preference:
             self._refresh_surround()
             return
         self._record_history()
         self._layout = layout
+        self._layout_preference = layout
         self.state.channel_layout = layout
         self.settings.layout = layout.value
         self._schedule_settings_save()
@@ -2380,7 +2427,6 @@ class MainWindow(QMainWindow):
         """Show the 5.1 widgets, the six-bar meters and the layout badges."""
         if self.state.channel_layout is not self._layout:
             self._layout = self.state.channel_layout
-            self.settings.layout = self._layout.value
         active = self.state.surround_active()
         panel = getattr(self, "surround_panel", None)
         if panel is not None:

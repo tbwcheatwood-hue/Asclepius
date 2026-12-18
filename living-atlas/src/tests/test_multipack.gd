@@ -13,7 +13,8 @@ func run(t: AtlasTestContext) -> void:
 
 	# A failed earlier run can leave an imported test pack behind. Remove our own
 	# temporary files first, so the counts below mean what they say.
-	for stale in ["test_import_pack.json", "test_broken_pack.json", "multipack_test_source.json", "multipack_test_broken.json"]:
+	for stale in ["test_import_pack.json", "test_broken_pack.json", "multipack_test_source.json",
+			"multipack_test_broken.json", "multipack_test_traversal.json"]:
 		DirAccess.remove_absolute(ContentDB.USER_PACK_DIR.path_join(stale))
 
 	var db := ContentDB.new()
@@ -116,6 +117,28 @@ func run(t: AtlasTestContext) -> void:
 	t.falsy(FileAccess.file_exists(ContentDB.USER_PACK_DIR.path_join("test_broken_pack.json")), "a refused pack writes no file")
 	DirAccess.remove_absolute(broken_path)
 
+	# A pack id becomes a file name under user://packs. A traversal id must be
+	# refused by the validator and by the importer, and write no file at all.
+	var traversal_path := "user://multipack_test_traversal.json"
+	t.truthy(_write_pack_file(traversal_path, _test_pack("../../escape")), "the traversal pack file is written")
+	t.falsy(ContentValidator.new().validate_packs([_test_pack("../../escape")]).get("ok", true),
+		"the validator refuses a pack id that is not snake_case")
+	DirAccess.remove_absolute("user://escape.json")
+	t.falsy(bool(db.import_pack(traversal_path).get("ok", true)), "a pack id with path separators is refused on import")
+	t.falsy(FileAccess.file_exists("user://escape.json"), "a refused traversal import writes no file outside user://packs")
+	DirAccess.remove_absolute(traversal_path)
+
+	# A load that finds no packs must not keep the previous list active: the boot
+	# screen and the pack manager read it.
+	var empty_dir := "user://multipack_empty_dir"
+	DirAccess.make_dir_recursive_absolute(empty_dir)
+	var empty_report := db.load_all([empty_dir])
+	t.falsy(bool(empty_report.get("ok", true)), "a directory with no packs fails to load")
+	t.equal(db.active_pack_ids.size(), 0, "a failed load leaves no active packs behind")
+	t.check(db.exhibits.is_empty() and db.places.is_empty(), "a failed load clears the indices")
+	db.load_all()
+	DirAccess.remove_absolute(empty_dir)
+
 	# New validator rules.
 	var good := _test_pack("test_rules")
 	t.truthy(ContentValidator.new().validate_packs([good]).get("ok", false), "the minimal rules pack is valid")
@@ -145,10 +168,14 @@ func _has_error(packs: Array, needle: String) -> bool:
 
 
 func _write_test_pack(path: String, pack_id: String) -> bool:
+	return _write_pack_file(path, _test_pack(pack_id))
+
+
+func _write_pack_file(path: String, pack: Dictionary) -> bool:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify(_test_pack(pack_id), "  ", false))
+	file.store_string(JSON.stringify(pack, "  ", false))
 	file.close()
 	return true
 

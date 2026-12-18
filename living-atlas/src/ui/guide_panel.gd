@@ -420,7 +420,9 @@ func show_choices(choices: Array) -> void:
 	for choice in choices:
 		var button := Button.new()
 		button.text = str((choice as Dictionary).get("label", "Go"))
-		var target := str((choice as Dictionary).get("goto", ""))
+		# Packs name the branch target `goto_step_id`; `goto` is the older
+		# spelling, kept so an imported pack written that way still works.
+		var target := str((choice as Dictionary).get("goto_step_id", (choice as Dictionary).get("goto", "")))
 		if target.is_empty():
 			button.disabled = true
 		else:

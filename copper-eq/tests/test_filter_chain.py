@@ -110,15 +110,35 @@ def test_mid_side_mode_uses_matrix() -> None:
     difference = graph.node("mxd")
     assert matrix_in is not None and difference is not None
     assert matrix_in.control == {"Gain 1": 0.5, "Gain 2": 0.5}
-    assert difference.control == {"Gain 1": 0.5, "Gain 2": -0.5}
+    # the -R tap is an inverted copy: a mixer gain below 0 would mute the tap
+    assert difference.control == {"Gain 1": 0.5, "Gain 2": 0.5}
+    assert ("cR:Out", "invR:In") in graph.links
+    assert ("invR:Out", "mxd:In 2") in graph.links
     assert graph.inputs == ["cL:In", "cR:In"]
     assert graph.outputs == ["rxs:Out", "rxd:Out"]
-    # mid + side reconstruct the original left channel
+    # mid + side reconstruct the original left channel, mid - side the right
     assert graph.node("rxs").control == {"Gain 1": 1.0, "Gain 2": 1.0}
-    assert graph.node("rxd").control == {"Gain 1": 1.0, "Gain 2": -1.0}
+    assert graph.node("rxd").control == {"Gain 1": 1.0, "Gain 2": 1.0}
+    assert ("invS:Out", "rxd:In 2") in graph.links
     band = state.bands[0]
     assert (band.id, "M") in graph.band_nodes
     assert (band.id, "S") in graph.band_nodes
+
+
+def test_mid_side_config_is_writable_and_has_no_negative_gains() -> None:
+    """Regression: mid/side used -0.5 and -1.0 mixer gains, which PipeWire
+    clamps to 0 (muting the difference taps) and which made validate_conf_text
+    reject the whole configuration, so mid/side could never be applied."""
+    state = _state()
+    state.channel_mode = ChannelMode.MID_SIDE
+    text = filter_chain.render_conf(state, rate=48000)
+    assert filter_chain.validate_conf_text(text) == []
+    graph = filter_chain.build_graph(state)
+    _assert_graph_consistent(graph)
+    for node in graph.nodes:
+        if node.label == "mixer":
+            assert all(gain >= 0.0 for gain in node.control.values()), node.name
+    assert "Gain 2\" = -" not in text
 
 
 def test_disabled_bands_are_not_built() -> None:

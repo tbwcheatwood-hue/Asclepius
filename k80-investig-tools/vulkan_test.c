@@ -25,7 +25,7 @@ int main(void)
 
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "vulkan_test";
-    app.apiVersion = VK_API_VERSION_1_0;
+    app.apiVersion = VK_API_VERSION_1_1;
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ci.pApplicationInfo = &app;
 
@@ -46,12 +46,19 @@ int main(void)
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p;
         VkPhysicalDeviceMemoryProperties m;
-        VkPhysicalDeviceFeatures f;
+        VkPhysicalDeviceVulkan12Features f12 = {0};
+        VkPhysicalDeviceFeatures2 f2 = {0};
         uint32_t next = 0, count = 0;
 
         vkGetPhysicalDeviceProperties(devs[i], &p);
         vkGetPhysicalDeviceMemoryProperties(devs[i], &m);
-        vkGetPhysicalDeviceFeatures(devs[i], &f);
+        /* shaderInt8 / shaderFloat16 live in VkPhysicalDeviceVulkan12Features,
+           not in VkPhysicalDeviceFeatures -- query them through the pNext
+           chain of VkPhysicalDeviceFeatures2. */
+        f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        f2.pNext = &f12;
+        vkGetPhysicalDeviceFeatures2(devs[i], &f2);
         vkEnumerateDeviceExtensionProperties(devs[i], NULL, &count, NULL);
 
         size_t vram = 0;
@@ -63,13 +70,11 @@ int main(void)
         static VkExtensionProperties ext[64];
         next = count > 64 ? 64 : count;
         if (vkEnumerateDeviceExtensionProperties(devs[i], NULL, &next, ext) == VK_SUCCESS) {
-            int has_16bit = 0, has_8bit = 0, has_ded = 0, has_sb14 = 0;
+            int has_16bit = 0, has_8bit = 0, has_ded = 0;
             for (uint32_t e = 0; e < next; e++) {
                 if (!strcmp(ext[e].extensionName, "VK_KHR_16bit_storage")) has_16bit = 1;
                 if (!strcmp(ext[e].extensionName, "VK_KHR_8bit_storage")) has_8bit = 1;
                 if (!strcmp(ext[e].extensionName, "VK_KHR_dedicated_allocation")) has_ded = 1;
-                if (!strcmp(ext[e].extensionName, "VK_KHR_shader_subgroup_basic") ||
-                    !strcmp(ext[e].extensionName, "VK_EXT_subgroup_size_control")) has_sb14 = 1;
             }
             printf("  %u: %s (driver %u, Vulkan %u.%u.%u, ~%zu MiB device-local)\n",
                    i, p.deviceName, p.driverVersion,
@@ -78,8 +83,9 @@ int main(void)
             printf("     vendorID 0x%04x deviceID 0x%04x | 16bit_storage=%d 8bit_storage=%d "
                    "shaderInt8=%d shaderFloat16=%d dedicated_alloc=%d\n",
                    p.vendorID, p.deviceID, has_16bit, has_8bit,
-                   f.shaderInt8, f.shaderFloat16, has_ded);
+                   f12.shaderInt8, f12.shaderFloat16, has_ded);
         }
     }
+    vkDestroyInstance(inst, NULL);
     return 0;
 }

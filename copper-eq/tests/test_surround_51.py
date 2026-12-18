@@ -36,7 +36,7 @@ from copper_eq.model import (
     ms_to_metres,
 )
 from copper_eq.presets import FACTORY_PRESETS, PresetManager, factory_preset
-from copper_eq.settings import Settings
+from copper_eq.settings import Settings, load_settings
 from copper_eq.ui.main_window import MainWindow
 from tests.fakes import FakeController
 
@@ -611,8 +611,21 @@ def test_surround_panel_round_trips_the_state(qapp) -> None:
     panel.load_state(None)
 
 
+def _surround_sink(name: str = "alsa_output.test") -> SinkInfo:
+    return SinkInfo(
+        id=7,
+        name=name,
+        description="HDMI AVR",
+        priority=1000,
+        is_hardware=True,
+        channels=6,
+        channel_map=SURROUND_CHANNELS,
+    )
+
+
 def test_main_window_switches_between_2_and_6_channels(window) -> None:
     win, controller = window
+    controller._sinks = [_surround_sink()]
     assert win.state.channel_count() == 2
     assert win.surround_panel.isHidden() is True
     two = tuple(win.spectrum_panel.channel_mode())
@@ -636,8 +649,69 @@ def test_main_window_switches_between_2_and_6_channels(window) -> None:
     assert "audio.channels = 2" in controller.conf
 
 
-def test_main_window_rejects_unknown_test_channel(window) -> None:
+def test_five_one_switch_warns_on_a_two_channel_output(window) -> None:
     win, _controller = window
+    win._set_channel_layout("5.1")
+    assert win.state.channel_layout is ChannelLayout.STEREO
+    assert win._layout is ChannelLayout.STEREO
+    assert "six-channel" in win._status
+    assert "alsa_output.test" in win._status
+    assert win.surround_panel.isHidden() is True
+    # the refused switch leaves no trace in settings
+    win._save_settings()
+    assert load_settings(win.paths.settings_file).layout == "2.0"
+
+
+def test_surround_layout_is_saved_and_survives_a_stereo_preset(qapp, paths) -> None:
+    controller = FakeController(paths)
+    controller._sinks = [_surround_sink()]
+    win = MainWindow(
+        paths=paths,
+        settings=Settings(target_sink="alsa_output.test"),
+        controller=controller,
+        presets=PresetManager(paths.preset_dir),
+        autostart=False,
+        enable_metering=False,
+    )
+    try:
+        win._set_channel_layout("5.1")
+        win._save_settings()
+        assert load_settings(paths.settings_file).layout == "5.1"
+
+        # A 2.0 preset must not take the chosen 5.1 chain away.
+        win._load_preset("Flat", apply=False)
+        assert win.state.surround_active()
+        assert win._layout is ChannelLayout.SURROUND
+    finally:
+        win._quitting = True
+        win._shutdown()
+
+
+def test_saved_surround_layout_falls_back_once_on_a_stereo_output(qapp, paths) -> None:
+    controller = FakeController(paths)
+    win = MainWindow(
+        paths=paths,
+        settings=Settings(target_sink="alsa_output.test", layout="5.1"),
+        controller=controller,
+        presets=PresetManager(paths.preset_dir),
+        autostart=False,
+        enable_metering=False,
+    )
+    try:
+        win._resolve_startup_target()
+        assert win.state.channel_layout is ChannelLayout.STEREO
+        assert "six-channel" in win._status
+        win._save_settings()
+        # the 5.1 choice is kept for the next start with a 6-channel output
+        assert load_settings(paths.settings_file).layout == "5.1"
+    finally:
+        win._quitting = True
+        win._shutdown()
+
+
+def test_main_window_rejects_unknown_test_channel(window) -> None:
+    win, controller = window
+    controller._sinks = [_surround_sink()]
     win._set_channel_layout("5.1")
     reply = win.handle_command({"command": "test_channel", "value": "XX"})
     assert reply["ok"] is False

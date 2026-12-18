@@ -14,10 +14,11 @@ The maintained sub-projects:
 | `k80-investig-tools/` | Diagnostic tools that produce those baselines: CUDA/Vulkan/driver probes in C | gcc, CUDA, Vulkan |
 | `evolutionary_tree_spiral/` | Evolutionary tree spiral: a self-contained HTML/JS canvas visualization | static HTML, no build |
 | `living-atlas/` | Living Atlas: native desktop world atlas, museum gallery and cultural-evolution lab (one Pacific exhibit) | Godot 4.7.2, typed GDScript |
-| `afterbeat/` | AFTERBEAT Studio: native GPU lyric-video editor with real H.264/AAC export and a YouTube Watch companion | Rust 2021, egui/eframe + wgpu, FFmpeg CLI, GTK/WebKitGTK (watch player) |
 | `Home-Support-Desk/` | Home Support Desk: local-first manual and diagnostic assistant (FastAPI web app, hybrid search, local GGUF/Ollama AI); renamed copy of Kayock Support Desk | Python 3.10+, FastAPI, pytest |
 | `Home-Fleet-Monitor/` | Home Fleet Monitor: local system, GPU, AI-server and small-fleet cockpit (Flask + `home_fleet_monitor/` package, SQLite history, uPlot frontend, hub and headless `--agent` modes); renamed copy of Kayock Fleet Monitor | Python 3.10+, Flask, psutil, pytest, ruff |
-| `prism-foundry/` | PRISM FOUNDRY: native GPU motion studio with a local AI Director — "The Glass Observatory" demo, typed Patch Bay, timeline, LM Studio/Ollama Director, ComfyUI lab | Rust 2021, eframe/egui 0.31 + wgpu 24, FFmpeg CLI |
+| `mental-health-check/` | Mental Health Check: offline screening library of 45 validated instruments (including PHQ-2 and GAD-2), adaptive triage and a DSM-5-TR reference workbench for adults (Tk desktop UI plus a UI-independent scoring core) | Python 3.10+, Tk, unittest |
+| `universe-workbench/` | Universe Workbench: native OpenGL sky atlas, JPL ephemeris player, sourced five-stop tour and Schwarzschild black-hole lab | Python 3.10+, Pyglet 2.1, Pillow, unittest |
+| `Black-Mirror-Ubuntu/` | Black Mirror Ubuntu edition: local LLM studio (model library, inference engines, server controller, compatibility and benchmark labs) | Node.js 24, Electron 45, npm, node test runner |
 
 Other top-level directories are further, independent experiments; do not assume
 one sub-project's conventions apply to another.
@@ -85,28 +86,6 @@ packs in `content/*.json` are validated at boot; an error blocks the app and is
 reported on the boot screen. The engine version is pinned in
 `living-atlas/docs/ENGINE_VERSION.md`.
 
-### `afterbeat/`
-
-```bash
-cd afterbeat
-cargo build                                  # debug binary in target/debug
-cargo test                                   # model, DSP, lyrics, export, AI suites
-./target/debug/afterbeat --selftest          # analysis + frame-digest determinism
-./target/debug/afterbeat --export out.mp4 --seconds 12   # real encode, ffprobe-verified
-./target/debug/afterbeat                     # opens the editor on the bundled demo
-cd watch-player && cargo build --release     # separate crate: YouTube Watch player
-cd watch-player && cargo test                # 4 tests: id, stdin commands, page
-```
-
-`ffmpeg` and `ffprobe` must be on `PATH`. `afterbeat/` is **also its own git
-repository** (nested inside JAWBS): commit AFTERBEAT work there, and expect the
-parent repo to treat the folder as untracked. The watch player is its own workspace
-on purpose (GTK/WebKitGTK): it speaks JSON clock lines on stdout and never touches
-the project model. `--export` runs headless and prints the ffprobe facts it verified,
-so a rendering change is checked with a real encode, not a screenshot. Golden-run
-assets live in `assets/demo/` (CC0); `tools/install-linux.sh` installs the user-level
-binary, demo assets and `.desktop` entry.
-
 ### `Home-Support-Desk/`
 
 ```bash
@@ -135,48 +114,72 @@ cd Home-Fleet-Monitor
 
 `home_fleet_monitor/` is the only implementation: collectors (`nvidia`, `amd`,
 `intel`, system), one fleet registry, SQLite WAL history with 10 s/60 s
-rollups, MCC VRAM-fit, diagnostics and the AI Lab registry, plus the cockpit UI
-served at `/` from `home_fleet_monitor/web/`. `--agent` runs collectors and the
-telemetry routes only (no UI, history, MCC or AI Lab) for secondary rigs.
+rollups, MCC VRAM-fit, diagnostics, the AI Lab registry, and an additive
+topology map (canvas, discovery, racks, device docs, optional loopback MCP),
+plus the cockpit UI served at `/` from `home_fleet_monitor/web/`. `--agent`
+runs collectors and the telemetry routes only (no UI, history, MCC, AI Lab or
+topology) for secondary rigs.
 `run_monitor.py` is a thin compatibility shim that forwards to this package.
 
 The launcher picks the first free port from 5000. `--host 0.0.0.0` exposes it to
-the LAN. v4 settings and history live in `~/.local/share/home-fleet-monitor`
-(`HFM_DATA_DIR` overrides it); GPU and AI-server probes are optional, and every
-missing tool shows an honest `unavailable` state.
+the LAN. v4 settings, history and the topology map live in
+`~/.local/share/home-fleet-monitor` (`HFM_DATA_DIR` overrides it); GPU and
+AI-server probes are optional, and every missing tool shows an honest
+`unavailable` state.
 
-### `prism-foundry/`
+### `mental-health-check/`
 
-```bash
-cd prism-foundry
-cargo build --release                        # or -p prism-app for debug
-cargo test --workspace                       # 160 tests; the GPU tests need no window
-./target/debug/prism-foundry                 # the studio window
-./target/debug/prism-foundry --selftest      # device, bake, patch, 3 frame digests
-./target/debug/prism-foundry --export out/film.mp4 [--seconds N] [--vertical|--square]
-./target/debug/prism-foundry --still out/frame.png --time 12
-./target/debug/prism-foundry --dump-params --reroute bloom
-./tests/verify_export.sh out/film.mp4        # independent ffprobe check
-./install.sh                                 # user-level binary, icon, menu entry and desktop shortcut
+```sh
+cd mental-health-check
+./run.sh                         # native Tk window; works from any directory
+./run.sh --check                 # Python, Tk, and display readiness
+python3 -m unittest discover -s tests -v   # core, UI, launcher, privacy; UI needs a display
 ```
 
-`prism-foundry/` is **its own git repository** (like `afterbeat/`): commit its
-work there, and the parent repo treats the folder as untracked. `install.sh`
-writes only for the current user: the binary and icon under `~/.local`, the app
-menu entry, and a shortcut at `~/Desktop/PRISM-FOUNDRY.desktop`. It needs no
-`sudo`; `--uninstall` removes all of it again.
+`screening.py` and `instruments.py` are standard-library only, with no Tk,
+file, network, or logging imports; answers live in memory only. There is no
+dependency install step. A qualified clinician must review the wording, score
+interpretation, and urgent-help flow before public release. See `README.md`,
+`docs/SOURCES.md`, and `docs/PRIVACY_REVIEW.md`.
 
-A Cargo workspace of eleven crates with one frozen contract crate,
-`prism-core` (`CONTRACTS.md` lists the cross-crate API). `prism-render` owns the
-`wgpu`/WGSL stage, `prism-patch` the typed Patch Bay evaluator, `prism-media`
-the supervised ffmpeg pipe and export verification, `prism-audio` the bundled
-synthesised score plus FFT/onset bake, `prism-director` the LM Studio and Ollama
-providers, `prism-comfy`/`prism-downloads` the generation and download paths,
-`prism-hw` GPU identity and VRAM, `prism-ui`/`prism-app` the window and CLI.
-`ffmpeg`/`ffprobe` must be on `PATH` for export. `STATUS.md` is the verification
-ledger: it lists what was physically tested, what only passed headless, and what
-is unverified. Keep it current, and never add a control that does nothing —
-label it unavailable instead.
+### `universe-workbench/`
+
+```sh
+cd universe-workbench
+./setup.sh                                       # local .venv with Pyglet + Pillow
+./.venv/bin/python -m unittest discover -s tests -v
+./run.sh                                         # native window
+./run.sh --start-stop 5                          # open in the black-hole lab
+./run.py --smoke --screenshot /tmp/shot.png --delay 2   # needs a display
+sh packaging/build-tarball.sh                    # dist/universe-workbench-0.1.0.tar.gz
+```
+
+A native Pyglet/OpenGL 3.3 app; no browser shell. The guided tour and all
+evidence cards work without a language model. Optional local narration uses
+LM Studio or Ollama on literal loopback only (`WORKBENCH_AI_PROVIDER`,
+`WORKBENCH_AI_MODEL`, optional `WORKBENCH_AI_PORT`/`WORKBENCH_AI_TOKEN`).
+Ephemeris coverage is 1800-2050 and the clock clamps rather than extrapolates.
+Linux is verified; Windows and macOS are unverified. See
+`universe-workbench/docs/VERIFICATION.md` before making performance claims.
+
+### `Black-Mirror-Ubuntu/`
+
+```bash
+cd Black-Mirror-Ubuntu
+npm ci --no-audit --no-fund
+node node_modules/electron/install.js   # Electron 45 fetches its runtime binary on demand
+npm test
+npm start
+./scripts/install-ubuntu.sh             # user launcher + application menu entry
+```
+
+`npm test` runs the full suite, including an Electron GUI boot test when a
+display is available. On Ubuntu hosts with unprivileged user namespaces
+restricted, `node_modules/electron/dist/chrome-sandbox` must be owned by root
+with mode `4755` for the sandboxed Electron launch to work. The installer writes
+`~/.local/bin/black-mirror`, `~/.local/share/applications/black-mirror.desktop`
+and the icon; it does not enable autostart. User data lives in
+`~/.local/share/black-mirror` and model files stay where the user keeps them.
 
 ### `evolutionary_tree_spiral/`
 

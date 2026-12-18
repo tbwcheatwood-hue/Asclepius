@@ -171,3 +171,23 @@ func run(t: AtlasTestContext) -> void:
 	var short_answer := SentenceChunker.split_all("One short. Two.")
 	t.equal(short_answer.size(), 1, "a very short answer is spoken as one piece, not dropped")
 	t.contains(str(short_answer[0]), "Two", "split_all keeps the last fragment")
+
+	# --- the loaded tour belongs to the exhibit, not only to a tour id -------
+	var guide_probe := GuideController.new()
+	guide_probe.state = AppState.new()
+	guide_probe.tour = TourRunner.new()
+	guide_probe.state.exhibit_id = "ex_one"
+	guide_probe.tour.load_tour({"id": "", "steps": [{"id": "a", "route": "globe", "caption": "A"}]})
+	t.truthy(guide_probe.needs_tour_reload({"id": "", "steps": [{"id": "b", "route": "globe", "caption": "B"}]}),
+		"an id-less tour is reloaded when the exhibit changes")
+	guide_probe._loaded_tour_exhibit_id = "ex_one"
+	t.falsy(guide_probe.needs_tour_reload({"id": "", "steps": [{"id": "a", "route": "globe", "caption": "A"}]}),
+		"the same exhibit keeps its loaded tour")
+	guide_probe.state.exhibit_id = "ex_two"
+	t.truthy(guide_probe.needs_tour_reload({"id": "", "steps": [{"id": "a", "route": "globe", "caption": "A"}]}),
+		"a second exhibit does not inherit the first exhibit's tour")
+	guide_probe.tour.load_tour({"id": "tour_a", "steps": [{"id": "a", "route": "globe", "caption": "A"}]})
+	t.truthy(guide_probe.needs_tour_reload({"id": "tour_b", "steps": []}), "a different tour id reloads")
+	# The probe never entered the tree, so its speech node has no owner.
+	guide_probe.speech.free()
+	guide_probe.free()

@@ -30,6 +30,7 @@ var _speech_buffer := ""
 var _paused_tour_for_question := false
 var _retrieved: Array = []
 var _asked_question := ""
+var _loaded_tour_exhibit_id := ""
 
 
 func setup(content: ContentDB, app_state: AppState, guide_service: GuideService, guide_panel: GuidePanel, tour_runner: TourRunner) -> void:
@@ -349,9 +350,21 @@ func ensure_tour() -> bool:
 		# pack may not). Say so instead of showing empty controls.
 		panel.set_status("This exhibit has no scripted tour. The globe, gallery and lab still work.", true)
 		return false
-	if tour.step_count() == 0 or str(tour.tour.get("id", "")) != str(tour_data.get("id", "")):
+	if needs_tour_reload(tour_data):
 		tour.load_tour(tour_data)
+		_loaded_tour_exhibit_id = state.exhibit_id
 	return true
+
+
+## True when the loaded script is not the one for the current exhibit. A pack
+## may leave the tour id empty (or reuse one), so the exhibit it came from is
+## compared as well; otherwise a second exhibit would show the first tour.
+func needs_tour_reload(tour_data: Dictionary) -> bool:
+	if tour.step_count() == 0:
+		return true
+	if str(tour.tour.get("id", "")) != str(tour_data.get("id", "")):
+		return true
+	return _loaded_tour_exhibit_id != state.exhibit_id
 
 
 func tour_action(action: String) -> void:
